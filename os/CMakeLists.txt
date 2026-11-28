@@ -561,6 +561,29 @@ if(RPC_FEATURE_BLUETOOTH)
         pico_btstack_cyw43
         pico_btstack_run_loop_async_context
         pico_btstack_sbc_encoder)
+
+    # btstack's key store in RAM, not in the last flash sectors, which are the
+    # filesystem's (core/btbank.c says why). Swapped into the SDK library's own
+    # source list, like the radio driver below; a swap that found nothing to
+    # replace stops the configure, since the SDK's bank would then erase a
+    # filesystem block at every radio start-up.
+    get_target_property(_bank_srcs pico_btstack_flash_bank INTERFACE_SOURCES)
+    set(_bank_at -1)
+    set(_i 0)
+    foreach(_src IN LISTS _bank_srcs)
+        if(_src MATCHES "/pico_btstack/btstack_flash_bank\\.c$")
+            set(_bank_at ${_i})
+        endif()
+        math(EXPR _i "${_i} + 1")
+    endforeach()
+    if(_bank_at EQUAL -1)
+        message(FATAL_ERROR "pico_btstack_flash_bank no longer builds pico_btstack/btstack_flash_bank.c; "
+            "os/CMakeLists.txt cannot swap in core/btbank.c, and the SDK's bank writes "
+            "inside the filesystem.")
+    endif()
+    list(REMOVE_AT _bank_srcs ${_bank_at})
+    list(INSERT _bank_srcs ${_bank_at} ${OS_ROOT}/core/btbank.c)
+    set_property(TARGET pico_btstack_flash_bank PROPERTY INTERFACE_SOURCES ${_bank_srcs})
 else()
     target_sources(rpcortex_v2 PRIVATE ${OS_ROOT}/shell/bt_off.cpp)
 endif()

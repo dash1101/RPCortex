@@ -267,6 +267,25 @@ if [ -f "$CYW43_FWDIR/wb43439A0_7_95_49_00_combined.h" ]; then
     fi
 fi
 SRC[fwstream_test]="$CORE/fwstream.cpp $OUT/fw/tinflate.o $OUT/fw/crc32.o $OUT/fw/adler32.o $OUT/fw/cyw43_fw_data.o"
+
+# btstack's key store in RAM (core/btbank.c), against btstack's own TLV code from
+# the SDK. Both are C and compiled as C, like uzlib above; without an SDK checkout
+# the suite says SKIPPED.
+BT_DIR="$SDK_DIR/lib/btstack"
+BT_OK=0
+if [ -f "$BT_DIR/platform/embedded/btstack_tlv_flash_bank.c" ]; then
+    mkdir -p "$OUT/bt"
+    BT_CC="gcc -c -std=c99 -g -fsanitize=address,undefined -I.. -I$BT_DIR/src -I$BT_DIR/platform/embedded"
+    if $BT_CC ../core/btbank.c -o "$OUT/bt/btbank.o" > "$OUT/bt/gen.out" 2>&1 \
+        && $BT_CC "$BT_DIR/platform/embedded/btstack_tlv_flash_bank.c" -o "$OUT/bt/tlv.o" 2>>"$OUT/bt/gen.out" \
+        && $BT_CC "$BT_DIR/src/btstack_util.c" -o "$OUT/bt/util.o" 2>>"$OUT/bt/gen.out"; then
+        BT_OK=1
+    else
+        BT_OK=2
+    fi
+fi
+SRC[btbank_test]="$OUT/bt/btbank.o $OUT/bt/tlv.o $OUT/bt/util.o"
+FLAGS[btbank_test]="-I.. -I$BT_DIR/src -I$BT_DIR/platform/embedded"
 FLAGS[fwstream_test]="-I../uzlib -I$OUT/fw -I$CYW43_FWDIR"
 
 # Tests worth running a SECOND time with no sanitizer.
@@ -287,6 +306,16 @@ for t in "${!SRC[@]}"; do
     if [ "$MBED_OK" -eq 0 ] && [[ " $NEEDS_MBED " == *" $t "* ]]; then
         echo "SKIPPED (no mbedTLS at $SDK_DIR/lib/mbedtls)"
         skip=$((skip+1)); continue
+    fi
+    if [ "$t" = btbank_test ] && [ "$BT_OK" -ne 1 ]; then
+        if [ "$BT_OK" -eq 0 ]; then
+            echo "SKIPPED (no btstack at $BT_DIR)"
+            skip=$((skip+1))
+        else
+            echo "FAILED (compiling btstack's TLV)"; sed 's/^/      /' "$OUT/bt/gen.out" | tail -8
+            fail=$((fail+1))
+        fi
+        continue
     fi
     if [ "$t" = fwstream_test ] && [ "$FW_OK" -ne 1 ]; then
         if [ "$FW_OK" -eq 0 ]; then

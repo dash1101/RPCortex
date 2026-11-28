@@ -16,6 +16,8 @@ Summary:
 
 ### Fixed
 
+- On boards with Bluetooth (Pico W, Pico 2 W), every radio start-up could erase a block of the filesystem. The Bluetooth stack keeps its pairing records in the last flash sectors, which on RPCortex belong to the filesystem, and it wiped one whenever it did not find its own header there. Seen on a Pico 2 W: the stack's header sat 12 KB from the end of flash, between filesystem blocks. The records live in memory now and nothing the Bluetooth stack does reaches the flash. Bluetooth pairings (the audio sink's) are no longer remembered across a restart.
+
 ### Security
 
 ### Changed
