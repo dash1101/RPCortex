@@ -69,6 +69,110 @@ instead of the console. Everything above applies, with these differences:
   `~/.ssh/authorized_keys`. Firmware before v2.0.700 answers `'link' talks to a
   host tool over the console, so it runs only at the prompt.`
 
+## Over Bluetooth
+
+From v2.0.740, on a board with Bluetooth (Pico W, Pico 2 W), link mode also runs
+over Bluetooth Low Energy, for a browser (Web Bluetooth) or a program nearby. The
+radio carries an encrypted, mutually authenticated channel, and link mode runs
+inside it exactly as it does over SSH (the list above): it starts at once with the
+`HELLO` frame, it runs as the paired account, `0x03` is never sent, it ends with the
+connection or after 90 seconds with no request, and it is one host tool at a time.
+
+The channel does not use Bluetooth's own pairing or encryption, and needs neither:
+the security is all in the layer described here, so it works the same in every
+browser and system that can open a GATT connection.
+
+**Pairing** happens once, over a link that is already trusted: the USB console, or
+SSH. The `BTPAIR` request (below) proves the account's password and returns a
+credential: a 16-byte id and a 32-byte secret, shared by the board and that one
+host. The host keeps the secret (a browser keeps it as a non-extractable key and
+never as bytes); the board keeps it in `/os/btlink.cfg`, which only sudo can read.
+Nothing secret ever crosses the radio, and nobody in range learns anything that
+helps them connect. `bt link list` shows a board's credentials, `bt link revoke
+<id>` removes one, and removing the account removes its credentials too.
+
+**Off by default.** `sudo bt link on` starts it, and it stays on across restarts
+until `sudo bt link off`. While on, the board advertises the service below as
+`RPC <device id>`.
+
+### The service
+
+| | UUID | |
+|---|---|---|
+| Service | `de82d80e-6aa8-4de2-96bf-e3bf1102fae3` | |
+| RX | `322d5cd6-5868-40e0-9a90-46c1c04b9ba1` | write, write without response: host to board |
+| TX | `89328886-14ca-4517-b446-eb33f03fa12b` | notify: board to host |
+
+Each direction is a byte stream. Writes and notifications are pieces of it (a
+notification is at most the connection's ATT MTU less 3 bytes) and say nothing
+about where a message starts or ends. The stream is a run of messages:
+
+```
+type (1 byte) | length (2 bytes, big-endian) | body (length bytes)
+```
+
+| Type | Name | From | Body |
+|---|---|---|---|
+| `0x01` | `HELLO` | host | version `0x01` (1) \| credential id (16) \| host public key (65) \| host nonce (32) |
+| `0x02` | `ACCEPT` | board | board public key (65) \| board nonce (32) \| board MAC (32) |
+| `0x03` | `FINISH` | host | host MAC (32) |
+| `0x04` | `DATA` | either | AES-256-GCM ciphertext and its 16-byte tag; 1 to 1024 bytes of plaintext |
+| `0x7F` | `REFUSED` | board | reason (1): 1 not paired, 2 busy, 3 too many attempts, try later, 4 unsupported version |
+
+Public keys are P-256 points, uncompressed (`0x04 || x || y`). Before `FINISH` is
+accepted the board reads nothing but `HELLO` and `FINISH`, each at its exact length;
+anything else, or a body longer than 1040 bytes at any time, ends the connection.
+`REFUSED` is the board's only plaintext message after `HELLO`, and the connection
+closes after it. "Not paired" covers an unknown id and a wrong MAC alike.
+
+### The handshake
+
+The shape is TLS 1.3's pre-shared key with an ephemeral Diffie-Hellman exchange
+(`psk_dhe_ke`): both sides prove they hold the credential's secret, the session
+keys come from a fresh P-256 exchange too, so a secret stolen later cannot decrypt
+a session recorded today, and every value is bound to the whole transcript.
+HMAC and SHA-256 are HMAC-SHA256 and SHA-256; HKDF is RFC 5869 with SHA-256.
+`dh` is the 32-byte x coordinate of the shared point; `secret` is the credential's.
+
+```
+th1    = SHA-256("RPCortex BLE link v1" || HELLO body || board public key || board nonce)
+prk    = HKDF-Extract(salt = secret, ikm = dh)
+mac_b  = HMAC(HKDF-Expand(prk, "board finished" || th1, 32), th1)       sent in ACCEPT
+th2    = SHA-256(th1 || mac_b)
+mac_h  = HMAC(HKDF-Expand(prk, "host finished" || th2, 32), th2)        sent in FINISH
+th3    = SHA-256(th2 || mac_h)
+key_hb = HKDF-Expand(prk, "host to board key" || th3, 32)     iv_hb = HKDF-Expand(prk, "host to board iv" || th3, 12)
+key_bh = HKDF-Expand(prk, "board to host key" || th3, 32)     iv_bh = HKDF-Expand(prk, "board to host iv" || th3, 12)
+```
+
+The host checks `mac_b` before it sends `FINISH`, and gives up on a wrong one: that
+is not its board. The board checks `mac_h` (in constant time) and sends nothing in
+`DATA` before it has. A public key that is not a point on the curve is refused.
+
+### Records
+
+The n-th `DATA` message in a direction (n from 0) is sealed with that direction's key,
+the nonce `iv XOR (four zero bytes || n as 8 bytes, big-endian)`, and as additional
+data its own three header bytes. There is no counter on the wire: a message dropped,
+repeated or reordered fails its tag, and a failed tag ends the connection. The
+plaintext inside is the link protocol's bytes, requests one way and frames the other,
+cut wherever is convenient. A side closes the connection before n reaches 2^32.
+
+### Limits
+
+One connection at a time, and it must finish the handshake within 10 seconds. At
+most 6 handshakes a minute in all (each costs the board an elliptic-curve
+multiplication); beyond that `REFUSED` 3. At most 8 credentials per board.
+
+### Browsers
+
+Web Bluetooth is in Chromium browsers (Chrome, Edge, Opera) on Windows, macOS,
+ChromeOS and Android, and on Linux where the browser has it switched on
+(`chrome://flags/#enable-web-bluetooth`). Firefox and Safari do not have it. The page
+must be served over https or from localhost. The browser tool's copy on
+rpc.novalabs.app shares that site's origin, so the credentials it keeps are that
+origin's.
+
 ## Framing
 
 **Host to device:** one request per line, ending `\n` (a `\r` before it is
@@ -302,6 +406,28 @@ closing), the console is back to asking.
   sends `AUTH` when a request first comes back `ERR sudo`, and repeats that
   request. Keeping the password for the rest of the connection lets it send
   `AUTH` again if the grace runs out in the middle of a long job.
+
+### BTPAIR <password> <name> (protocol 4)
+
+Pairs this host for the Bluetooth link ("Over Bluetooth"). Only where `HELLO`
+says `ble=1`. The password is the signed-in account's, and the name is what
+`bt link list` calls this host; both are standard base64 of their UTF-8 bytes,
+and the name is cut to 32 bytes.
+
+```
+> BTPAIR cm9vdHB3 Q2hyb21lIG9uIGxhcHRvcA==
+< 0x1E OK id=5f0c...e1 secret=9a41...07 name=RPC%20vela on=0
+```
+
+- `id` (32 hex digits) and `secret` (64) are the credential. Nothing on the board
+  shows the secret again: a host that loses it pairs again.
+- `name` is what the board advertises (percent-encoded, as `cwd` is), and `on` is
+  whether the Bluetooth link is switched on (`sudo bt link on`).
+- `ERR auth` for a wrong password, after a pause of a second, and for an account
+  with no password: a credential for an account anyone can sign in to would let
+  anyone in range in. `ERR full` with 8 credentials already. `ERR unsupported` on
+  an image without Bluetooth.
+- Over SSH as over USB: either is already a trusted link. Never over Bluetooth.
 
 ### BRIDGE on | off (protocol 3)
 

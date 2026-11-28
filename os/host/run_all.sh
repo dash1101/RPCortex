@@ -227,7 +227,11 @@ FLAGS[ssh_fuzz_test]="$SSH_FLAGS"
 # Ed25519 verification on its own: RFC 8032's vectors and its strict rules.
 SRC[ed25519_test]="$CORE/ed25519.cpp $CORE/sha512.cpp $OUT/libmbed.a"
 FLAGS[ed25519_test]="$SSH_FLAGS"
-NEEDS_MBED="ssh_test ssh_fuzz_test ed25519_test"
+# The Bluetooth link's channel (LINK.md "Over Bluetooth"): vectors made on
+# WebCrypto, every bad record and handshake, framing, and a short fuzz.
+SRC[blechan_test]="$CORE/blechan.cpp $CORE/sha256.cpp $OUT/libmbed.a"
+FLAGS[blechan_test]="$SSH_FLAGS"
+NEEDS_MBED="ssh_test ssh_fuzz_test ed25519_test blechan_test"
 # Who a command runs as: a remote login carries its own user, so a guest logged
 # in over SSH is a guest whoever is at the console, and the other way round.
 # The real ident, users, perms, fsguard, protect and interrupt code, on real
