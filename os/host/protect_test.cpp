@@ -25,7 +25,8 @@ static void reaches(const char *p, bool want) {
 
 int main(void) {
     // --- the files themselves --------------------------------------------------
-    for (const char *p : {"/os/registry.cfg", "/os/registry.bak", "/os/users.cfg", "/os/users.bak", "/os/device.key"}) {
+    for (const char *p : {"/os/registry.cfg", "/os/registry.bak", "/os/users.cfg", "/os/users.bak", "/os/device.key",
+                          "/os/btlink.cfg", "/OS/BtLink.CFG", "/os/../os/btlink.cfg"}) {
         secret(p, true);
         reaches(p, true);
     }

@@ -109,6 +109,13 @@ int main(void) {
                           "ssh server rekey", "ssh server start"})
         ck(lv(LEVEL_USER, FORMS_SSH, l) == LEVEL_SYSTEM, l);
 
+    // --- bt (the Bluetooth link) ------------------------------------------------------------
+    for (const char *l : {"bt", "bt status", "bt scan le 5", "bt link", "bt link status", "bt link list",
+                          "bt link revoke 1a2b", "bt advertise stop"})
+        ck(lv(LEVEL_ADMIN, FORMS_BT, l) == LEVEL_ADMIN, l);
+    for (const char *l : {"bt link on", "bt link off"})
+        ck(lv(LEVEL_ADMIN, FORMS_BT, l) == LEVEL_SYSTEM, l);
+
     // --- what runs later -----------------------------------------------------------------
     ck(lv(LEVEL_ADMIN, FORMS_STARTUP, "startup") == LEVEL_ADMIN &&
        lv(LEVEL_ADMIN, FORMS_STARTUP, "startup list") == LEVEL_ADMIN, "startup list is everyday");
@@ -185,7 +192,7 @@ int main(void) {
 
     // --- settings ----------------------------------------------------------------------------------
     for (const char *k : {"System.Autonomous", "System.Setup", "System.Active_User", "System.SafeBoot",
-                          "System.SafeBootCmd", "SSH.Server", "SSH.Port", "Alias.ll", "Pkg.Repos"})
+                          "System.SafeBootCmd", "SSH.Server", "SSH.Port", "Alias.ll", "Pkg.Repos", "BT.Link"})
         ck(perms_reg_key_system(k), k);
     for (const char *k : {"WiFi.Auto", "System.Owner", "Apps.NovaD1.Pins", "User.Theme", "Pkg.Disabled"})
         ck(!perms_reg_key_system(k), k);
@@ -204,6 +211,7 @@ int main(void) {
     registered("../shell/pkg.cpp", "pkg", "LEVEL_ADMIN", "FORMS_PKG");
     registered("../shell/update.cpp", "update", "LEVEL_ADMIN", "FORMS_UPDATE");
     registered("../shell/sshc.cpp", "ssh", "LEVEL_USER", "FORMS_SSH");
+    registered("../shell/bt.cpp", "bt", "LEVEL_ADMIN", "FORMS_BT");
     registered("../shell/jobs.cpp", "startup", "LEVEL_ADMIN", "FORMS_STARTUP");
     registered("../shell/jobs.cpp", "task", "LEVEL_ADMIN", "FORMS_TASK");
     registered("../shell/jobs.cpp", "service", "LEVEL_ADMIN", "FORMS_SERVICE");

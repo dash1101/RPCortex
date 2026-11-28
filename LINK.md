@@ -90,7 +90,9 @@ host. The host keeps the secret (a browser keeps it as a non-extractable key and
 never as bytes); the board keeps it in `/os/btlink.cfg`, which only sudo can read.
 Nothing secret ever crosses the radio, and nobody in range learns anything that
 helps them connect. `bt link list` shows a board's credentials, `bt link revoke
-<id>` removes one, and removing the account removes its credentials too.
+<id>` removes one, and removing the account removes its credentials too. Changing
+the account's password does not (as with SSH keys): for a lost laptop, revoke its
+credential.
 
 **Off by default.** `sudo bt link on` starts it, and it stays on across restarts
 until `sudo bt link off`. While on, the board advertises the service below as

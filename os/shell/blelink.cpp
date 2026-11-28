@@ -24,8 +24,8 @@
 // btstack's lock is held per core, so a task taking it from the wrong place could
 // wait for ever. The timer picks the flags up instead.
 //
-// DEVICE-UNCONFIRMED until the end-to-end check in TESTING.md ("Bluetooth link")
-// has run on the board this comment ships with.
+// Run end to end on a Pico 2 W from Linux (TESTING.md, "Bluetooth link"): 14 of 14,
+// a whole session over the air. Phones and the Pico W: DEVICE-UNCONFIRMED.
 #include "blelink.h"
 #include "command.h"
 #include "out.h"
@@ -79,9 +79,11 @@ struct Ring {
 };
 
 static uint32_t ring_used(const Ring *r) {
+    if (!r->buf) return 0;
     return __atomic_load_n(&r->head, __ATOMIC_ACQUIRE) - __atomic_load_n(&r->tail, __ATOMIC_ACQUIRE);
 }
 static uint32_t ring_put(Ring *r, const uint8_t *d, uint32_t n) {
+    if (!r->buf) return 0;
     uint32_t h = r->head, room = r->cap - (h - __atomic_load_n(&r->tail, __ATOMIC_ACQUIRE));
     if (n > room) n = room;
     for (uint32_t i = 0; i < n; i++) r->buf[(h + i) & (r->cap - 1)] = d[i];
@@ -89,6 +91,7 @@ static uint32_t ring_put(Ring *r, const uint8_t *d, uint32_t n) {
     return n;
 }
 static uint32_t ring_peek(const Ring *r, uint8_t *d, uint32_t n) {
+    if (!r->buf) return 0;
     uint32_t t = r->tail, used = __atomic_load_n(&r->head, __ATOMIC_ACQUIRE) - t;
     if (n > used) n = used;
     for (uint32_t i = 0; i < n; i++) d[i] = r->buf[(t + i) & (r->cap - 1)];
@@ -97,8 +100,10 @@ static uint32_t ring_peek(const Ring *r, uint8_t *d, uint32_t n) {
 static void ring_drop(Ring *r, uint32_t n) { __atomic_store_n(&r->tail, r->tail + n, __ATOMIC_RELEASE); }
 static uint32_t ring_get(Ring *r, uint8_t *d, uint32_t n) { n = ring_peek(r, d, n); ring_drop(r, n); return n; }
 
-static uint8_t g_rx_buf[RX_CAP], g_tx_buf[TX_CAP];
-static Ring g_rx = {g_rx_buf, RX_CAP, 0, 0}, g_tx = {g_tx_buf, TX_CAP, 0, 0};
+// On the heap while the link is on, and only then (12 KB nobody else pays for).
+// btstack's side reads them only with the link on, and they are given back only
+// after the task has stopped and with btstack's lock held.
+static Ring g_rx = {nullptr, RX_CAP, 0, 0}, g_tx = {nullptr, TX_CAP, 0, 0};
 
 // --- shared state ------------------------------------------------------------------------
 
@@ -113,7 +118,8 @@ static volatile uint16_t g_mtu = 23;
 static volatile bool     g_want_disc;           // disconnect now
 static volatile bool     g_disc_after_tx;       // disconnect once the TX ring is empty
 static bool              g_send_pending;        // timer's own: a CAN_SEND_NOW is on its way
-static volatile uint32_t g_rx_total, g_tx_total, g_refused, g_ccc_writes, g_other_writes; // for `bt link`
+static volatile uint32_t g_rx_total, g_tx_total, g_refused, g_ccc_writes, g_other_writes, g_turned_away; // for `bt link`
+static volatile uint32_t g_notify_fails;
 static volatile int      g_task_pid;
 
 static btstack_timer_source_t g_tick;
@@ -131,11 +137,22 @@ static void tx_pump(void) {
     }
 }
 
+// A notification handed to btstack is still to go out over the air (a connection
+// event or two, 45 ms each on a computer's usual settings). Hanging up as soon as
+// the ring was empty lost the last one: a REFUSED, or the OK that answers BYE.
+#define DRAIN_MS 300
+
 static void tick(btstack_timer_source_t *ts) {
+    static uint32_t drained_at;
     if (g_con != HCI_CON_HANDLE_INVALID) {
-        if (g_want_disc || (g_disc_after_tx && !ring_used(&g_tx))) {
+        uint32_t now = btstack_run_loop_get_time_ms();
+        bool drained = g_disc_after_tx && !ring_used(&g_tx) && !g_send_pending;
+        if (!drained) drained_at = 0;
+        else if (!drained_at) drained_at = now ? now : 1;
+        if (g_want_disc || (drained && now - drained_at >= DRAIN_MS)) {
             g_want_disc = false;
             g_disc_after_tx = false;
+            drained_at = 0;
             gap_disconnect(g_con);
         } else {
             tx_pump();
@@ -153,7 +170,7 @@ static void packet_handler(uint8_t type, uint16_t, uint8_t *packet, uint16_t) {
     case ATT_EVENT_CONNECTED: {
         hci_con_handle_t h = att_event_connected_get_handle(packet);
         // One at a time, and only once the last one is tidied away.
-        if (g_con != HCI_CON_HANDLE_INVALID || !g_ready || !g_on) { gap_disconnect(h); break; }
+        if (g_con != HCI_CON_HANDLE_INVALID || !g_ready || !g_on) { g_turned_away = g_turned_away + 1; gap_disconnect(h); break; }
         g_ready = false;
         g_notify = false;
         g_rx_over = false;
@@ -161,10 +178,6 @@ static void packet_handler(uint8_t type, uint16_t, uint8_t *packet, uint16_t) {
         g_send_pending = false;
         g_con = h;
         g_conn_gen = g_conn_gen + 1;
-        // A 4 s supervision timeout (and a 15-30 ms interval) instead of whatever the
-        // host chose: computers often ask for 420 ms, and this radio shares its
-        // time with Wi-Fi, so a few missed events would otherwise end the link.
-        gap_request_connection_parameter_update(h, 12, 24, 0, 400);
         break;
     }
     case ATT_EVENT_DISCONNECTED:
@@ -185,7 +198,11 @@ static void packet_handler(uint8_t type, uint16_t, uint8_t *packet, uint16_t) {
         uint32_t room = (uint32_t)(g_mtu > 3 ? g_mtu - 3 : 20);
         if (room > sizeof(buf)) room = sizeof(buf);
         uint32_t n = ring_peek(&g_tx, buf, room);
-        if (n && att_server_notify(g_con, TX_H, buf, (uint16_t)n) == ERROR_CODE_SUCCESS) { ring_drop(&g_tx, n); g_tx_total = g_tx_total + n; }
+        if (n) {
+            uint8_t rc = att_server_notify(g_con, TX_H, buf, (uint16_t)n);
+            if (rc == ERROR_CODE_SUCCESS) { ring_drop(&g_tx, n); g_tx_total = g_tx_total + n; }
+            else g_notify_fails = g_notify_fails + 1;
+        }
         tx_pump();
         break;
     }
@@ -447,8 +464,17 @@ static int link_task(void *) {
     reset_between();
     while (g_on) {
         task_sleep_ms(TICK_MS);
-        if (g_con == HCI_CON_HANDLE_INVALID || g_conn_gen == seen) continue;
-        seen = g_conn_gen;
+        uint32_t gen = g_conn_gen;
+        if (gen == seen) {
+            // Nothing new. Between connections the board must be ready for the
+            // next one, whatever happened to the last: a board left not ready
+            // turns every connection away from then on.
+            if (g_con == HCI_CON_HANDLE_INVALID && !g_ready && !g_sess) reset_between();
+            continue;
+        }
+        seen = gen;
+        // One that came and went between two looks: nothing to do but get ready.
+        if (g_con == HCI_CON_HANDLE_INVALID) { reset_between(); continue; }
 
         // A connection: the handshake, within HANDSHAKE_MS.
         BleSess *s = (BleSess *)calloc(1, sizeof(BleSess));
@@ -513,9 +539,11 @@ static int link_task(void *) {
             // before the connection is closed.
             if (pid > 0 && __atomic_load_n(&s->done, __ATOMIC_ACQUIRE)) g_disc_after_tx = true;
         }
-        // Wait for the connection to go, then tidy up for the next.
-        for (int i = 0; i < 500 && g_con != HCI_CON_HANDLE_INVALID; i++) {
-            if (i == 300) g_want_disc = true;          // three seconds of a host not going
+        // Wait for the connection to go, then tidy up for the next. Never on while
+        // it is still open: the rings are this connection's until it has gone.
+        for (uint32_t t1 = task_now_ms(), asked = 0; g_con != HCI_CON_HANDLE_INVALID && g_on;) {
+            uint32_t waited = task_now_ms() - t1;
+            if (waited >= 3000 && waited - asked >= 3000) { g_want_disc = true; asked = waited; }   // a host not going
             task_sleep_ms(10);
         }
         if (s) {
@@ -555,10 +583,25 @@ static bool start(bool quiet) {
         if (!quiet) out_err("Bluetooth is not available right now.");
         return false;
     }
+    if (!g_rx.buf) g_rx.buf = (uint8_t *)malloc(RX_CAP);
+    if (!g_tx.buf) g_tx.buf = (uint8_t *)malloc(TX_CAP);
+    if (!g_rx.buf || !g_tx.buf) {
+        free(g_rx.buf); free(g_tx.buf); g_rx.buf = g_tx.buf = nullptr;
+        net_op_release();
+        if (!quiet) out_err("Not enough memory for the Bluetooth link.");
+        return false;
+    }
+    g_rx.head = g_rx.tail = g_tx.head = g_tx.tail = 0;
     g_ready = false;
     g_on = true;
     g_task_pid = task_spawn("bt-link", "(kernel)", link_task, nullptr, TASK_STACK_NET, AFFINITY_ANY);
-    if (g_task_pid < 0) { g_on = false; g_task_pid = 0; net_op_release(); if (!quiet) out_err("No room for the link's task."); return false; }
+    if (g_task_pid < 0) {
+        g_on = false; g_task_pid = 0;
+        free(g_rx.buf); free(g_tx.buf); g_rx.buf = g_tx.buf = nullptr;   // btstack never saw them: the link was off
+        net_op_release();
+        if (!quiet) out_err("No room for the link's task.");
+        return false;
+    }
     build_adv();
     cyw43_arch_lwip_begin();
     if (!g_att_ready) {
@@ -592,6 +635,17 @@ static void stop(void) {
     g_on = false;                               // the timer and the task stop on their own
     net_op_release();
     for (int i = 0; i < 500 && g_task_pid; i++) task_sleep_ms(10);
+    if (!g_task_pid) {
+        net_op_acquire();
+        if (net_core_ok()) {
+            cyw43_arch_lwip_begin();            // btstack cannot be in a callback while they go
+            uint8_t *rx = g_rx.buf, *tx = g_tx.buf;
+            g_rx.buf = g_tx.buf = nullptr;
+            cyw43_arch_lwip_end();
+            free(rx); free(tx);
+        }
+        net_op_release();
+    }
     log_add(LOG_K_OK, "bt link: off");
 }
 
@@ -599,6 +653,22 @@ bool blelink_available(void) { return true; }
 bool blelink_on(void) { return g_on; }
 
 void blelink_boot(void) {
+    // A credential names its account; one whose account has gone (a restore, a
+    // removal that did not come through `user del`) must not let in a later account
+    // given the same name.
+    {
+        LockGuard g(&g_cred_lock);
+        BtCreds *t = creds_load();
+        if (t) {
+            int gone = 0;
+            for (int i = 0; i < t->n;) {
+                if (!users_exists(t->c[i].user)) { gone += btcred_remove_user(t, t->c[i].user); i = 0; }
+                else i++;
+            }
+            if (gone) { creds_save(t); log_addf(LOG_K_WARN, "bt link: %d credential(s) of accounts that no longer exist removed", gone); }
+            creds_free(t);
+        }
+    }
     if (strcmp(reg_get("BT.Link", "off"), "on") == 0) start(true);
 }
 
@@ -656,8 +726,10 @@ int blelink_cmd(int argc, char **argv) {
         if (g_on) out_multi("  Name      %s", g_adv_name);
         out_multi("  Session   %s", s ? s->user : (g_con != HCI_CON_HANDLE_INVALID ? "connecting" : "none"));
         out_multi("  Paired    %d of %d", t ? t->n : 0, BTCRED_MAX);
-        out_multi("  Traffic   %u connection(s), %u refused; %u bytes in, %u out; notify %s (%u set, %u stray), MTU %u",
-                  (unsigned)g_conn_gen, (unsigned)g_refused, (unsigned)g_rx_total, (unsigned)g_tx_total,
+        out_multi("  Traffic   %u connection(s), %u turned away, %u refused; %u bytes in, %u out (%u send failures)",
+                  (unsigned)g_conn_gen, (unsigned)g_turned_away, (unsigned)g_refused, (unsigned)g_rx_total,
+                  (unsigned)g_tx_total, (unsigned)g_notify_fails);
+        out_multi("  Now       notify %s (%u subscription writes, %u from elsewhere), MTU %u",
                   g_notify ? "on" : "off", (unsigned)g_ccc_writes, (unsigned)g_other_writes, (unsigned)g_mtu);
         creds_free(t);
         return 0;

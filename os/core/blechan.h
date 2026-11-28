@@ -99,10 +99,11 @@ typedef bool (*BleLookup)(void *ctx, const uint8_t id[BLE_ID_LEN], uint8_t secre
                           char *user, size_t cap);
 
 // Board: a HELLO body arrived. On success writes the ACCEPT body (BLE_ACCEPT_LEN
-// bytes) and `user`, and returns 0. Otherwise returns the REFUSED reason; an
-// unknown id is BLE_REF_NOT_PAIRED, the same as a wrong MAC later, so a probe
-// cannot tell which ids exist. `priv_or_null` fixes the ephemeral scalar, for the
-// test vectors only.
+// bytes) and `user`, and returns 0. Otherwise returns the REFUSED reason: an
+// unknown id is BLE_REF_NOT_PAIRED. (A known id gets an ACCEPT, so a prober learns
+// whether an id exists; with 128 random bits to guess, that tells it nothing
+// useful.) `nonce_or_null` and `priv_or_null` fix the board's nonce and ephemeral
+// scalar, for the test vectors only.
 int  ble_board_hello(BleSession *s, const uint8_t *body, uint32_t len,
                      BleLookup lookup, void *lctx, BleRng rng, void *rctx,
                      uint8_t accept[BLE_ACCEPT_LEN], char *user, size_t user_cap,

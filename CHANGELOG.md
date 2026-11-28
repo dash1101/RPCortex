@@ -30,7 +30,7 @@ Summary:
 
 ### Known issues
 
-- Bluetooth link: setting up a connection fails often from a computer whose Bluetooth adapter is busy scanning for other devices (one running a home-automation service managed about 1 in 4); the page tries four times before giving up. A whole session over the air, and phones, are not yet seen working on a board (DEVICE-UNCONFIRMED); pairing, advertising, the handshake's first half and its refusals are.
+- Bluetooth link: from a computer whose Bluetooth adapter another program keeps scanning (here, a home-automation service), setting up a connection worked about 1 time in 6, with the board heard at -80 dBm; the page tries four times before giving up. Once connected it works: a whole session ran on a Pico 2 W from Linux. Phones, Chrome itself, and the Pico W have not been tried yet.
 
 ## v2.0.736-beta, 2026-11-28
 
