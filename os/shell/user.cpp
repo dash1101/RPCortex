@@ -9,6 +9,7 @@
 // does not need the admin check — otherwise a normal user could never rotate a
 // credential without an admin present.
 
+#include "blelink.h"
 #include "command.h"
 #include "out.h"
 #include "session.h"
@@ -223,6 +224,7 @@ static int cmd_rmuser(int argc, char **argv) {
 
     if (!users_remove(target)) { out_err("Could not remove '%s'.", target); return 1; }
     persist_save_users();
+    blelink_forget_user(target);          // its Bluetooth link credentials go with it
     out_ok("User '%s' removed.", target);
     return 0;
 }

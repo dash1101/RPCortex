@@ -498,7 +498,10 @@ set(RPC_BLUETOOTH_SOURCES
     ${OS_ROOT}/shell/btaudio.cpp
     ${OS_ROOT}/core/btname.cpp
     ${OS_ROOT}/core/pcmring.cpp
-    ${OS_ROOT}/core/wav.cpp)
+    ${OS_ROOT}/core/wav.cpp
+    ${OS_ROOT}/shell/blelink.cpp
+    ${OS_ROOT}/core/blechan.cpp
+    ${OS_ROOT}/core/btcred.cpp)
 
 if(PICO_CYW43_SUPPORTED)
     target_compile_definitions(rpcortex_v2 PRIVATE RPC_HAS_CYW43=1)
@@ -555,6 +558,9 @@ if(RPC_FEATURE_BLUETOOTH)
     # possible at all — and Classic is the capability MicroPython could not
     # reach, so a media player is a v2 thing and was never a v1 one.
     target_sources(rpcortex_v2 PRIVATE ${RPC_BLUETOOTH_SOURCES})
+    # The Bluetooth link's GATT service (shell/blelink_db.gatt), compiled to
+    # blelink_db.h by btstack's own tool at build time.
+    pico_btstack_make_gatt_header(rpcortex_v2 PRIVATE ${OS_ROOT}/shell/blelink_db.gatt)
     target_link_libraries(rpcortex_v2
         pico_btstack_ble
         pico_btstack_classic

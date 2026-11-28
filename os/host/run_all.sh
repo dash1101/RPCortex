@@ -82,6 +82,8 @@ declare -A SRC=(
     [clockcfg_test]="$CORE/clockcfg.cpp"
     [governor_test]="$CORE/governor.cpp"
     [advice_test]="$CORE/advice.cpp"
+    # Who has paired for the Bluetooth link: the credential file and who may revoke what.
+    [btcred_test]="$CORE/btcred.cpp"
     [ask_test]=""
     # Mutation fuzzing of the parsers that read other people's bytes: HTTP
     # responses, package indexes, the installed-package list and FAT volumes.

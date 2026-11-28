@@ -11,6 +11,7 @@ static const char *const kSecret[] = {
     "/os/users.cfg",        // accounts and password hashes
     "/os/users.bak",
     "/os/device.key",       // the key saved secrets are sealed under
+    "/os/btlink.cfg",       // the Bluetooth link's paired hosts and their secrets
 };
 #define N_SECRET ((int)(sizeof(kSecret) / sizeof(kSecret[0])))
 
@@ -54,7 +55,7 @@ bool protect_credential(const char *path) {
     if (!path) return false;
     char c[CANON_MAX];
     if (!canon(path, c)) return true;
-    static const char *const kCred[] = { "/os/users.cfg", "/os/users.bak", "/os/device.key" };
+    static const char *const kCred[] = { "/os/users.cfg", "/os/users.bak", "/os/device.key", "/os/btlink.cfg" };
     for (const char *k : kCred)
         if (strcmp(c, k) == 0) return true;
     size_t sl = sizeof(kSshDir) - 1;

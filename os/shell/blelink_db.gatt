@@ -1,0 +1,12 @@
+// The Bluetooth link's GATT service (LINK.md "Over Bluetooth"). compile_gatt.py
+// turns this into blelink_db.h at build time (os/CMakeLists.txt).
+PRIMARY_SERVICE, GAP_SERVICE
+CHARACTERISTIC, GAP_DEVICE_NAME, READ, "RPCortex"
+
+PRIMARY_SERVICE, GATT_SERVICE
+CHARACTERISTIC, GATT_SERVICE_CHANGED, READ,
+
+// The link: RX is host to board, TX board to host (notify).
+PRIMARY_SERVICE, de82d80e-6aa8-4de2-96bf-e3bf1102fae3
+CHARACTERISTIC, 322d5cd6-5868-40e0-9a90-46c1c04b9ba1, WRITE | WRITE_WITHOUT_RESPONSE | DYNAMIC,
+CHARACTERISTIC, 89328886-14ca-4517-b446-eb33f03fa12b, NOTIFY | DYNAMIC,

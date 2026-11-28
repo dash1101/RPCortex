@@ -22,8 +22,10 @@
 #include "linkreq.h"
 #include "sudo.h"
 #include "users.h"
+#include "logring.h"
 #include "httproute.h"
 #include "bridge.h"
+#include "blelink.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -225,9 +227,9 @@ static void hello(LinkState *st) {
 #else
     const char *arch = "armv8m";
 #endif
-    frame(st, "HELLO proto=%d os=%s build=%s board=%s arch=%s user=%s cwd=%s chunk=%d exec_max=%d bridge=%d",
+    frame(st, "HELLO proto=%d os=%s build=%s board=%s arch=%s user=%s cwd=%s chunk=%d exec_max=%d bridge=%d ble=%d",
           LINK_PROTO, RPC_OS_VERSION, RPC_OS_BUILD, PICO_BOARD, arch, u ? u : "", cwd,
-          LINK_CHUNK, LINK_EXEC_MAX, bridge_available() ? 1 : 0);
+          LINK_CHUNK, LINK_EXEC_MAX, bridge_available() ? 1 : 0, blelink_available() ? 1 : 0);
 }
 
 static void do_exec(LinkState *st, const char *line) {
@@ -291,6 +293,50 @@ static void do_auth(LinkState *st, const char *rest) {
     case SUDO_NOT_ADMIN: ERR(st, "perm", "%s is not an admin", session_user()); break;
     default:             ERR(st, "perm", "nobody is signed in"); break;
     }
+}
+
+// BTPAIR <password> <name> (protocol 4): a credential for the Bluetooth link
+// (LINK.md "Over Bluetooth"). Over the console or SSH only: those are the trusted
+// links the credential is issued over, and a Bluetooth session must not be able to
+// mint more of itself. The secret is in this one frame and nowhere else.
+static uint32_t g_pair_fails;
+static void do_btpair(LinkState *st, const char *rest) {
+    if (!blelink_available()) { ERR(st, "unsupported", "this image has no Bluetooth"); return; }
+    if (blelink_is_current()) { ERR(st, "perm", "pair over USB or SSH, not over the Bluetooth link"); return; }
+    char pw[USR_CRED_MAX], name[48];
+    const char *sp = strchr(rest, ' ');
+    int32_t n = sp ? b64_decode(rest, (uint32_t)(sp - rest), (uint8_t *)pw, sizeof(pw) - 1) : -1;
+    int32_t m = sp ? b64_decode(sp + 1, (uint32_t)strlen(sp + 1), (uint8_t *)name, sizeof(name) - 1) : -1;
+    if (n < 0 || m < 0) { ERR(st, "badreq", "BTPAIR <password in base64> <name in base64>"); return; }
+    pw[n] = 0;
+    name[m > 32 ? 32 : m] = 0;
+    const char *who = session_user();
+    bool good = who && who[0] && !users_is_nopass(who) && users_verify(who, pw);
+    for (unsigned i = 0; i < sizeof(pw); i++) ((volatile char *)pw)[i] = 0;
+    if (!good) {
+        // As AUTH does: a second, longer with every three in a row.
+        uint32_t k = ++g_pair_fails, step = (k - 1) / 3;
+        if (k % 3 == 0) log_addf(LOG_K_WARN, "bt link: %u wrong passwords in a row pairing '%s'", (unsigned)k, who ? who : "");
+        task_sleep_ms(step >= 5 ? 30000u : (1000u << step));
+        ERR(st, "auth", "%s", who && users_is_nopass(who) ? "an account with no password cannot pair" : "wrong password");
+        return;
+    }
+    g_pair_fails = 0;
+    char id[33], secret[65], adv[32];
+    bool on = false;
+    int rc = blelink_pair(who, name, id, secret, adv, sizeof(adv), &on);
+    if (rc == -2) { ERR(st, "full", "8 hosts are paired already; 'bt link revoke' one"); return; }
+    if (rc != 0) { ERR(st, "io", "could not store the credential"); return; }
+    char adv_enc[96];
+    uint32_t o = 0;
+    for (const char *p = adv; *p && o + 4 < sizeof(adv_enc); p++) {
+        if (*p == ' ' || *p == '%') { snprintf(adv_enc + o, 4, "%%%02X", (unsigned)*p); o += 3; }
+        else adv_enc[o++] = *p;
+    }
+    adv_enc[o] = 0;
+    frame(st, "OK id=%s secret=%s name=%s on=%d", id, secret, adv_enc, on ? 1 : 0);
+    for (unsigned i = 0; i < sizeof(secret); i++) ((volatile char *)secret)[i] = 0;
+    for (unsigned i = 0; i < sizeof(st->frame); i++) ((volatile char *)st->frame)[i] = 0;
 }
 
 // BRIDGE [on|off] (protocol 3): the host will, or will no longer, answer the
@@ -507,6 +553,7 @@ static int cmd_link(int, char **) {
         else if (!strcmp(q.verb, "STAT"))  do_stat(st, q.rest);
         else if (!strcmp(q.verb, "AUTH"))  do_auth(st, q.rest);
         else if (!strcmp(q.verb, "BRIDGE")) do_bridge(st, q.rest);
+        else if (!strcmp(q.verb, "BTPAIR")) do_btpair(st, q.rest);
         else if (!strcmp(q.verb, "BYE"))   { frame(st, "OK"); break; }
         // A D line the host had already sent when a PUT failed (window above).
         // The PUT's ERR has told it; answering this too would be read as the

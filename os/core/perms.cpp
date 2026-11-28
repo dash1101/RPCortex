@@ -18,6 +18,7 @@ bool perms_reg_key_system(const char *key) {
         "System.Active_User",
         "System.SafeBoot",      // and System.SafeBootCmd: run at the next start, with sudo
         "SSH.",                 // the network login
+        "BT.Link",              // the Bluetooth link, the other way in from nearby
         "Alias.",               // expanded in everyone's shell, root's included
         "Pkg.Repos",            // where `sudo pkg install` fetches from
     };
@@ -131,6 +132,12 @@ static CmdLevel lv_reg(int argc, char **argv, const char *) {
     return LEVEL_USER;
 }
 
+static CmdLevel lv_bt(int argc, char **argv, const char *) {
+    // Switching the Bluetooth link on opens a way in; off closes one somebody may rely on.
+    if (argc >= 3 && is(argv[1], "link") && (is(argv[2], "on") || is(argv[2], "off"))) return LEVEL_SYSTEM;
+    return LEVEL_USER;
+}
+
 static CmdLevel lv_run(int argc, char **argv, const char *) {
     // A script is lines of commands, each judged on its own. A package on a
     // board with no sandbox is code with every privilege the OS has.
@@ -160,6 +167,7 @@ static const FormsRule kForms[FORMS_COUNT] = {
     /* REG      */ { lv_reg, 2, "set of System.Autonomous, System.Setup, System.Active_User, "
                                  "System.SafeBoot*, SSH.*, Alias.*, Pkg.Repos" },
     /* RUN      */ { lv_run, 1, "of a package (on this board packages run with the OS's privileges)" },
+    /* BT       */ { lv_bt, 3, "link on|off" },
 };
 
 CmdLevel perms_level(CmdLevel base, uint8_t forms, int argc, char **argv, const char *user) {

@@ -198,6 +198,7 @@
 #include "logring.h"
 #include "lock.h"
 #include "btname.h"
+#include "blelink.h"
 #include "interrupt.h"
 
 #include "pico/cyw43_arch.h"
@@ -401,6 +402,9 @@ static int adv_watch_task(void *arg) {
 static int bt_adv_start(const uint8_t *data, uint8_t len, uint8_t adv_type,
                         bool use_random, unsigned secs, const char *desc) {
     if (!len || len > 31) { out_err("Nothing to advertise."); return 1; }
+    // One advertiser on this chip: the link's own advert would be replaced, and
+    // then nothing could find the board to connect.
+    if (blelink_on()) { out_err("The Bluetooth link is advertising. 'sudo bt link off' first."); return 1; }
 
     net_op_acquire();                  // serialises HCI
     if (!net_core_ok()) { net_op_release(); out_err("Not available from this core."); return 1; }
@@ -637,8 +641,11 @@ static int cmd_bt(int argc, char **argv) {
             out_multi("  Advert    %s, %ds left", g_adv_desc, (int)(left / 1000));
         }
         if (g_n_seen) out_multi("  Last scan %u device(s)", (unsigned)g_n_seen);
+        out_multi("  Link      %s", blelink_on() ? "on ('bt link' for more)" : "off");
         return 0;
     }
+
+    if (!strcmp(sub, "link")) return blelink_cmd(argc, argv);
 
     if (!strcmp(sub, "advertise") || !strcmp(sub, "adv")) return bt_advertise(argc, argv);
 
@@ -660,13 +667,14 @@ static int cmd_bt(int argc, char **argv) {
     out_multi("  bt status              is the stack up");
     out_multi("  bt scan [le|classic] [seconds]");
     out_multi("  bt advertise name|raw|ping|stop ...    transmit; 'advertise' for detail");
+    out_multi("  bt link [on|off|list|revoke]          the link to RPC Studio; 'bt link' for detail");
     out_multi("  LE finds anything advertising; classic finds discoverable devices.");
     return argc > 1 ? 1 : 0;
 }
 
 void bt_register(void) {
-    static const Command c{"bt", "Bluetooth status, scanning and advertising", cmd_bt,
-                           nullptr, LEVEL_ADMIN};
+    static const Command c{"bt", "Bluetooth status, scanning, advertising and the link to RPC Studio", cmd_bt,
+                           nullptr, LEVEL_ADMIN, FORMS_BT};
     cmd_register(&c);
 }
 

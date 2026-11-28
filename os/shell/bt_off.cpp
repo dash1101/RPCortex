@@ -6,6 +6,7 @@
 
 #include "command.h"
 #include "imagefeatures.h"
+#include "blelink.h"
 
 static int no_bt(int, char **) { return feature_missing(FEAT_BLUETOOTH); }
 
@@ -20,3 +21,13 @@ void btaudio_register(void) {
                            nullptr, LEVEL_ADMIN};
     cmd_register(&c);
 }
+
+// The Bluetooth link (LINK.md "Over Bluetooth") is not in this image: link's
+// HELLO says ble=0, and BTPAIR answers ERR unsupported.
+bool blelink_available(void) { return false; }
+bool blelink_on(void) { return false; }
+bool blelink_is_current(void) { return false; }
+int  blelink_pair(const char *, const char *, char *, char *, char *, uint32_t, bool *) { return -1; }
+void blelink_forget_user(const char *) {}
+int  blelink_cmd(int, char **) { return feature_missing(FEAT_BLUETOOTH); }
+void blelink_boot(void) {}
