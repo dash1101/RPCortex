@@ -12,6 +12,8 @@ Summary:
 
 ### New
 
+- The Bluetooth link: RPC Studio in a browser (Chrome, Edge) can reach a Pico W or Pico 2 W without a cable. Pair the browser once over USB (the Device tab), switch the link on with `sudo bt link on`, then "Connect over Bluetooth" on the Connect tab. Files, Run, Packages and Device all work over it. `bt link` shows it, `bt link list` the paired hosts, `bt link revoke` removes one. LINK.md, "Over Bluetooth", has the protocol.
+
 ### Improved
 
 ### Fixed
@@ -20,11 +22,15 @@ Summary:
 
 ### Security
 
+- The Bluetooth link is encrypted and authenticated in its own channel, not by Bluetooth pairing: a credential handed out over USB or SSH (after the account's password), then a fresh elliptic-curve exchange and AES-256-GCM for every connection, with both sides proving they hold the credential. Nothing secret crosses the air, an account without a password cannot pair, a pairing cannot be made over Bluetooth itself, removing an account removes its pairings, and the link is off until someone with sudo switches it on. The credentials are in /os/btlink.cfg, which only sudo can read.
+
 ### Changed
 
 - The browser tool moved from `tools/web` here to `web/` in RPCortex Studio, beside the new RPC Studio desktop app, which shows the same page in a window of its own. Changing the tool no longer needs a firmware release. The site's Tool page is unchanged.
 
 ### Known issues
+
+- Bluetooth link: setting up a connection fails often from a computer whose Bluetooth adapter is busy scanning for other devices (one running a home-automation service managed about 1 in 4); the page tries four times before giving up. A whole session over the air, and phones, are not yet seen working on a board (DEVICE-UNCONFIRMED); pairing, advertising, the handshake's first half and its refusals are.
 
 ## v2.0.736-beta, 2026-11-28
 

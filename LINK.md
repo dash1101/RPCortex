@@ -71,7 +71,8 @@ instead of the console. Everything above applies, with these differences:
 
 ## Over Bluetooth
 
-From v2.0.740, on a board with Bluetooth (Pico W, Pico 2 W), link mode also runs
+On firmware with link protocol 4 whose HELLO says `ble=1` (the Pico W and Pico 2 W
+images), link mode also runs
 over Bluetooth Low Energy, for a browser (Web Bluetooth) or a program nearby. The
 radio carries an encrypted, mutually authenticated channel, and link mode runs
 inside it exactly as it does over SSH (the list above): it starts at once with the
