@@ -20,6 +20,8 @@ Summary:
 
 ### Changed
 
+- The browser tool moved from `tools/web` here to `web/` in RPCortex Studio, beside the new RPC Studio desktop app, which shows the same page in a window of its own. Changing the tool no longer needs a firmware release. The site's Tool page is unchanged.
+
 ### Known issues
 
 ## v2.0.736-beta, 2026-11-28

@@ -105,7 +105,7 @@ keep it current from then on.
 - [RPCortex Studio](https://github.com/dash1101/rpcortex-studio) is the program for Linux, macOS and Windows: a
   full-screen app for the device, and the `rpc` command-line tool. It has its own
   repository and releases, one program file per system.
-- [`tools/web`](tools/web/README.md) does the same from a browser, over Web Serial.
+- The browser tool (`web/` in RPCortex Studio, served at rpc.novalabs.app/tool.html) and the RPC Studio desktop app do the same in a window, over USB.
 
 Both run commands, move files in either direction, install packages from the
 repository (even on a board with no network) and flash firmware. They talk to

@@ -16,7 +16,7 @@ Other documents, and when to read them:
 | `PACKAGES.md` | Before writing or changing a package, or the package ABI (`os/include/rpc_app.h`, `os/api.cpp`). |
 | `TESTING.md` | To see what each host suite proves and what needs a board. |
 | `RELEASING.md` | Before touching versions or `CHANGELOG.md`. |
-| `LINK.md` | Before changing `link` (`os/shell/link.cpp`) or the host tools: `tools/web` here, and RPCortex Studio (`rpc`, its own repository, dash1101/rpcortex-studio, usually checked out beside this one). |
+| `LINK.md` | Before changing `link` (`os/shell/link.cpp`) or the host tools: RPCortex Studio (`rpc`, the desktop app, and the browser tool in its `web/`; its own repository, dash1101/rpcortex-studio, usually checked out beside this one). |
 | `PERMISSIONS.md` | Before adding a command, or changing who may run one, or the file guard. The table of what needs sudo is there. |
 | `CHANGELOG.md` | Every change that a user would notice goes under `## Unreleased`. |
 
@@ -136,7 +136,7 @@ every feature it can have except SSH on the Pico W (its slot is too tight) and
   downloads) and `update` (update.cpp keeps from-file, rollback and the boot
   report, which the recovery ladder needs; update_net.cpp checks and downloads).
   `pkg install <file>` must keep working without Wi-Fi: it is how rpc (RPCortex Studio) and
-  tools/web install a package on a board with no network.
+  Studio's web/ install a package on a board with no network.
 - **The HTTP client is in every image; only its transport is Wi-Fi.** httpfetch,
   httpparse, pkgfetch.cpp, update_net.cpp and httpclient.cpp (wget, curl, runurl,
   `fw_http_*`) are built everywhere and ask `http_route()` (shell/httproute.h)
@@ -379,7 +379,7 @@ D1's workers do this, on either core), and `link`'s `EXEC`. So:
   of defence: it drops any `0x1E` line arriving as keys. Ctrl+C always passes it.
 - **The host decides what is fetched.** http and https only, on every redirect
   hop, an allowlist and a size cap (rpctool/bridge.py in RPCortex Studio; the browser's
-  fetch in tools/web/js/link.js). Never add a scheme, a file read or a header the
+  fetch in Studio's web/js/link.js). Never add a scheme, a file read or a header the
   device can use to reach the host's own files or cookies.
 
 ### Hardware specifics
@@ -505,7 +505,7 @@ add it to `os/host/fakehw.cpp` so packages stay testable, document it in
 PACKAGES.md.
 
 **A new link verb:** document it in LINK.md first, then implement it in
-`os/shell/link.cpp`, in `tools/web` and in RPCortex Studio (a protocol change is a change in both repositories).
+`os/shell/link.cpp` and in RPCortex Studio, whose `web/` is the browser tool (a protocol change is a change in both repositories).
 
 **A bug report from the board:** reproduce it, find the line, write the host or
 emulator test that fails, fix it, watch the test pass, then confirm on the board.

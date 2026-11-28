@@ -411,17 +411,20 @@ JSRUN=""
 if command -v node > /dev/null 2>&1; then JSRUN="node"
 elif command -v deno > /dev/null 2>&1; then JSRUN="deno run --allow-net=127.0.0.1"
 fi
-# Every *.test.js in tools/web/test (the protocol client, the version
+# Every *.test.js in the browser tool, web/test in the same Studio checkout
+# (it moved there from tools/web here): the protocol client, the version
 # comparison, the update and package flows, the network bridge), each in its
 # own process. The bridge's test serves its URLs from 127.0.0.1, which is all
 # the network Deno is allowed.
 printf '  %-16s ' "web_link_js"
 if [ -z "$JSRUN" ]; then
     echo "not run: no node or deno on PATH"
+elif [ ! -d "$STUDIO/web/test" ]; then
+    echo "not run: no rpcortex-studio checkout with web/test at $STUDIO (set RPC_STUDIO_DIR)"
 else
     : > "$OUT/web_link_js.out"
     web_ok=1; web_n=0; web_pass=0
-    for t in ../../tools/web/test/*.test.js; do
+    for t in "$STUDIO"/web/test/*.test.js; do
         web_n=$((web_n+1))
         echo "== $(basename "$t")" >> "$OUT/web_link_js.out"
         if $JSRUN "$t" >> "$OUT/web_link_js.out" 2>&1; then
