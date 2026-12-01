@@ -33,7 +33,7 @@
 #include <stdio.h>
 #include <string.h>
 
-RPC_APP_VER_FLAGS("fileexp", "2.2", RPC_APP_F_ON_DEMAND);
+RPC_APP_VER_FLAGS("fileexp", "2.3", RPC_APP_F_ON_DEMAND);
 
 #define FX_PATH_MAX   160
 #define FX_LINE_MAX   RPC_SHELL_LINE_MAX
@@ -738,6 +738,11 @@ static int fx_cmd(int argc, char **argv) {
 
     fx.status[0] = 0;
     fw_tui_begin();
+    {
+        int w = 0, h = 0;
+        fw_tui_size(&w, &h);
+        if (w <= 0) { fw_tui_end(); return 1; }      // refused; the reason is printed
+    }
     fx_relayout();
     fx_goto(start);
 

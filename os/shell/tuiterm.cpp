@@ -15,6 +15,7 @@
 #include "out.h"
 #include "task.h"
 #include "interrupt.h"
+#include "kernel.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -209,8 +210,14 @@ void tuiterm_begin(void) {
         // Refuse rather than half-start. A TUI with no previous frame to diff
         // against would repaint everything every time, which at 115200 baud is
         // slower than useless.
-        out_err("Not enough memory for a full-screen app (%u KB needed).",
-                (unsigned)(sizeof(TuiScreen) / 1024));
+        // Usually the memory is there but in pieces: a package with a big working
+        // area (browse has 45 KB) has just taken the largest one.
+        if (heap_free() >= sizeof(TuiScreen))
+            out_err("A full-screen app needs one free %u KB block and the memory is in smaller pieces (heap fragmented). Try again, or after a restart.",
+                    (unsigned)(sizeof(TuiScreen) / 1024));
+        else
+            out_err("Not enough memory for a full-screen app (%u KB needed).",
+                    (unsigned)(sizeof(TuiScreen) / 1024));
         return;
     }
     g_active = true;

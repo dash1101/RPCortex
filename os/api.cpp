@@ -2254,16 +2254,43 @@ static_assert(FW_KEY_ESC    == TUI_KEY_ESCAPE, "FW_KEY_ESC drifted from TuiKey")
 // Allocated while a full-screen app runs, not for the whole uptime. ~12 KB is
 // worth having back on a device with 374 KB of usable heap, and a session that
 // never opens a TUI should not pay for one.
+//
+// ONE buffer, and it belongs to whoever owns the terminal layer (tuiterm_active is
+// "this task owns it"). Every call below goes through screen(), so a second app on
+// another terminal, refused by tuiterm_begin, can neither draw into the owner's
+// buffer nor free it: an earlier version of the refusal freed it, and the app on
+// the first terminal froze mid-session (measured: its output fell from ~3.6 KB to
+// 0.4 KB in 8 s). Older packages that do not check fw_tui_size after a refusal
+// still call these; for them every call is now a no-op rather than a write into
+// somebody else's screen.
 static TuiScreen *g_app_screen;
+
+static TuiScreen *screen(void) { return tuiterm_active() ? g_app_screen : nullptr; }
 
 extern "C" void fw_tui_begin(void) {
     task_alive();
-    if (!g_app_screen) g_app_screen = (TuiScreen *)malloc(sizeof(TuiScreen));
-    if (!g_app_screen) { fw_log(2, "not enough memory for a full-screen app"); return; }
+    bool fresh = false;
+    if (!g_app_screen) {
+        g_app_screen = (TuiScreen *)malloc(sizeof(TuiScreen));
+        if (!g_app_screen) {
+            out_err("Not enough memory for a full-screen app (%u KB needed%s).",
+                    (unsigned)(sizeof(TuiScreen) / 1024),
+                    heap_free() >= sizeof(TuiScreen) ? "; the memory is in smaller pieces, heap fragmented" : "");
+            return;
+        }
+        fresh = true;
+    }
 
     // begin FIRST: it is what asks the terminal how big it is, so reading the
     // size before it runs would only ever return the default.
     tuiterm_begin();
+    if (!tuiterm_active()) {
+        // Refused (no memory, or another terminal has a full-screen app open; the
+        // reason is printed). The app learns it from fw_tui_size reporting 0x0. The
+        // buffer goes only if this call allocated it: otherwise it is the owner's.
+        if (fresh) { free(g_app_screen); g_app_screen = nullptr; }
+        return;
+    }
     uint16_t tw = 80, th = 24;
     tuiterm_size(&tw, &th);
     tui_resize(g_app_screen, tw, th);
@@ -2271,6 +2298,7 @@ extern "C" void fw_tui_begin(void) {
 
 extern "C" void fw_tui_end(void) {
     task_alive();
+    if (!tuiterm_active()) return;          // not this task's screen: nothing of ours to end
     tuiterm_end();
     free(g_app_screen);
     g_app_screen = nullptr;
@@ -2278,16 +2306,17 @@ extern "C" void fw_tui_end(void) {
 
 extern "C" void fw_tui_size(int *w, int *h) {
     if (!ok_w(w, sizeof(int)) || !ok_w(h, sizeof(int))) return;
-    if (w) *w = g_app_screen ? g_app_screen->w : 0;
-    if (h) *h = g_app_screen ? g_app_screen->h : 0;
+    TuiScreen *sc = screen();
+    if (w) *w = sc ? sc->w : 0;
+    if (h) *h = sc ? sc->h : 0;
 }
 
-extern "C" void fw_tui_clear(void) { task_alive(); if (g_app_screen) tui_clear(g_app_screen); }
+extern "C" void fw_tui_clear(void) { task_alive(); if (TuiScreen *sc = screen()) tui_clear(sc); }
 
 extern "C" void fw_tui_text(int x, int y, const char *s, unsigned char attr, unsigned char fg) {
     if (!ok_s(s)) return;
     task_alive();
-    if (g_app_screen) tui_text(g_app_screen, x, y, s, attr, fg);
+    if (TuiScreen *sc = screen()) tui_text(sc, x, y, s, attr, fg);
 }
 
 extern "C" void fw_tui_box(int x, int y, int w, int h, const char *title,
@@ -2296,24 +2325,25 @@ extern "C" void fw_tui_box(int x, int y, int w, int h, const char *title,
     // A box may legitimately have no title, so null is allowed — but anything
     // else has to be a string this package can actually see.
     if (title && !ok_s(title)) return;
-    if (g_app_screen) tui_box(g_app_screen, x, y, w, h, title, attr, fg);
+    if (TuiScreen *sc = screen()) tui_box(sc, x, y, w, h, title, attr, fg);
 }
 
 extern "C" void fw_tui_fill(int x, int y, int w, int h, char ch,
                             unsigned char attr, unsigned char fg) {
     task_alive();
-    if (g_app_screen) tui_fill(g_app_screen, x, y, w, h, ch, attr, fg);
+    if (TuiScreen *sc = screen()) tui_fill(sc, x, y, w, h, ch, attr, fg);
 }
 
-extern "C" void fw_tui_present(void) { task_alive(); if (g_app_screen) tuiterm_present(g_app_screen); }
+extern "C" void fw_tui_present(void) { task_alive(); if (TuiScreen *sc = screen()) tuiterm_present(sc); }
 
 extern "C" int fw_tui_refresh(void) {
     task_alive();
-    if (!g_app_screen) return 0;
+    TuiScreen *sc = screen();
+    if (!sc) return 0;
     bool changed = tuiterm_refresh();
     uint16_t tw = 80, th = 24;
     tuiterm_size(&tw, &th);
-    tui_resize(g_app_screen, tw, th);
+    tui_resize(sc, tw, th);
     return changed ? 1 : 0;
 }
 

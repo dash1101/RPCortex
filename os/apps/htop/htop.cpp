@@ -17,7 +17,7 @@
 #include <stdio.h>
 #include <string.h>
 
-RPC_APP_VER_FLAGS("htop", "1.1", RPC_APP_F_ON_DEMAND);
+RPC_APP_VER_FLAGS("htop", "1.2", RPC_APP_F_ON_DEMAND);
 
 #define MAXT    32
 #define C_RED   1
@@ -294,6 +294,7 @@ static int htop_cmd(int argc, char **argv) {
 
     fw_tui_begin();
     fw_tui_size(&H.w, &H.h);
+    if (H.w <= 0) { fw_tui_end(); return 1; }        // refused; the reason is printed
     if (H.w < 40) { H.w = 80; H.h = 24; }
     H.last_ms = fw_millis();
     sample();                                   // the baseline for the first interval

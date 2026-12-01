@@ -8,7 +8,7 @@ good notes is in `RELEASING.md`.
 
 ## Unreleased
 
-Summary: 
+Summary: HTTPS to a server used a moment ago is about four times faster, and a full-screen app that cannot open says so and ends
 
 ### New
 
@@ -21,6 +21,9 @@ Summary:
 - The Pico W's firmware has room again: 42 KB left in its slot, from 19 KB. Its standard image now leaves out the add-on board drivers (NFC, iButton, sub-GHz and LoRa, which Nova D1 uses on the Pico 2 W) and the built-in package list, as the Pico's already does; `./build.sh pico_w --with peripherals` still builds them in, and `pkg update` fetches the list over Wi-Fi the first time it is wanted. MD5, which nothing used, is gone from every image's TLS library (4 KB).
 
 ### Fixed
+
+- A full-screen app the board could not open (another terminal already has one, or the memory is in pieces too small for its screen) no longer sits waiting for keys that can never arrive: it says why and ends. The packages check for it from browse 1.3, htop 1.2, sysmon 2.3, fileexp 2.3 and tuidemo 1.1. A refused app can no longer draw on, or close, the screen of the one already open either; older versions of those packages now simply do nothing until they are quit. And when the memory is there but in pieces, the message now says the heap is fragmented instead of "not enough memory": `browse` takes 45 KB in one block for its pages before it opens its screen, and that can leave the rest in pieces.
+- `browse --help` prints how to use it (it used to search the web for "--help").
 
 - `df` on a filesystem it cannot measure now says to run `fscheck --scan`, which names the damaged file; deleting it gives the space back. That is what the "100% full" filesystem seen on Pico 2 Ws turned out to be: the Bluetooth stack had erased one of a large file's blocks (fixed in v2.0.746-beta), and littlefs could no longer walk that file to count the space.
 

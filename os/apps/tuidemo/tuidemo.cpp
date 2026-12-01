@@ -12,7 +12,7 @@
 
 #include "rpc_app.h"
 
-RPC_APP_VER("tuidemo", "1.0");
+RPC_APP_VER("tuidemo", "1.1");
 
 #define ITEMS 40
 
@@ -77,7 +77,8 @@ static int cmd_tuidemo(int, char **) {
 
     fw_tui_begin();
     fw_tui_size(&w, &h);
-    if (w < 20) { w = 80; h = 24; }        // begin failed; draw something sane
+    if (w <= 0) { fw_tui_end(); return 1; }   // refused; the reason is printed
+    if (w < 20) { w = 80; h = 24; }
 
     List list;
     list.count = ITEMS;

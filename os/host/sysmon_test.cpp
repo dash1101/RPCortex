@@ -161,7 +161,8 @@ int fw_shell_run(const char *line, char *out, uint32_t cap) {
 
 void fw_tui_begin(void) { g_begin++; screen_clear(); }
 void fw_tui_end(void)   { g_end++; }
-void fw_tui_size(int *w, int *h) { if (w) *w = SE_W; if (h) *h = SE_H; }
+static bool g_refuse;               // fw_tui_begin was refused: the firmware reports 0x0
+void fw_tui_size(int *w, int *h) { if (w) *w = g_refuse ? 0 : SE_W; if (h) *h = g_refuse ? 0 : SE_H; }
 void fw_tui_clear(void) { screen_clear(); }
 void fw_tui_text(int x, int y, const char *s, unsigned char attr, unsigned char fg) {
     if (y < 0 || y >= SE_H) return;
@@ -377,6 +378,19 @@ int main(void) {
         ck(strcmp(rows[SM_LOG_ROWS - 1], "h") == 0, "and still ends with the newest");
         n = sm_tail("a\nb\n", 0, rows[0], sizeof(rows), SM_LOG_COLS);
         ck(n == 0, "asking for none gives none");
+    }
+
+    // --- a screen the firmware refused (memory, or another terminal has one) ---
+    {
+        device_reset();
+        g_refuse = true;
+        int b = g_begin, e = g_end;
+        key('q');                      // so a monitor that wrongly carries on quits (rc 0) rather than hanging
+        int rc = run();
+        g_refuse = false;
+        g_keys.clear();                // the q it never read must not reach the next case
+        ck(rc == 1, "a refused screen ends the monitor instead of waiting for keys");
+        ck(g_begin - b == 1 && g_end - e == 1, "and still pairs the begin with an end");
     }
 
     // --- the panel ----------------------------------------------------------

@@ -24,7 +24,7 @@
 
 // On demand: 78 KB while it runs (its code, when Nova D1 has the flash slot, and
 // the page), none the rest of the time.
-RPC_APP_VER_FLAGS("browse", "1.2", RPC_APP_F_ON_DEMAND);
+RPC_APP_VER_FLAGS("browse", "1.3", RPC_APP_F_ON_DEMAND);
 
 #define BROWSE_FILE  "/tmp/browse.html"
 #define TEXT_FILE    "/tmp/browse.txt"    // the laid-out page (page_store)
@@ -543,9 +543,17 @@ static int browse_cmd(int argc, char **argv) {
     page_store(store_write, store_read, nullptr);
     g_vis_ok = false;
     if (argc > 1 && !strcmp(argv[1], "-d")) return dump(argc, argv);
+    if (argc > 1 && (!strcmp(argv[1], "-h") || !strcmp(argv[1], "--help") || !strcmp(argv[1], "help"))) {
+        fw_printf("Usage: browse [address | site name | words to search for]\n"
+                  "       browse -d <address> [-w <width>]   print the page as text and exit\n"
+                  "Full screen: g goes to an address, Up/Down move between links, Enter opens,\n"
+                  "Left goes back, q quits. It needs a terminal; -d works without one.\n");
+        return 0;
+    }
     g_tui = true;
     fw_tui_begin();
     fw_tui_size(&g_w, &g_h);
+    if (g_w <= 0) { fw_tui_end(); g_tui = false; return 1; }      // refused; the reason is printed
     if (g_w > PAGE_WIDTH_MAX) g_w = PAGE_WIDTH_MAX;
     g_hist_n = 0; g_note[0] = 0; g_status[0] = 0; g_url[0] = 0; g_focus = -1; g_top = 0;
 

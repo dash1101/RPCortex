@@ -115,6 +115,9 @@ typedef struct {
 void fw_tui_begin(void);
 void fw_tui_end(void);
 
+// 0x0 when the screen could not start (fw_tui_begin was refused: memory, or another
+// terminal has a full-screen app open; the reason is already printed). Check it right
+// after fw_tui_begin, call fw_tui_end and return: there is no screen to read keys from.
 void fw_tui_size(int *w, int *h);
 void fw_tui_clear(void);
 void fw_tui_text(int x, int y, const char *s, unsigned char attr, unsigned char fg);

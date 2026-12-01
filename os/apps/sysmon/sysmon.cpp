@@ -23,7 +23,7 @@
 #include <stdio.h>
 #include <string.h>
 
-RPC_APP_VER_FLAGS("sysmon", "2.2", RPC_APP_F_ON_DEMAND);
+RPC_APP_VER_FLAGS("sysmon", "2.3", RPC_APP_F_ON_DEMAND);
 
 #define SM_REG_REFRESH "Apps.SysMon_Refresh"
 #define SM_DEFAULT_MS  750
@@ -425,6 +425,11 @@ static int sm_cmd(int argc, char **argv) {
     sm.logbuf = 0;
 
     fw_tui_begin();
+    {
+        int w = 0, h = 0;
+        fw_tui_size(&w, &h);
+        if (w <= 0) { fw_tui_end(); return 1; }      // refused; the reason is printed
+    }
     sm_relayout();
 
     unsigned long next = 0;
