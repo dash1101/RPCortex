@@ -113,6 +113,7 @@ add_executable(rpcortex_v2
     ${OS_ROOT}/core/svcpolicy.cpp
     ${OS_ROOT}/core/powerpolicy.cpp
     ${OS_ROOT}/core/framebuf.cpp
+    ${OS_ROOT}/core/disphub.cpp
     ${OS_ROOT}/core/task.cpp
     ${OS_ROOT}/core/latency.cpp
     ${OS_ROOT}/core/lock.cpp
@@ -156,6 +157,7 @@ add_executable(rpcortex_v2
     ${OS_ROOT}/shell/fs.cpp
     ${OS_ROOT}/shell/link.cpp
     ${OS_ROOT}/shell/netlock.cpp
+    ${OS_ROOT}/shell/display.cpp
     ${OS_ROOT}/shell/apps.cpp
     ${OS_ROOT}/shell/pkg.cpp
     ${OS_ROOT}/shell/pkgrepo.cpp
@@ -1495,6 +1497,8 @@ rpc_add_app(wasm GC C_SOURCES ${RPC_WAMR_SOURCES} FLAGS ${RPC_WAMR_FLAGS}
             FAST ${RPC_WAMR_ROOT}/iwasm/interpreter/wasm_interp_classic.c)
 # The native half of the interpreter benchmark (wasm-sdk/c/examples/bench.c).
 rpc_add_app(nativebench)
+# The first display driver (PACKAGES.md, "The display"): resident, with a task.
+rpc_add_app(oled)
 # novad1 is the package task #93 exists for: 114 KB of read-only half, more than
 # the 89 KB largest free block a booted board has, so it cannot be loaded onto a
 # running device. Built PIC, that half is a position-independent blob for a flash

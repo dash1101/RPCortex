@@ -598,6 +598,9 @@ static int cmd_link(int, char **) {
     return 0;
 }
 
+// The console's console mirror (shell/display.cpp) keeps link mode's frames off the screen.
+bool link_in_progress(void) { return g_in_link && !g_link_remote; }
+
 void link_register(void) {
     static const Command c{"link", "framed mode for RPC Studio and host tools", cmd_link, nullptr};
     cmd_register(&c);

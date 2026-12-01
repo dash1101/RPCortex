@@ -215,3 +215,10 @@ fw_tun_read
 fw_tun_write
 fw_tun_close
 fw_swap_stats
+fw_display_info
+fw_display_show
+fw_display_release
+fw_display_control
+fw_display_attach
+fw_display_wait
+fw_display_detach

@@ -641,9 +641,14 @@ int fw_i2c_init(unsigned, unsigned, unsigned, unsigned) { return 0; }
 // The last contrast the panel was told (command 0x81 and its argument), so a test can ask
 // what brightness the runner actually put on the glass. -1 until something sets one.
 static int g_panel_contrast = -1;
+// Every byte written, in order, for a test that compares one driver's bytes with
+// another's (oled_test.cpp). Off unless a test points g_i2c_log at a buffer.
+static uint8_t *g_i2c_log;
+static unsigned g_i2c_log_n, g_i2c_log_cap;
 int fw_i2c_write(unsigned, unsigned, const void *buf, unsigned len, int) {
     g_i2c_writes++;
     const uint8_t *b = (const uint8_t *)buf;
+    if (g_i2c_log && b) for (unsigned i = 0; i < len && g_i2c_log_n < g_i2c_log_cap; i++) g_i2c_log[g_i2c_log_n++] = b[i];
     if (b && len >= 3 && b[0] == 0x00)
         for (unsigned i = 1; i + 1 < len; i++) if (b[i] == 0x81) { g_panel_contrast = b[i + 1]; break; }
     return g_panel_present ? 0 : -1;

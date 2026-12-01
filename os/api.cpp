@@ -2385,6 +2385,14 @@ static const ApiSymbol kSymbols[] = {
 
     // API 1.35 — swap, for a meter (shell/swap.cpp).
     SYM(fw_swap_stats),
+    // 1.34: the display (shell/display.cpp)
+    SYM(fw_display_info),
+    SYM(fw_display_show),
+    SYM(fw_display_release),
+    SYM(fw_display_control),
+    SYM(fw_display_attach),
+    SYM(fw_display_wait),
+    SYM(fw_display_detach),
 };
 static const uint32_t kSymbolCount = sizeof(kSymbols) / sizeof(kSymbols[0]);
 

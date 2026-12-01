@@ -593,6 +593,47 @@ void fw_fb_blit(struct FwFrameBuf *dst, const struct FwFrameBuf *src,
                 int x, int y, int transparent);
 void fw_fb_scroll(struct FwFrameBuf *f, int dx, int dy);
 
+// --- the display (API 1.34) -----------------------------------------------------
+//
+// One display for every program, whatever the panel (PACKAGES.md, "The display"). A
+// program draws with fw_fb_* and shows the frame; a driver package has attached to the
+// firmware and puts it on its panel. The structs carry their own size (set `size`
+// before the call), so later versions can add fields without new calls.
+#define FW_DISPLAY_MONO_VLSB   1        // the fw_fb_* layout: a byte is 8 pixels down, page-major
+#define FW_DISPLAY_EV_FRAME    1
+#define FW_DISPLAY_EV_CONTROL  2
+#define FW_DISPLAY_POWER       1        // value 0 off, 1 on
+#define FW_DISPLAY_CONTRAST    2        // value 0-255
+#define FW_DISPLAY_INVERT      3        // value 0 or 1
+
+typedef struct FwDisplayInfo {
+    unsigned size;                      // sizeof(FwDisplayInfo)
+    int      width;
+    int      height;
+    int      format;                    // FW_DISPLAY_MONO_VLSB
+    char     name[24];                  // the driver and panel, "oled ssd1309"
+} FwDisplayInfo;
+
+typedef struct FwDisplayEvent {
+    unsigned size;                      // sizeof(FwDisplayEvent)
+    int      kind;                      // FW_DISPLAY_EV_FRAME or FW_DISPLAY_EV_CONTROL
+    int      what;                      // for a control: FW_DISPLAY_POWER, _CONTRAST, _INVERT
+    int      value;
+} FwDisplayEvent;
+
+// Programs. info: 1 and filled, 0 no display. show copies the frame: 1 shown, 0 no
+// display, -1 wrong size, -2 another program has it (until it releases or ends).
+int  fw_display_info(FwDisplayInfo *info);
+int  fw_display_show(const struct FwFrameBuf *f);
+void fw_display_release(void);
+int  fw_display_control(int what, int value);
+// Drivers: a task that attaches, then loops on wait. attach: 1, 0 one is attached,
+// -1 a size or format this firmware does not take (v2.0: up to 128x64 mono). wait: 1
+// an event (a frame copied into `into`), 0 timed out, -1 not the driver or stopping.
+int  fw_display_attach(const FwDisplayInfo *info);
+int  fw_display_wait(struct FwFrameBuf *into, FwDisplayEvent *ev, unsigned timeout_ms);
+void fw_display_detach(void);
+
 // --- PWM --------------------------------------------------------------------
 //
 // Backlights, buzzers, servos, motor speed. Duty is per MILLE rather than a
