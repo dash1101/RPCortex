@@ -200,3 +200,10 @@ fw_nfc_select
 fw_nfc_exchange
 fw_http_request
 fw_task_list
+fw_display_info
+fw_display_show
+fw_display_release
+fw_display_control
+fw_display_attach
+fw_display_wait
+fw_display_detach

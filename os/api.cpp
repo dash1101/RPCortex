@@ -2168,6 +2168,14 @@ static const ApiSymbol kSymbols[] = {
 
     // API 1.29 — the task list, for a task manager.
     SYM(fw_task_list),
+    // 1.31: the display (shell/display.cpp)
+    SYM(fw_display_info),
+    SYM(fw_display_show),
+    SYM(fw_display_release),
+    SYM(fw_display_control),
+    SYM(fw_display_attach),
+    SYM(fw_display_wait),
+    SYM(fw_display_detach),
 };
 static const uint32_t kSymbolCount = sizeof(kSymbols) / sizeof(kSymbols[0]);
 

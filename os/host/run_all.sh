@@ -94,6 +94,11 @@ declare -A SRC=(
     [clockcfg_test]="$CORE/clockcfg.cpp"
     [governor_test]="$CORE/governor.cpp"
     [advice_test]="$CORE/advice.cpp"
+    # The display hub behind fw_display_* (PACKAGES.md "The display"): drivers, owners,
+    # frames and controls, and the console mirror's text and pixels.
+    [disphub_test]="$CORE/disphub.cpp $CORE/framebuf.cpp"
+    # The oled driver's panel bytes against Nova D1's display.cpp, byte for byte.
+    [oled_test]=""
     # Who has paired for the Bluetooth link: the credential file and who may revoke what.
     [btcred_test]="$CORE/btcred.cpp"
     [ask_test]=""

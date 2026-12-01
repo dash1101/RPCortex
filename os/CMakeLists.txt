@@ -107,6 +107,7 @@ add_executable(rpcortex_v2
     ${OS_ROOT}/core/svcpolicy.cpp
     ${OS_ROOT}/core/powerpolicy.cpp
     ${OS_ROOT}/core/framebuf.cpp
+    ${OS_ROOT}/core/disphub.cpp
     ${OS_ROOT}/core/task.cpp
     ${OS_ROOT}/core/lock.cpp
     ${OS_ROOT}/core/logring.cpp
@@ -143,6 +144,7 @@ add_executable(rpcortex_v2
     ${OS_ROOT}/shell/fs.cpp
     ${OS_ROOT}/shell/link.cpp
     ${OS_ROOT}/shell/netlock.cpp
+    ${OS_ROOT}/shell/display.cpp
     ${OS_ROOT}/shell/apps.cpp
     ${OS_ROOT}/shell/pkg.cpp
     ${OS_ROOT}/shell/pkgrepo.cpp
@@ -1322,6 +1324,8 @@ rpc_add_app(fileexp)
 rpc_add_app(sysmon)
 rpc_add_app(selftest)
 rpc_add_app(htop)
+# The first display driver (PACKAGES.md, "The display"): resident, with a task.
+rpc_add_app(oled)
 # novad1 is the package task #93 exists for: 114 KB of read-only half, more than
 # the 89 KB largest free block a booted board has, so it cannot be loaded onto a
 # running device. Built PIC, that half is a position-independent blob for a flash

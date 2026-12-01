@@ -16,8 +16,9 @@
 
 #include "rpc_app.h"
 #include <stdio.h>
+#include <string.h>
 
-RPC_APP_VER_FLAGS("selftest", "1.1", RPC_APP_F_ON_DEMAND);
+RPC_APP_VER_FLAGS("selftest", "1.2", RPC_APP_F_ON_DEMAND);
 
 static int g_pass, g_fail, g_skip;
 static char g_line[160];
@@ -227,6 +228,71 @@ static void check_network(void) {
 
 // --- the command -------------------------------------------------------------------
 
+// The display (API 1.31), through the real calls: a pretend driver attaches in a task
+// of its own, a frame and a control go through, and the driver detaches. A board with
+// a real driver attached is left alone: that panel is somebody's screen.
+static volatile int g_drv;                  // 0 starting, 1 attached, -1 refused
+static volatile int g_drv_frame, g_drv_ctl;
+static uint8_t g_dframe[1024], g_dgot[1024];
+
+static int drv_fn(void *) {
+    FwDisplayInfo info;
+    memset(&info, 0, sizeof(info));
+    info.size = sizeof(info);
+    info.width = 128; info.height = 64; info.format = FW_DISPLAY_MONO_VLSB;
+    snprintf(info.name, sizeof(info.name), "selftest");
+    if (fw_display_attach(&info) != 1) { g_drv = -1; return 0; }
+    g_drv = 1;
+    FwFrameBuf into = { g_dgot, 128, 64 };
+    FwDisplayEvent ev;
+    uint32_t t0 = fw_millis();
+    while (fw_millis() - t0 < 3000 && !(g_drv_frame && g_drv_ctl)) {
+        memset(&ev, 0, sizeof(ev));
+        ev.size = sizeof(ev);
+        int r = fw_display_wait(&into, &ev, 200);
+        if (r < 0) break;
+        if (r == 1 && ev.kind == FW_DISPLAY_EV_FRAME) g_drv_frame = memcmp(g_dgot, g_dframe, sizeof(g_dframe)) == 0 ? 1 : -1;
+        if (r == 1 && ev.kind == FW_DISPLAY_EV_CONTROL)
+            g_drv_ctl = (ev.what == FW_DISPLAY_CONTRAST && ev.value == 77) ? 1 : -1;
+    }
+    fw_display_detach();
+    g_drv = 2;
+    return 0;
+}
+
+static void check_display(void) {
+    FwDisplayInfo info;
+    memset(&info, 0, sizeof(info));
+    info.size = sizeof(info);
+    if (fw_display_info(&info) == 1) {
+        snprintf(g_line, sizeof(g_line), "%s is attached, %dx%d; left alone", info.name, info.width, info.height);
+        report("display", -1);
+        return;
+    }
+    g_drv = 0; g_drv_frame = 0; g_drv_ctl = 0;
+    if (fw_task_spawn("selftest-d", drv_fn, nullptr, 2048) <= 0) {
+        snprintf(g_line, sizeof(g_line), "could not start the pretend driver");
+        report("display", 0);
+        return;
+    }
+    for (int i = 0; i < 100 && g_drv == 0; i++) fw_task_sleep_ms(10);
+    int info_ok = fw_display_info(&info) == 1 && info.width == 128 && !strcmp(info.name, "selftest");
+    for (int i = 0; i < 1024; i++) g_dframe[i] = (uint8_t)(i * 13 + 7);
+    FwFrameBuf f = { g_dframe, 128, 64 };
+    FwFrameBuf small = { g_dframe, 64, 32 };
+    int wrong = fw_display_show(&small);
+    int shown = fw_display_show(&f);
+    int ctl = fw_display_control(FW_DISPLAY_CONTRAST, 77);
+    for (int i = 0; i < 200 && g_drv != 2; i++) fw_task_sleep_ms(10);
+    fw_display_release();
+    int gone = fw_display_info(&info) == 0;
+    int ok = g_drv == 2 && info_ok && wrong == -1 && shown == 1 && ctl == 1 && g_drv_frame == 1 && g_drv_ctl == 1 && gone;
+    snprintf(g_line, sizeof(g_line), "attach %s, info %s, wrong size %s, frame %s, control %s, detach %s",
+             g_drv == 2 ? "ok" : "FAILED", info_ok ? "ok" : "FAILED", wrong == -1 ? "refused" : "ACCEPTED",
+             g_drv_frame == 1 ? "intact" : "FAILED", g_drv_ctl == 1 ? "ok" : "FAILED", gone ? "ok" : "FAILED");
+    report("display", ok);
+}
+
 static int cmd_selftest(int argc, char **argv) {
     int quick = argc >= 2 && s_eq(argv[1], "quick");
     g_pass = g_fail = g_skip = 0;
@@ -240,6 +306,7 @@ static int cmd_selftest(int argc, char **argv) {
     check_shell();
     check_registry();
     check_random();
+    check_display();
     if (!quick) check_network();
     fw_printf("selftest: %d passed, %d failed, %d skipped, in %u ms\n", g_pass, g_fail, g_skip,
               (unsigned)(fw_millis() - t0));

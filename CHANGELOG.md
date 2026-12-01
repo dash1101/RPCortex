@@ -8,9 +8,13 @@ good notes is in `RELEASING.md`.
 
 ## Unreleased
 
-Summary: 
+Summary: One display for every program: a driver package puts it on the panel, and the console can show on it
 
 ### New
+
+- **The display.** A program draws a frame and shows it, and whichever display driver is attached puts it on its panel, so a program written once works with any screen (package API 1.31, PACKAGES.md "The display"). `display` says which driver is attached and what it is showing; `display console on` shows the console's last lines on the screen whenever no program is using it, so a board with a screen and no program for it still says something useful. Only the console is shown, never an SSH or Bluetooth session, and not link mode's traffic.
+- **oled**, the first display driver, a package: SSD1306, SSD1309 and SH1106 panels over I2C (`oled start`, `oled test` to find out which one you have). It sends exactly the bytes Nova D1's screen code sends, which a host test checks byte for byte.
+- `selftest` checks the display calls end to end with a pretend driver (selftest 1.2).
 
 ### Improved
 
@@ -21,6 +25,8 @@ Summary:
 ### Changed
 
 ### Known issues
+
+- The display and `oled` have run on a Pico 2 W and a Pico 2 through the real calls, but not yet on a real panel. Nova D1's GUI keeps its own screen code for now; `oled` will not start while it runs.
 
 ## v2.0.769-beta, 2026-12-04
 

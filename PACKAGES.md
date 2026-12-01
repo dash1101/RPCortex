@@ -121,7 +121,8 @@ anything but an append would point existing packages at the wrong function.
 | Files | `fw_file_read`/`write`/`append`/`read_at`/`size`/`copy`/`rename`/`remove`/`exists`, `fw_mkdir`, `fw_dir_count`, `fw_dir_entry`, `fw_storage_roots` | paths are absolute; the SD card is read-only |
 | Registry | `fw_reg_get`, `fw_reg_set`, `fw_reg_get_int`, `fw_reg_has`, `fw_reg_save` | the persistent key-value store |
 | Terminal UI | `fw_tui_begin` … `fw_tui_present`, `fw_tui_poll` | a full-screen grid; only changes reach the wire |
-| Framebuffer | `fw_fb_*` | drawing for a small display the package pushes itself |
+| Framebuffer | `fw_fb_*` | drawing into a frame in memory |
+| Display (1.31) | `fw_display_info`, `fw_display_show`, `fw_display_release`, `fw_display_control`; for drivers `fw_display_attach`, `fw_display_wait`, `fw_display_detach` | one display for every program, whatever the panel: see The display below |
 | GPIO, ADC | `fw_gpio_*`, `fw_adc_*` | `fw_gpio_usable` says which pins the board leaves free |
 | Buses | `fw_i2c_*`, `fw_spi_*`, `fw_uart_*` | |
 | PWM, PIO | `fw_pwm_*`, `fw_pio_*` and the instruction encoders | PIO state machines are claimed and released |
@@ -135,6 +136,59 @@ and soft float/double arithmetic, `memcpy`/`memset`/`memmove`/`memcmp`, the
 common `str*` functions and `snprintf`. There is **no** `operator new`, no
 `atoi`/`strtol` and no `sprintf`/`vsnprintf`; a package that needs to parse a
 number writes the few lines it takes.
+
+### The display (API 1.31)
+
+A program draws a frame with `fw_fb_*` and hands it to `fw_display_show`. Which panel
+shows it is not the program's business: a **display driver**, itself a package, has
+attached to the firmware and puts frames on its panel. A program written once works on
+whichever one is fitted. `display` at the prompt says what is attached.
+
+```c
+#define FW_DISPLAY_MONO_VLSB  1      // the fw_fb_* layout: a byte is 8 pixels down, page-major
+
+typedef struct FwDisplayInfo {
+    unsigned size;                   // sizeof(FwDisplayInfo), set by the caller
+    int      width, height;
+    int      format;                 // FW_DISPLAY_MONO_VLSB
+    char     name[24];               // the driver and panel, as `display` shows it
+} FwDisplayInfo;
+
+int  fw_display_info(FwDisplayInfo *info);         // 1 and filled; 0: no display attached
+int  fw_display_show(const struct FwFrameBuf *f);  // 1 shown; 0 none; -1 wrong size; -2 another program has it
+void fw_display_release(void);                     // give it back
+int  fw_display_control(int what, int value);      // FW_DISPLAY_POWER, _CONTRAST, _INVERT; 1 passed on
+```
+
+- **Copied.** `fw_display_show` copies the frame (128x64 is 1 KB), so the program can draw
+  the next one straight away. The driver sends only what changed.
+- **One program at a time.** The first program to show a frame has the display until it
+  calls `fw_display_release` or its task ends; another gets -2. With nobody holding it,
+  `display console on` shows the last lines the console printed, so a board with a
+  screen and no program for it still says something useful. Only the console is shown:
+  never an SSH or Bluetooth session.
+- **Sizes.** Up to 128x64, mono, in v2.0. The structs carry their size so colour panels
+  can be added in v2.1 without new calls.
+
+A **driver** is a package that runs a task (as `httpd` does) and stays loaded:
+
+```c
+typedef struct FwDisplayEvent {
+    unsigned size;                   // sizeof(FwDisplayEvent), set by the caller
+    int      kind;                   // FW_DISPLAY_EV_FRAME or FW_DISPLAY_EV_CONTROL
+    int      what, value;            // for a control: what and its value
+} FwDisplayEvent;
+
+int  fw_display_attach(const FwDisplayInfo *info); // 1: this task is the display; 0: one is attached; -1 bad info
+int  fw_display_wait(struct FwFrameBuf *into, FwDisplayEvent *ev, unsigned timeout_ms);
+                                                   // 1: an event (a frame is copied into `into`); 0 timeout;
+                                                   // -1: not the attached driver, or the task is stopping
+void fw_display_detach(void);
+```
+
+One call to wait on, frames and controls alike, so a driver is a loop. A driver whose
+task ends is detached by the firmware. `oled` in the package repository is the first:
+SSD1306, SSD1309 and SH1106 over I2C, with the start-up sequences Nova D1 proved on glass.
 
 ## Rules that are not obvious
 

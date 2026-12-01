@@ -62,6 +62,7 @@ void jobs_start_services(void);
 void sshd_boot(void);
 void blelink_boot(void);
 void network_lock_boot(void);
+void display_boot(void);
 bool safeboot_consume(char *staged, uint32_t cap);
 int  shell_run_line_now(char *line);
 bool crashlog_save(const BlackBox *bb);
@@ -144,6 +145,8 @@ static int shell_task(void *) {
 #endif
         // The Bluetooth link, if it was left on; never in a maintenance boot either.
         blelink_boot();
+        // The console on the display, if it was left on.
+        display_boot();
     }
 
     // A staged command runs with the machine as quiet as it gets, which is the
