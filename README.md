@@ -133,8 +133,9 @@ with no board attached.
 
 ## Choosing features
 
-Every board's standard image has everything that board can do (except SSH on the
-Pico W, which has no room for it). Some boards don't need all of it: a Pico W that
+Every board's standard image has everything that board can do, except where the slot
+is too small: the Pico W has no SSH, and the two RP2040 boards leave out the add-on
+drivers (`--with peripherals` puts them back). Some boards don't need all of it: a Pico W that
 never goes online has no use for Wi-Fi, HTTPS or the package downloader, and
 leaving them out gives it a lot more room. `build.sh` can build an image without
 them:
@@ -163,9 +164,9 @@ heap, and a Pico W without Wi-Fi has about twice the heap it had:
 
 | Image | Pico W | Pico 2 W |
 |---|---|---|
-| Standard | 757 KB, 75 KB left | 851 KB, 173 KB left |
-| `--without bluetooth` | 638 KB, 194 KB left, 16 KB more heap | 734 KB, 290 KB left, 16 KB more heap |
-| `--without wifi` | 303 KB, 529 KB left, 93 KB more heap | 365 KB, 659 KB left, 94 KB more heap |
+| Standard | 788 KB, 43 KB left | 923 KB, 96 KB left |
+| `--without bluetooth` | 649 KB, 182 KB left, 16 KB more heap | 785 KB, 234 KB left, 16 KB more heap |
+| `--without wifi` | 322 KB, 509 KB left, 93 KB more heap | 414 KB, 605 KB left, 94 KB more heap |
 
 A custom image is named for what it leaves out, like
 `rpcortex-v2-pico_w-nobt.uf2`, so it can't be mistaken for a release, and the
