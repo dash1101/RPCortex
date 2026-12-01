@@ -79,6 +79,40 @@ static unsigned cpu_mhz(void) { return clock_get_hz(clk_sys) / 1000000u; }
 
 // --- commands ---------------------------------------------------------------
 
+int shell_run_line_now(char *line);
+
+// time <command>: run it and say how long it took, as the Unix one does. The
+// shell has already split the line, so the words are joined back up and run with
+// the full parser. A word that needs its quotes to stay one word (a space in it,
+// or ; & | > <, which would otherwise start a second command) is quoted again,
+// with whichever quote it does not contain; cmdline.cpp has no escapes, so a word
+// holding both kinds is refused rather than run as something else. As in bash,
+// `time a ; b` times only a. The figure goes on the status channel, so
+// `time ls > f` puts only the listing in f.
+static int cmd_time(int argc, char **argv) {
+    if (argc < 2) { out_warn("Usage: time <command>"); return 1; }
+    char line[200];
+    uint32_t o = 0;
+    for (int i = 1; i < argc; i++) {
+        const char *a = argv[i];
+        bool plain = *a != 0 && !strpbrk(a, " ;&|><") && *a != '"' && *a != '\'';
+        const char *q = "";
+        if (!plain) {
+            if (!strchr(a, '\'')) q = "'";
+            else if (!strchr(a, '"')) q = "\"";
+            else { out_err("time cannot pass on an argument with both kinds of quote in it."); return 1; }
+        }
+        int n = snprintf(line + o, sizeof(line) - o, "%s%s%s%s", i > 1 ? " " : "", q, a, q);
+        if (n < 0 || (uint32_t)n >= sizeof(line) - o) { out_err("That line is too long to time."); return 1; }
+        o += (uint32_t)n;
+    }
+    uint64_t t0 = time_us_64();
+    int rc = shell_run_line_now(line);
+    uint64_t us = time_us_64() - t0;
+    out_info("real %lu.%03lu s", (unsigned long)(us / 1000000u), (unsigned long)((us / 1000u) % 1000u));
+    return rc;
+}
+
 static int cmd_uptime(int, char **) {
     uint64_t total = time_us_64() / 1000000ull;
     unsigned s = (unsigned)(total % 60);
@@ -611,6 +645,7 @@ void sys_register(void) {
         {"which",   "which <command>",              cmd_which,   nullptr},
         {"history", "recent commands",              cmd_history, nullptr},
         {"sleep",   "sleep <seconds>",              cmd_sleep,   nullptr},
+        {"time",    "time <command>: how long it takes", cmd_time, nullptr},
         {"env",     "registry settings by section", cmd_env,     nullptr, LEVEL_ADMIN},
         {"pulse",   "CPU clock management",         cmd_pulse,   nullptr, LEVEL_ADMIN},
         {"reboot",  "restart the device",           cmd_reboot,  nullptr, LEVEL_ADMIN},

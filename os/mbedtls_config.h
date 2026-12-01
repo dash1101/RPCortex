@@ -74,6 +74,15 @@
 // path that could not finish in time. The curve trim above gave back far more
 // flash than this costs.
 #define MBEDTLS_SSL_SERVER_NAME_INDICATION
+// Session tickets, client side: what most servers resume a session with now
+// (shell/httptransport.cpp keeps the last session per host and offers it again).
+#define MBEDTLS_SSL_SESSION_TICKETS
+// The extended master secret (RFC 7627), on by default in mbedTLS and lost here
+// because this file replaces the library's config. It binds the session's keys
+// to the handshake that made them, which is what makes resuming a session safe
+// against a server in the middle (the "triple handshake"); renegotiation, the
+// other half of that attack, is off below.
+#define MBEDTLS_SSL_EXTENDED_MASTER_SECRET
 #define MBEDTLS_AES_C
 #define MBEDTLS_ASN1_PARSE_C
 #define MBEDTLS_BIGNUM_C

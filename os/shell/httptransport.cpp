@@ -410,6 +410,62 @@ static void conn_release(TcpConn *c) {
     if (g_conn_owner == task_self()) g_conn_owner = 0;
 }
 
+// --- resuming TLS sessions ----------------------------------------------------------
+//
+// A full handshake is most of an HTTPS request here: measured on a Pico 2 W, 0.5 s
+// of a 0.6 s fetch from raw.githubusercontent.com, 1.3 s from www.google.com and
+// 1.8 s from api.github.com, against about 10 ms for DNS. Requests to the same host
+// come in runs (pkg update then pkg install, update check, browse, ask), so the
+// session of the last handshake with each of four hosts is kept and offered next
+// time; two was too few, since three hosts in turn evicted each one just before it
+// was wanted. A server that accepts it skips the key exchange and the certificate
+// chain. Each kept session is about 500 bytes of heap. Resumption is
+// only offered to the host:port the session came from, and only a session from a
+// handshake that verified is kept. A server that declines simply does a full one.
+//
+// mbedTLS's own calls on the connection's context, not lwIP's altcp_tls_*_session
+// wrappers: those skip a session whose start time is 0, which it is on a board whose
+// clock has not been set.
+#define SESS_SLOTS 4
+struct SessSlot {
+    char     host[64];
+    uint16_t port;
+    bool     valid;
+    uint32_t used;
+    mbedtls_ssl_session s;
+};
+static SessSlot g_sess[SESS_SLOTS];
+static uint32_t g_sess_clock;
+
+static SessSlot *sess_find(const char *host, uint16_t port) {
+    for (auto &e : g_sess)
+        if (e.valid && e.port == port && !strcmp(e.host, host)) return &e;
+    return nullptr;
+}
+
+static void sess_forget(const char *host, uint16_t port) {
+    SessSlot *e = sess_find(host, port);
+    if (e) { mbedtls_ssl_session_free(&e->s); e->valid = false; }
+}
+
+// After a handshake that finished (and so verified): keep its session for next time.
+// Caller holds the lwIP lock.
+static void sess_keep(mbedtls_ssl_context *ssl, const char *host, uint16_t port) {
+    if (strlen(host) >= sizeof(g_sess[0].host)) return;
+    SessSlot *e = sess_find(host, port);
+    if (!e) {
+        e = &g_sess[0];
+        for (auto &x : g_sess) if (!x.valid || x.used < e->used) e = &x;   // a free one, else the oldest
+    }
+    if (e->valid) mbedtls_ssl_session_free(&e->s);
+    mbedtls_ssl_session_init(&e->s);
+    e->valid = mbedtls_ssl_get_session(ssl, &e->s) == 0;
+    if (!e->valid) { mbedtls_ssl_session_free(&e->s); return; }
+    snprintf(e->host, sizeof(e->host), "%s", host);
+    e->port = port;
+    e->used = ++g_sess_clock;
+}
+
 static int lw_open(void *ctx, const char *host, uint16_t port, bool tls) {
     TcpConn *c = (TcpConn *)ctx;
     // A hang inside a fetch used to leave "entered fw_http_get" as the last
@@ -471,6 +527,8 @@ static int lw_open(void *ctx, const char *host, uint16_t port, bool tls) {
             mbedtls_ssl_context *ssl = (mbedtls_ssl_context *)altcp_tls_context(c->pcb);
             mbedtls_ssl_set_hostname(ssl, host);
             mbedtls_ssl_set_verify(ssl, on_verify, c);      // for the reason, if it fails
+            SessSlot *e = sess_find(host, port);
+            if (e) { mbedtls_ssl_set_session(ssl, &e->s); e->used = ++g_sess_clock; }
         }
         if (c->pcb) {
             altcp_arg(c->pcb, c);
@@ -495,9 +553,21 @@ static int lw_open(void *ctx, const char *host, uint16_t port, bool tls) {
         // "http: handshaking" as the last note, so a reboot during the teardown
         // read exactly like a reboot during the wait.
         bb_note_phase("http: handshake gave up");
+        if (tls) {
+            NetOwn own;                  // the radio's lock only works from the radio's core
+            if (own.ok) { cyw43_arch_lwip_begin(); sess_forget(host, port); cyw43_arch_lwip_end(); }
+        }
         conn_release(c);
         bb_note_phase("http: handshake torn down");
         return -1;
+    }
+    if (tls) {
+        NetOwn own;                      // the radio's lock only works from the radio's core
+        if (own.ok) {
+            cyw43_arch_lwip_begin();
+            if (c->pcb) sess_keep((mbedtls_ssl_context *)altcp_tls_context(c->pcb), host, port);
+            cyw43_arch_lwip_end();
+        }
     }
     return 0;
 }

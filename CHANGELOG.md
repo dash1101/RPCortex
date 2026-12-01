@@ -12,7 +12,11 @@ Summary:
 
 ### New
 
+- `time <command>` says how long a command line took, as on Unix.
+
 ### Improved
+
+- **HTTPS to a server you used a moment ago is about four times faster.** The full TLS handshake was most of every request: half a second of a 0.6 s download from GitHub, 1.3 s of 1.6 s from Google. The board now keeps the last session with each of four servers and offers it next time, and a server that takes it skips the key exchange and the certificate chain. Measured on a Pico 2 W, repeat downloads went from 0.6 s to 0.13 s from raw.githubusercontent.com, from 1.5 s to 0.33 s from www.google.com and from 2.4 s to 0.67 s from en.wikipedia.org, the same from the console and over SSH. (api.github.com does not resume sessions, so it is unchanged.) pkg, updates, browse and ask all talk to the same few servers in runs, so they all gain. A session is only offered to the server it came from, and only one from a handshake that verified is kept; about 2 KB of memory for four.
 
 - The Pico W's firmware has room again: 43 KB left in its slot, from 19 KB. Its standard image now leaves out the add-on board drivers (NFC, iButton, sub-GHz and LoRa, which Nova D1 uses on the Pico 2 W) and the built-in package list, as the Pico's already does; `./build.sh pico_w --with peripherals` still builds them in, and `pkg update` fetches the list over Wi-Fi the first time it is wanted. MD5, which nothing used, is gone from every image's TLS library (4 KB).
 
@@ -21,6 +25,8 @@ Summary:
 - `df` on a filesystem it cannot measure now says to run `fscheck --scan`, which names the damaged file; deleting it gives the space back. That is what the "100% full" filesystem seen on Pico 2 Ws turned out to be: the Bluetooth stack had erased one of a large file's blocks (fixed in v2.0.746-beta), and littlefs could no longer walk that file to count the space.
 
 ### Security
+
+- TLS uses the extended master secret (RFC 7627) again. It is on by default in the TLS library, but the board's own TLS settings replace the library's and had left it out. It ties a session's keys to the handshake that made them, which is what makes resuming a session safe.
 
 ### Changed
 
