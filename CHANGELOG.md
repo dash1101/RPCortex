@@ -14,7 +14,11 @@ Summary:
 
 ### Improved
 
+- The Pico W's firmware has room again: 43 KB left in its slot, from 19 KB. Its standard image now leaves out the add-on board drivers (NFC, iButton, sub-GHz and LoRa, which Nova D1 uses on the Pico 2 W) and the built-in package list, as the Pico's already does; `./build.sh pico_w --with peripherals` still builds them in, and `pkg update` fetches the list over Wi-Fi the first time it is wanted. MD5, which nothing used, is gone from every image's TLS library (4 KB).
+
 ### Fixed
+
+- `df` on a filesystem it cannot measure now says to run `fscheck --scan`, which names the damaged file; deleting it gives the space back. That is what the "100% full" filesystem seen on Pico 2 Ws turned out to be: the Bluetooth stack had erased one of a large file's blocks (fixed in v2.0.746-beta), and littlefs could no longer walk that file to count the space.
 
 ### Security
 

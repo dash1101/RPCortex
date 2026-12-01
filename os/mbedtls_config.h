@@ -193,6 +193,13 @@
 #undef  MBEDTLS_SSL_OUT_CONTENT_LEN
 #define MBEDTLS_SSL_OUT_CONTENT_LEN     2048
 
+// MD5: nothing in the OS asks for it (passwords are PBKDF2 over SHA-256, SSH and
+// the Bluetooth link use SHA-2), and TLS 1.2's PRF and every suite enabled here use
+// SHA-256/384. SHA-1 has to stay: three of the bundled roots (cacerts_test) are
+// self-signed with it, and mbedTLS will not parse a certificate whose signature
+// algorithm it does not know.
+#undef MBEDTLS_MD5_C
+
 // Nothing here ever listens, and none of this is reachable from an outbound GET.
 #undef MBEDTLS_SSL_SRV_C
 #undef MBEDTLS_SSL_PROTO_DTLS

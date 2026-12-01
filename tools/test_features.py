@@ -17,7 +17,7 @@ def run(*args):
 class Standard(unittest.TestCase):
     def test_every_board_gets_what_it_can_have(self):
         self.assertEqual(F.standard("pico2_w"), ["wifi", "bluetooth", "ssh", "sd", "peripherals"])
-        self.assertEqual(F.standard("pico_w"), ["wifi", "bluetooth", "peripherals"])
+        self.assertEqual(F.standard("pico_w"), ["wifi", "bluetooth"])
         self.assertEqual(F.standard("pico2"), ["sd", "peripherals"])
         # The Pico leaves the add-on drivers out (the smallest slot; Nova D1 is RP2350).
         self.assertEqual(F.standard("pico"), [])
@@ -64,7 +64,7 @@ class Resolve(unittest.TestCase):
 
     def test_both_radios_named(self):
         chosen, _ = F.resolve("pico_w", without="wifi,bluetooth")
-        self.assertEqual(chosen, ["peripherals"])
+        self.assertEqual(chosen, [])
         self.assertEqual(F.variant("pico_w", chosen), "nowifi")
 
     def test_names_are_forgiving(self):
