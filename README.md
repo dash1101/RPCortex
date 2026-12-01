@@ -164,7 +164,7 @@ heap, and a Pico W without Wi-Fi has about twice the heap it had:
 
 | Image | Pico W | Pico 2 W |
 |---|---|---|
-| Standard | 788 KB, 43 KB left | 923 KB, 96 KB left |
+| Standard | 789 KB, 42 KB left | 924 KB, 95 KB left |
 | `--without bluetooth` | 649 KB, 182 KB left, 16 KB more heap | 785 KB, 234 KB left, 16 KB more heap |
 | `--without wifi` | 322 KB, 509 KB left, 93 KB more heap | 414 KB, 605 KB left, 94 KB more heap |
 
