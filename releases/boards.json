@@ -21,7 +21,7 @@
       "sandbox": true,
       "status": "verified",
       "verified_build": 736,
-      "notes": "Builds and passes the image checks; never booted."
+      "notes": "Boots and passes pretest: sudo, packages through the network bridge, A/B update and rollback, the recovery ladder."
     },
     {
       "id": "pico_w",
