@@ -2,6 +2,103 @@
   "schema": 1,
   "releases": [
     {
+      "tag": "v2.0.746-beta",
+      "display": "v2.0.746-beta",
+      "version": "2.0",
+      "build": 746,
+      "commit": "549ac8170022f090c59b1edc496bf0b6ac4f262d",
+      "codename": "Vela II",
+      "date": "2026-11-30",
+      "prerelease": true,
+      "title": "RPCortex v2.0.746-beta",
+      "summary": "A fix for a filesystem block the Bluetooth stack could erase on the Pico W and Pico 2 W, and the Bluetooth link: RPC Studio in a browser reaches a W board without a cable",
+      "notes": {
+        "new": [
+          "The Bluetooth link: RPC Studio in a browser (Chrome, Edge) can reach a Pico W or Pico 2 W without a cable. Pair the browser once over USB (the Device tab), switch the link on with `sudo bt link on`, then \"Connect over Bluetooth\" on the Connect tab. Files, Run, Packages and Device all work over it. `bt link` shows it, `bt link list` the paired hosts, `bt link revoke` removes one. LINK.md, \"Over Bluetooth\", has the protocol."
+        ],
+        "improved": [],
+        "fixed": [
+          "On boards with Bluetooth (Pico W, Pico 2 W), every radio start-up could erase a block of the filesystem. The Bluetooth stack keeps its pairing records in the last flash sectors, which on RPCortex belong to the filesystem, and it wiped one whenever it did not find its own header there. Seen on a Pico 2 W: the stack's header sat 12 KB from the end of flash, between filesystem blocks. The records live in memory now and nothing the Bluetooth stack does reaches the flash. Bluetooth pairings (the audio sink's) are no longer remembered across a restart."
+        ],
+        "security": [
+          "The Bluetooth link is encrypted and authenticated in its own channel, not by Bluetooth pairing: a credential handed out over USB or SSH (after the account's password), then a fresh elliptic-curve exchange and AES-256-GCM for every connection, with both sides proving they hold the credential. Nothing secret crosses the air, an account without a password cannot pair, a pairing cannot be made over Bluetooth itself, removing an account removes its pairings, and the link is off until someone with sudo switches it on. The credentials are in /os/btlink.cfg, which only sudo can read."
+        ],
+        "changed": [
+          "The browser tool moved from `tools/web` here to `web/` in RPCortex Studio, beside the new RPC Studio desktop app, which shows the same page in a window of its own. Changing the tool no longer needs a firmware release. The site serves it at rpc.novalabs.app/studio/."
+        ],
+        "issues": [
+          "Bluetooth link: from a computer whose Bluetooth adapter another program keeps scanning (here, a home-automation service), setting up a connection worked about 1 time in 6, with the board heard at -80 dBm; the page tries four times before giving up. Once connected it works: a whole session ran on a Pico 2 W from Linux. Phones, Chrome itself, and the Pico W have not been tried yet."
+        ]
+      },
+      "assets": [
+        {
+          "board": "pico2_w",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.746-beta-pico2_w.bin",
+          "size": 948436,
+          "sha256": "fd5d5ca15ff1e8e9f7e97a8b03f74f4037271394447735cb72bb60287a52333e",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.746-beta/rpcortex-v2.0.746-beta-pico2_w.bin"
+        },
+        {
+          "board": "pico2_w",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.746-beta-pico2_w.uf2",
+          "size": 1921536,
+          "sha256": "c4152d8febb1186980392d00786757a27e239983d38b727dd74098711ca7c608",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.746-beta/rpcortex-v2.0.746-beta-pico2_w.uf2"
+        },
+        {
+          "board": "pico_w",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.746-beta-pico_w.bin",
+          "size": 832944,
+          "sha256": "8e8fe040fa8b305a40234a6cb0679cd5865c76e1b3a5e46d70ae5e58b43a5072",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.746-beta/rpcortex-v2.0.746-beta-pico_w.bin"
+        },
+        {
+          "board": "pico_w",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.746-beta-pico_w.uf2",
+          "size": 1666048,
+          "sha256": "ba9080bc5cb84c09576d5c31872144db396d4c47b5b05a6cd13263a5d392bdec",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.746-beta/rpcortex-v2.0.746-beta-pico_w.uf2"
+        },
+        {
+          "board": "pico2",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.746-beta-pico2.bin",
+          "size": 424076,
+          "sha256": "32552d6c390ab96a035af493a7481405db0c9feac0d34ac80cb00bd7720963aa",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.746-beta/rpcortex-v2.0.746-beta-pico2.bin"
+        },
+        {
+          "board": "pico2",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.746-beta-pico2.uf2",
+          "size": 872960,
+          "sha256": "bee5f8d366e6b4eaa27e6a3c5b92321ac4c5b9486b45964c5bf7c973c8880f06",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.746-beta/rpcortex-v2.0.746-beta-pico2.uf2"
+        },
+        {
+          "board": "pico",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.746-beta-pico.bin",
+          "size": 331700,
+          "sha256": "476270914d16c6d989130a405ff64cc7e7daa46a1660f75323c85fbaffa1460e",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.746-beta/rpcortex-v2.0.746-beta-pico.bin"
+        },
+        {
+          "board": "pico",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.746-beta-pico.uf2",
+          "size": 663552,
+          "sha256": "ae88c24d508bc18e04e10515efa42abb5795e53d711642cab8ccfa5627d8329c",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.746-beta/rpcortex-v2.0.746-beta-pico.uf2"
+        }
+      ],
+      "url": "https://github.com/dash1101/RPCortex/releases/tag/v2.0.746-beta"
+    },
+    {
       "tag": "v2.0.736-beta",
       "display": "v2.0.736-beta",
       "version": "2.0",

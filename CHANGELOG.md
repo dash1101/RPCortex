@@ -8,6 +8,22 @@ good notes is in `RELEASING.md`.
 
 ## Unreleased
 
+Summary: 
+
+### New
+
+### Improved
+
+### Fixed
+
+### Security
+
+### Changed
+
+### Known issues
+
+## v2.0.746-beta, 2026-11-30
+
 Summary: A fix for a filesystem block the Bluetooth stack could erase on the Pico W and Pico 2 W, and the Bluetooth link: RPC Studio in a browser reaches a W board without a cable
 
 ### New
