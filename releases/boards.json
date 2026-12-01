@@ -9,7 +9,7 @@
       "filesystem_kb": 1792,
       "sandbox": true,
       "status": "verified",
-      "verified_build": 736,
+      "verified_build": 746,
       "notes": "The board every hardware result comes from."
     },
     {
@@ -20,7 +20,7 @@
       "filesystem_kb": 2816,
       "sandbox": true,
       "status": "verified",
-      "verified_build": 736,
+      "verified_build": 746,
       "notes": "Boots and passes pretest: sudo, packages through the network bridge, A/B update and rollback, the recovery ladder."
     },
     {
