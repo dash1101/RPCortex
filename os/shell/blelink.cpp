@@ -27,6 +27,7 @@
 // Run end to end on a Pico 2 W from Linux (TESTING.md, "Bluetooth link"): 14 of 14,
 // a whole session over the air. Phones and the Pico W: DEVICE-UNCONFIRMED.
 #include "blelink.h"
+#include "netlock.h"
 #include "command.h"
 #include "out.h"
 #include "task.h"
@@ -737,7 +738,11 @@ int blelink_cmd(int argc, char **argv) {
         { LockGuard g(&g_cred_lock); t = creds_load(); }
         BleSess *s = g_sess;
         out_info("Bluetooth link (RPC Studio, LINK.md)");
-        out_multi("  State     %s", g_on ? "on" : "off ('sudo bt link on' to start it)");
+        if (network_locked())
+            out_multi("  State     off: the network is switched off ('network status')%s",
+                      g_on ? "; once it is back on, it starts at the next boot or with 'sudo bt link on'" : "");
+        else
+            out_multi("  State     %s", g_on ? "on" : "off ('sudo bt link on' to start it)");
         if (g_on) out_multi("  Name      %s", g_adv_name);
         out_multi("  Session   %s", s ? s->user : (g_con != HCI_CON_HANDLE_INVALID ? "connecting" : "none"));
         out_multi("  Paired    %d of %d", t ? t->n : 0, BTCRED_MAX);

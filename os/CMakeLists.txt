@@ -142,6 +142,7 @@ add_executable(rpcortex_v2
     ${OS_ROOT}/shell/session.cpp
     ${OS_ROOT}/shell/fs.cpp
     ${OS_ROOT}/shell/link.cpp
+    ${OS_ROOT}/shell/netlock.cpp
     ${OS_ROOT}/shell/apps.cpp
     ${OS_ROOT}/shell/pkg.cpp
     ${OS_ROOT}/shell/pkgrepo.cpp

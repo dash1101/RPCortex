@@ -83,6 +83,7 @@ void jobs_run_startup(void);
 void jobs_start_services(void);
 void fsinit_register(void);
 void link_register(void);
+void network_register(void);
 void fs_layout_check(bool verbose);
 
 // --- line input -------------------------------------------------------------
@@ -768,6 +769,7 @@ void shell_register_builtins(void) {
     editor_register();      // edit / nano / vi
     rps_register();         // script — .rps files
     link_register();        // link — framed mode for host tools (LINK.md)
+    network_register();     // network off|on: the switch for every network
     update_register();      // update — OTA firmware
     apps_register();        // apps / unload for resident packages
     pkg_init();             // ensure /pkg exists

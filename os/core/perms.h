@@ -60,6 +60,7 @@ enum CmdForms : uint8_t {
     FORMS_REG,          // reg set of a setting that decides who gets in or what runs
     FORMS_RUN,          // run of a package, where packages run with the OS's privileges
     FORMS_BT,           // bt link on|off
+    FORMS_NETWORK,      // network: all but status
     FORMS_COUNT
 };
 

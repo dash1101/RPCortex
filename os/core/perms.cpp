@@ -19,6 +19,7 @@ bool perms_reg_key_system(const char *key) {
         "System.SafeBoot",      // and System.SafeBootCmd: run at the next start, with sudo
         "SSH.",                 // the network login
         "BT.Link",              // the Bluetooth link, the other way in from nearby
+        "System.NetworkLock",   // `network off`: a reg set must not be the way round it
         "Alias.",               // expanded in everyone's shell, root's included
         "Pkg.Repos",            // where `sudo pkg install` fetches from
     };
@@ -145,6 +146,11 @@ static CmdLevel lv_run(int argc, char **argv, const char *) {
     return LEVEL_USER;
 }
 
+static CmdLevel lv_network(int argc, char **argv, const char *) {
+    // Off closes every way in and out; on reopens them. Both are the system's.
+    return (argc < 2 || is(argv[1], "status")) ? LEVEL_USER : LEVEL_SYSTEM;
+}
+
 struct FormsRule {
     CmdLevel  (*level)(int argc, char **argv, const char *user);
     uint8_t     words;          // how many words of argv name the operation
@@ -168,6 +174,7 @@ static const FormsRule kForms[FORMS_COUNT] = {
                                  "System.SafeBoot*, SSH.*, Alias.*, Pkg.Repos" },
     /* RUN      */ { lv_run, 1, "of a package (on this board packages run with the OS's privileges)" },
     /* BT       */ { lv_bt, 3, "link on|off" },
+    /* NETWORK  */ { lv_network, 2, "off, on" },
 };
 
 CmdLevel perms_level(CmdLevel base, uint8_t forms, int argc, char **argv, const char *user) {

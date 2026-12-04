@@ -46,6 +46,7 @@ device ask every time, and the everyday ones (reading, Wi-Fi, a restart) do not.
 | `update` | | `check`, `rollback` (what is saved) | `install`, `from-file`, `rollback --now`, `--save`, `--forget` |
 | `ssh` | the client, `keygen`, `pubkey`, `server status`, `server fingerprint` | | `server on`, `off`, `port`, `rekey` |
 | `autonomy` | | `status` | `on`, `off` |
+| `network` | | `status` | `off`; `on`, and only at the board's own USB console |
 | `startup` | | `list` | `add`, `remove`, `clear`, `run` |
 | `task` | | `list` | `add`, `remove`, `clear`, `start`, `stop`, `reload` |
 | `service` | | `list`, `status` | `add`, `remove`, `clear`, `start` |
@@ -54,7 +55,7 @@ device ask every time, and the everyday ones (reading, Wi-Fi, a restart) do not.
 | `usermod`, `rmuser` | | | every form |
 | `regreset`, `factoryreset`, `failboot` | | | every form |
 | `safeboot` | | a plain restart into maintenance | with a command to run there |
-| `reg` | | reading; setting anything else | `set` of `System.Autonomous`, `System.Setup`, `System.Active_User`, `System.SafeBoot*`, `SSH.*`, `Alias.*`, `Pkg.Repos` |
+| `reg` | | reading; setting anything else | `set` of `System.Autonomous`, `System.Setup`, `System.Active_User`, `System.SafeBoot*`, `System.NetworkLock`, `SSH.*`, `Alias.*`, `Pkg.Repos` |
 | Files in `/os` and `/etc` | reading (but not the account file, the registry, the device key or `/os/ssh`) | reading, but not the account file, the device key or `/os/ssh` | changing anything: `rm`, `mv`, `cp`, `touch`, `mkdir`, `rename`, `edit`, a redirect, `put`, link's `PUT`, a package's file calls; reading the account file, the device key and the SSH host key |
 
 Everything else is as it was. `reboot`, `wifi`, `radio`, `date`, `pulse`, `bt`,

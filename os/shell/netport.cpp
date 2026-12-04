@@ -17,6 +17,7 @@
 // critical section. One fetch at a time: the port is claimed from open to close.
 
 #include "bridge.h"
+#include "netlock.h"
 #include "httproute.h"
 #include "logring.h"
 #include "task.h"
@@ -72,7 +73,7 @@ static void door_locked(void) {
     while (rx_used()) {
         uint8_t c = g_rx[g_rx_tail];
         g_rx_tail = (g_rx_tail + 1) % RX_N;
-        if (g_door && c == 0x1F) {
+        if (g_door && c == 0x1F && !network_locked()) {
             if (!g_offer) log_add(LOG_K_INFO, "network port: a computer is offering its connection");
             g_offer = true;
             tx_put_locked(kAnswer, sizeof(kAnswer) - 1);
@@ -208,7 +209,15 @@ static void t_close(void *ctx) {
     release();
 }
 
-bool netport_offered(void) { return g_dtr && g_offer; }
+bool netport_offered(void) { return g_dtr && g_offer && !network_locked(); }
+
+// `network off`: forget the computer's offer now (netlock.cpp).
+void netport_withdraw(void) {
+    cs_enter();
+    if (g_offer) log_add(LOG_K_INFO, "network port: offer withdrawn (network off)");
+    g_offer = false;
+    cs_exit();
+}
 
 // The USB host changed DTR on one of the two serial interfaces. TinyUSB calls
 // this from the usb task (usbdev.cpp); the SDK does not define it. Interface 0

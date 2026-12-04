@@ -61,6 +61,7 @@ void jobs_run_startup(void);
 void jobs_start_services(void);
 void sshd_boot(void);
 void blelink_boot(void);
+void network_lock_boot(void);
 bool safeboot_consume(char *staged, uint32_t cap);
 int  shell_run_line_now(char *line);
 bool crashlog_save(const BlackBox *bb);
@@ -307,6 +308,8 @@ int main(void) {
     if (!kboot()) {
         klog(LOG_ERROR, "boot failed - recovery shell not yet implemented");
     }
+    // `network off` holds before anything could bring a network up (netlock.h).
+    network_lock_boot();
 
     // The clock `pulse boot` stored, now that the registry is loaded and before
     // core 1, the radio or the card depend on it.

@@ -93,6 +93,14 @@ int main(void) {
                           "pkg certs install", "pkg reinstall greet", "pkg frobnicate"})
         ck(lv(LEVEL_ADMIN, FORMS_PKG, l) == LEVEL_SYSTEM, l);
 
+    // --- network: the switch for every network -----------------------------------------
+    for (const char *l : {"network", "network status"})
+        ck(lv(LEVEL_ADMIN, FORMS_NETWORK, l) == LEVEL_ADMIN, l);
+    for (const char *l : {"network off", "network on", "network frobnicate"})
+        ck(lv(LEVEL_ADMIN, FORMS_NETWORK, l) == LEVEL_SYSTEM, l);
+    ck(perms_reg_key_system("System.NetworkLock"),
+       "reg set System.NetworkLock needs sudo: it must not be the way round `network off`");
+
     // --- update ----------------------------------------------------------------------
     for (const char *l : {"update", "update check", "update rollback", "update revert"})
         ck(lv(LEVEL_ADMIN, FORMS_UPDATE, l) == LEVEL_ADMIN, l);

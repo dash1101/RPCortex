@@ -42,6 +42,8 @@ Summary: HTTPS to a server used a moment ago is about four times faster, and a f
 
 ### Security
 
+- **`network off`: one switch for every network.** `sudo network off` stops Wi-Fi, Bluetooth (and with them SSH and the Bluetooth link) and the USB bridges that lend a board the computer's connection, and it stays off across restarts. `sudo network on` turns it back, and only at the board's own USB console: never over SSH or Bluetooth, so nothing on a network can undo it. `network` says which it is. `radio off` (`airplane`) stays as the radios-only lock.
+
 - TLS uses the extended master secret (RFC 7627) again. It is on by default in the TLS library, but the board's own TLS settings replace the library's and had left it out. It ties a session's keys to the handshake that made them, which is what makes resuming a session safe.
 
 ### Changed

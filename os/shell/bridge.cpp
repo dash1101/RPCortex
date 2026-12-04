@@ -23,6 +23,7 @@
 // need a board.
 
 #include "bridge.h"
+#include "netlock.h"
 #include "httproute.h"
 #include "imagefeatures.h"
 #include "interrupt.h"
@@ -137,7 +138,7 @@ bool bridge_available(void) { return true; }
 
 // The callback is the reliable signal; asking about the port as well catches a
 // drop it did not report.
-bool bridge_offered(void) { return bridge_offer_valid(&g_offer, stdio_usb_connected()); }
+bool bridge_offered(void) { return !network_locked() && bridge_offer_valid(&g_offer, stdio_usb_connected()); }
 
 bool bridge_set_offer(bool on) { offer(on); return true; }
 
@@ -146,6 +147,7 @@ static int door(int c) {
     if (g_reading) return c;
     bool offered = false;
     int r = bridge_door(&g_door, c, &offered);
+    if (offered && network_locked()) offered = false;     // `network off`: no answer, no offer
     if (offered) {
         offer(true);
         // The answer that tells a terminal host the bridge is there. It only
@@ -171,6 +173,7 @@ static bool console_command(void) {
 }
 
 bool bridge_transport_get(HttpTransport *t) {
+    if (network_locked()) return false;
     if (!bridge_may_use(&g_offer, stdio_usb_connected(), console_command())) return false;
     ensure_ready();
     *t = g_inner;

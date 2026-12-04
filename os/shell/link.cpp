@@ -16,6 +16,7 @@
 #include "fsguard.h"
 #include "session.h"
 #include "kernel.h"
+#include "netlock.h"
 #include "path.h"
 #include "sha256.h"
 #include "b64.h"
@@ -358,6 +359,7 @@ static void do_bridge(LinkState *st, const char *rest) {
         ERR(st, "nobridge", "this image has a network of its own");
         return;
     }
+    if (on && network_locked()) { ERR(st, "netoff", "the network is switched off on this board"); return; }
     if (on || off) bridge_set_offer(on);
     frame(st, "OK bridge=%s chunk=%d", bridge_offered() ? "on" : "off", BRIDGE_CHUNK);
 }

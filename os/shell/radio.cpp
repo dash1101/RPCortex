@@ -17,6 +17,7 @@
 #include "blackbox.h"
 #include "netown.h"
 #include "radio.h"
+#include "netlock.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -139,12 +140,13 @@ uint32_t net_unowned_count(void) { return g_unowned; }
 // join at boot, which would otherwise bring the radio up behind a lock the user
 // set deliberately. A switch that only stops the polite callers is not a switch.
 bool radio_locked(void) {
-    return strcmp(reg_get("System.RadioLock", "false"), "true") == 0;
+    return network_locked() || strcmp(reg_get("System.RadioLock", "false"), "true") == 0;
 }
 
 bool radio_up(void) {
     if (radio_locked()) {
-        out_err("Radios are locked off. 'radio on' to release the lock.");
+        if (network_locked()) out_err("The network is switched off. 'sudo network on' at the USB console.");
+        else                  out_err("Radios are locked off. 'radio on' to release the lock.");
         return false;
     }
     if (g_radio_up) return true;

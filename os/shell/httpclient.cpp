@@ -17,6 +17,7 @@
 #include "httpfetch.h"
 #include "httproute.h"
 #include "imagefeatures.h"
+#include "netlock.h"
 #include "interrupt.h"
 #include "task.h"
 #include "storage.h"
@@ -55,6 +56,10 @@ HttpVia http_route(HttpTransport *t) {
 }
 
 void http_no_route(void) {
+    if (network_locked()) {
+        out_err("The network is switched off on this board ('network status').");
+        return;
+    }
     // With Wi-Fi in the image, the Wi-Fi message, which names both ways out;
     // unless Studio has offered its connection, when the bridge says why it could
     // not serve this one (a background job or a remote login, not the console).
