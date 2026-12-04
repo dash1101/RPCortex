@@ -295,9 +295,35 @@ static void do_erase(void *v) {
 // if the other core has not registered as a lockout victim. Doing the operation
 // anyway would be the original bug; refusing it corrupts nothing and littlefs
 // reports a write error, which is recoverable.
+//
+// Waiting for the other core is done in short tries with a yield between, not one
+// two-second wait. A single long wait spun this task without yielding, so when the
+// other core was slow to answer (seen once over SSH on a Pico 2 W during `update`:
+// "could not write", then the watchdog stopping the session for not yielding in
+// 4 s) the write failed AND the task was killed. Now a slow core costs a delay,
+// and a refusal is logged with its reason. The hooks are the OS's (flashwait.cpp);
+// the loader spike, built without the OS, gets these do-nothing defaults.
+extern "C" __attribute__((weak)) bool storage_hook_can_yield(void) { return false; }
+extern "C" __attribute__((weak)) void storage_hook_yield(void) {}
+extern "C" __attribute__((weak)) void storage_hook_flash_note(int rc, int tries, bool done) { (void)rc; (void)tries; (void)done; }
+
+#define GUARD_TRY_MS   100       // one try at parking the other core
+#define GUARD_TRIES    20        // 2 s in all, as before, but yielding between tries
+
 static int guarded(void (*fn)(void *), void *args) {
-    int rc = flash_safe_execute(fn, args, 2000);
-    if (rc == PICO_OK) return 0;
+    int rc = PICO_OK;
+    for (int i = 0; i < GUARD_TRIES; i++) {
+        rc = flash_safe_execute(fn, args, GUARD_TRY_MS);
+        if (rc == PICO_OK) {
+            if (i) storage_hook_flash_note(PICO_ERROR_TIMEOUT, i + 1, true);
+            return 0;
+        }
+        // Anything but a timeout (the other core is not registered to be parked)
+        // will not change by waiting.
+        if (rc != PICO_ERROR_TIMEOUT) break;
+        if (storage_hook_can_yield()) storage_hook_yield();
+    }
+    storage_hook_flash_note(rc, GUARD_TRIES, false);
     return -1;
 }
 
