@@ -26,6 +26,8 @@ Summary:
 
 ### Fixed
 
+- An SSH client that went without closing (a laptop shut, Wi-Fi lost) kept its session, one of the two places, until the board restarted; two of them and nobody could log in. After 30 seconds without a byte the board asks the client to answer, which an idle client does, and after two minutes with no answer the session ends.
+
 - The first HTTPS request to a host after a while could fail with "the connection closed; handshake NOT DONE" while the next one worked: a kept TLS session the server no longer honoured failed the handshake instead of falling back. Such a request now tries once more at once with a full handshake, and the log says so.
 
 - The CPU total (`ps`, `sysmon`) counted the idle loop as work: an idle Pico 2 W read 39% busy while every task under it showed under 2%. It reads 1% now. The clock governor already left the idle loop out.

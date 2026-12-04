@@ -324,6 +324,11 @@ static bool dispatch(SshConn *c, uint8_t type, SshR *r) {
         if (want) { SshW *w = ssh_begin(c, SSH_MSG_REQUEST_FAILURE); (void)w; ssh_end(c); }
         return true;
     }
+    // The answer to ssh_srv_keepalive. Either is proof the client is there.
+    if (type == SSH_MSG_REQUEST_SUCCESS || type == SSH_MSG_REQUEST_FAILURE) {
+        s->keepalive_replies++;
+        return true;
+    }
     if (type == SSH_MSG_CHANNEL_OPEN) { on_open(s, r); return true; }
     if (type >= SSH_MSG_CHANNEL_WINDOW_ADJUST && type <= SSH_MSG_CHANNEL_FAILURE)
         return channel_msg(s, type, r);
@@ -395,4 +400,13 @@ bool ssh_srv_exit(SshServer *s, uint32_t status) {
     ssh_end(&s->c);
     s->close_out = true;
     return true;
+}
+
+bool ssh_srv_keepalive(SshServer *s) {
+    SshConn *c = &s->c;
+    if (!s->authed || !ssh_open(c) || ssh_closed(c) || !ssh_can_send(c, 64)) return false;
+    SshW *w = ssh_begin(c, SSH_MSG_GLOBAL_REQUEST);
+    sshw_cstr(w, "keepalive@openssh.com");
+    sshw_bool(w, true);
+    return ssh_end(c);
 }

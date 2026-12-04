@@ -75,6 +75,8 @@ struct SshServer {
     char     term[32];
     uint32_t cols, rows;
     char     exec[256];
+
+    uint32_t keepalive_replies; // answers to ssh_srv_keepalive, success or failure alike
 };
 
 bool ssh_srv_init(SshServer *s, const SshHostKey *hostkey, const SshServerOps *ops, void *ctx);
@@ -90,5 +92,10 @@ void ssh_srv_consumed(SshServer *s, uint32_t n);
 // The session has ended: exit-status, EOF and CLOSE. False if there was no room
 // yet; call again.
 bool ssh_srv_exit(SshServer *s, uint32_t status);
+// Ask the client to answer (a global request, keepalive@openssh.com, wanting a
+// reply), which every client does: OpenSSH refuses it, and a refusal is an answer.
+// How the caller tells a client that is idle from one that has gone without
+// closing. False when there was no room to send it now.
+bool ssh_srv_keepalive(SshServer *s);
 
 #endif  // RPC_SSHSERVER_H

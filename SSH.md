@@ -48,6 +48,10 @@ seconds after it is back. `rpc ssh root@192.168.1.40` (RPC Studio) runs the syst
 `ssh` and logs back in by itself after such a restart; any other ending (logout, a lost
 network, a refused password) ends it too.
 
+A client that goes without closing (a laptop shut, Wi-Fi lost) is noticed: after 30
+seconds of silence the device asks it to answer, as OpenSSH's own server does, and two
+minutes without an answer ends the session and frees its place.
+
 `ssh server status` shows who is logged in and from where; `sudo ssh server off`
 stops it, ending any sessions. `sudo ssh server port 2222` moves it (from the next
 start). Turning the server on or off, moving it and replacing its key all need

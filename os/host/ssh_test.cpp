@@ -516,6 +516,12 @@ static void session_tests() {
     pump(&sv, &cl, 40);
     ck(sv.s.authed && sv.started && !strcmp(sv.exec, "do-it"), "password login and exec");
     ck(sv.s.c.strict && cl.k.c.strict, "strict KEX agreed between our own two ends");
+    // Asking a quiet client to answer: it does, and the session carries on.
+    ck(sv.s.keepalive_replies == 0, "keepalive: nothing counted before asking");
+    ck(ssh_srv_keepalive(&sv.s), "keepalive: the request is sent");
+    pump(&sv, &cl, 6);
+    ck(sv.s.keepalive_replies == 1, "keepalive: the client's answer is counted");
+    ck(!ssh_closed(&sv.s.c) && !ssh_closed(&cl.k.c), "keepalive: neither end closed over it");
     static uint8_t big[20000];
     for (uint32_t i = 0; i < sizeof(big); i++) big[i] = (uint8_t)i;
     uint32_t sent = 0;

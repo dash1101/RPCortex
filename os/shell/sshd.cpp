@@ -72,6 +72,13 @@ bool net_is_connected(void);
 #define SSHD_DEFAULT_PORT    22
 #define SSHD_LOGIN_GRACE_MS  60000    // to finish logging in
 #define SSHD_CLOSE_GRACE_MS  10000    // for a shell to stop after the connection goes
+// A client that went without closing (a laptop shut, Wi-Fi lost) sends nothing
+// and never will, and its session held one of the two places until a restart:
+// two of those and nobody could log in. After this long without a byte from it,
+// it is asked to answer (ssh_srv_keepalive); a client that is merely idle does.
+#define SSHD_ASK_AFTER_MS    30000
+// And after this long with no answer, it is gone: the session ends.
+#define SSHD_SILENT_MAX_MS  120000
 #define SSHD_FAIL_WINDOW_MS  60000
 #define SSHD_FAIL_LIMIT      10       // refusals, from anywhere, within the window...
 #define SSHD_COOLDOWN_MS     60000    // ...and then nobody gets in for this long
@@ -100,6 +107,7 @@ struct SshdSession {
     int       shell_pid;
     uint16_t  dom;
     uint32_t  t_open, t_hold, t_closing, t_exit;
+    uint32_t  t_heard, t_asked;    // last byte from the client; last keepalive sent
     uint32_t  regranted;
     bool      shell_started, exit_sent, closing, srv_freed;
     bool      sock_dead;           // a read or write failed: the peer is gone
@@ -584,6 +592,7 @@ static bool pump(SshdSession *s, uint32_t now) {
             if (n < 0) { s->sock_dead = true; break; }
             if (n == 0) break;
             ssh_feed(&s->srv.c, buf, (uint32_t)n);
+            s->t_heard = now;
             busy = true;
         }
         ssh_process(&s->srv.c);
@@ -619,6 +628,16 @@ static bool pump(SshdSession *s, uint32_t now) {
             if (s->exit_sent) s->t_exit = now;
         }
         if (s->logout && !s->sess.done) busy = true;    // keep turning until it notices
+    }
+
+    // A client that has gone without closing.
+    if (s->srv.authed && !held) {
+        uint32_t quiet = now - s->t_heard;
+        if (quiet > SSHD_SILENT_MAX_MS)
+            ssh_disconnect(&s->srv.c, SSH_DISC_BY_APPLICATION, "the client stopped answering");
+        else if (quiet > SSHD_ASK_AFTER_MS && (uint32_t)(now - s->t_asked) > SSHD_ASK_AFTER_MS &&
+                 ssh_srv_keepalive(&s->srv))
+            s->t_asked = now;
     }
 
     // An account removed while it was logged in loses the session.
@@ -667,6 +686,7 @@ static void accept_one(int h, uint32_t now) {
     }
     s->sock = h;
     s->t_open = now;
+    s->t_heard = now;
     snprintf(s->peer, sizeof(s->peer), "%s", ip);
     net_tcp_adopt(h);
     LockGuard g(&g_slots_lock);
