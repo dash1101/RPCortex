@@ -12,6 +12,8 @@ Summary: HTTPS to a server used a moment ago is about four times faster, and a f
 
 ### New
 
+- **SSH on the Pico W.** `sudo ssh server on`, then `ssh root@<its address>` over Wi-Fi, as on the Pico 2 W. To make room, the Pico W's standard image leaves out Bluetooth Classic, which only the speaker player (`btaudio`) and `bt scan classic` use; Bluetooth LE stays, and with it the Bluetooth link to RPC Studio, LE scanning and advertising. Classic is now a feature of its own (`btclassic`): `./build.sh pico_w --with btclassic --without ssh` builds the old mix. The Pico W has 57 KB of its firmware slot left with SSH, where it had 40 without it.
+
 - `time <command>` says how long a command line took, as on Unix.
 
 ### Improved

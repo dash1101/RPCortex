@@ -21,6 +21,9 @@
 #ifndef RPC_CAN_BLUETOOTH
 #define RPC_CAN_BLUETOOTH 0
 #endif
+#ifndef RPC_CAN_BT_CLASSIC
+#define RPC_CAN_BT_CLASSIC 0
+#endif
 #ifndef RPC_CAN_SD
 #define RPC_CAN_SD 0
 #endif
@@ -58,6 +61,7 @@ bool feature_board_can(Feature f) {
     switch (f) {
     case FEAT_WIFI:        return RPC_CAN_WIFI;
     case FEAT_BLUETOOTH:   return RPC_CAN_BLUETOOTH;
+    case FEAT_BT_CLASSIC:  return RPC_CAN_BT_CLASSIC;
     case FEAT_SSH:         return RPC_CAN_WIFI;
     case FEAT_SD:          return RPC_CAN_SD;
     case FEAT_PERIPHERALS: return true;
@@ -75,6 +79,12 @@ int feature_missing(Feature f) {
     case FEAT_BLUETOOTH:
         why = RPC_CAN_BLUETOOTH ? "This image was built without Bluetooth."
                                 : "This board has no Bluetooth hardware.";
+        break;
+    case FEAT_BT_CLASSIC:
+        why = !RPC_CAN_BT_CLASSIC ? "This board has no Bluetooth hardware."
+            : "This image has Bluetooth LE but not Bluetooth Classic, which btaudio and "
+              "classic scans need (the Pico W leaves it out to make room for SSH; "
+              "./build.sh pico_w --with btclassic --without ssh builds it in).";
         break;
     case FEAT_SSH:
         why = !RPC_CAN_WIFI ? "This board has no wireless hardware, so it has no SSH."

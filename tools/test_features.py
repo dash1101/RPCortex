@@ -16,8 +16,9 @@ def run(*args):
 
 class Standard(unittest.TestCase):
     def test_every_board_gets_what_it_can_have(self):
-        self.assertEqual(F.standard("pico2_w"), ["wifi", "bluetooth", "ssh", "sd", "peripherals"])
-        self.assertEqual(F.standard("pico_w"), ["wifi", "bluetooth"])
+        self.assertEqual(F.standard("pico2_w"), ["wifi", "bluetooth", "btclassic", "ssh", "sd", "peripherals"])
+        # The Pico W has SSH and Bluetooth LE, and leaves Bluetooth Classic out to make room.
+        self.assertEqual(F.standard("pico_w"), ["wifi", "bluetooth", "ssh"])
         self.assertEqual(F.standard("pico2"), ["sd", "peripherals"])
         # The Pico leaves the add-on drivers out (the smallest slot; Nova D1 is RP2350).
         self.assertEqual(F.standard("pico"), [])
@@ -83,10 +84,15 @@ class Resolve(unittest.TestCase):
         self.assertNotIn("ssh", chosen)
         self.assertTrue(any("ssh" in n for n in notes))
 
-    def test_ssh_can_be_added_on_a_pico_w(self):
-        chosen, _ = F.resolve("pico_w", with_="ssh")
-        self.assertIn("ssh", chosen)
-        self.assertEqual(F.variant("pico_w", chosen), "ssh")
+    def test_classic_can_be_added_on_a_pico_w(self):
+        chosen, _ = F.resolve("pico_w", with_="btclassic")
+        self.assertIn("btclassic", chosen)
+        self.assertEqual(F.variant("pico_w", chosen), "btc")
+
+    def test_no_bluetooth_means_no_classic(self):
+        chosen, _ = F.resolve("pico2_w", without="bluetooth")
+        self.assertNotIn("btclassic", chosen)
+        self.assertEqual(F.variant("pico2_w", chosen), "nobt")
 
     def test_asking_both_ways_is_refused(self):
         with self.assertRaises(F.FeatureError):
@@ -140,11 +146,13 @@ class ForBuildSh(unittest.TestCase):
         self.assertIn("set(RPC_CAN_WIFI 1)", text)
         self.assertIn("set(RPC_DEV_PACKAGES OFF)", text)
         self.assertIn('set(RPC_FEATURE_VARIANT "nobt")', text)
-        # SSH is the option the SSH work added, RPC_SSH; a Pico W can have it but its
-        # standard image does not, which is what decides whether `ssh` explains itself.
-        self.assertIn("set(RPC_SSH OFF)", text)
+        # SSH is the option the SSH work added, RPC_SSH; standard on a Pico W now.
+        self.assertIn("set(RPC_SSH ON)", text)
+        # Classic needs Bluetooth, and is not in a Pico W's standard image anyway.
+        self.assertIn("set(RPC_FEATURE_BT_CLASSIC OFF)", text)
+        self.assertIn("set(RPC_STD_BT_CLASSIC 0)", text)
         self.assertIn("set(RPC_CAN_SSH 1)", text)
-        self.assertIn("set(RPC_STD_SSH 0)", text)
+        self.assertIn("set(RPC_STD_SSH 1)", text)
 
     def test_without_wifi_cmake_gets_ssh_off(self):
         args = F.cmake_args(F.resolve("pico2_w", without="wifi")[0])
@@ -216,26 +224,28 @@ class BuildConf(unittest.TestCase):
         self.assertIn("Not built", out)
 
     def test_leaving_out_bluetooth_on_a_pico_w(self):
-        # board 2; keep Wi-Fi; no Bluetooth; no SSH (not standard there); keep the
+        # board 2; keep Wi-Fi; no Bluetooth (so no Classic question); keep SSH; no
         # drivers; no dev packages; do not build
         cmd, out = self.answers("2\n\nn\n\n\nn\nn\n")
         self.assertEqual(cmd, "./build.sh pico_w --without bluetooth")
         self.assertIn("rpcortex-v2-pico_w-nobt.uf2", out)
-        self.assertIn("Add SSH?", out)
+        self.assertIn("Keep SSH?", out)
+        self.assertNotIn("Bluetooth Classic?", out)
 
-    def test_adding_ssh_on_a_pico_w(self):
-        cmd, _ = self.answers("pico_w\n\n\ny\n\n\nn\n")
-        self.assertEqual(cmd, "./build.sh pico_w --with ssh")
+    def test_adding_classic_on_a_pico_w(self):
+        # board; keep Wi-Fi; keep Bluetooth; add Classic; keep SSH; no drivers; no dev; do not build
+        cmd, _ = self.answers("pico_w\n\n\ny\n\n\n\nn\n")
+        self.assertEqual(cmd, "./build.sh pico_w --with btclassic")
 
     def test_an_image_that_will_not_fit_is_not_offered(self):
         k = 1024
         sizes = {"measured_at": "a test", "boards": {"pico_w": {
             "standard": {"flash": 820 * k, "ram": 0, "slot": 832 * k},
-            "variants": {"ssh": {"flash": 852 * k, "ram": 0, "fits": False}}}}}
-        # Pico W with SSH added; nothing else changed. No "Build it now?" answer is
-        # given, and none is needed: it is not offered.
-        cmd, out = self.answers("pico_w\n\n\ny\n\n\n", sizes=sizes, rc=1)
-        self.assertEqual(cmd, "./build.sh pico_w --with ssh")
+            "variants": {"btc": {"flash": 852 * k, "ram": 0, "fits": False}}}}}
+        # Pico W with Classic added; nothing else changed. No "Build it now?" answer
+        # is given, and none is needed: it is not offered.
+        cmd, out = self.answers("pico_w\n\n\ny\n\n\n\n", sizes=sizes, rc=1)
+        self.assertEqual(cmd, "./build.sh pico_w --with btclassic")
         self.assertIn("will refuse it", out)
         self.assertNotIn("Build it now?", out)
 

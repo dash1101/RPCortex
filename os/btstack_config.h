@@ -28,7 +28,12 @@
 // --- what is enabled --------------------------------------------------------
 
 #define ENABLE_BLE
+// Classic only in an image with the btclassic feature (tools/features.py): the
+// Pico W leaves it out to make room for SSH. Everything the Bluetooth link to RPC
+// Studio needs is LE.
+#if RPC_HAS_BT_CLASSIC
 #define ENABLE_CLASSIC
+#endif
 #define ENABLE_LE_CENTRAL
 #define ENABLE_LE_PERIPHERAL
 #define ENABLE_LE_DATA_LENGTH_EXTENSION

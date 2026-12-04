@@ -39,8 +39,9 @@ unchanged. It's in beta and still changing from one release to the next.
 - **Both cores.** Background jobs, supervised services, a scheduler, `ps` and
   `kill`. A runaway task gets preempted after 250 ms.
 - **Networking on the W boards.** Wi-Fi, HTTPS with verified certificates, `curl`,
-  NTP, and Bluetooth LE and Classic (it can play a WAV to a Bluetooth speaker).
-- **SSH on the Pico 2 W.** `sudo ssh server on`, then `ssh root@<device>` from a
+  NTP, Bluetooth LE, and on the Pico 2 W Bluetooth Classic too (it can play a WAV to a
+  Bluetooth speaker).
+- **SSH on the W boards.** `sudo ssh server on`, then `ssh root@<device>` from a
   computer on the same network; `ssh` on the device reaches other machines. Off
   until it's turned on. [SSH.md](SSH.md) has the details.
 - **Files.** littlefs on the onboard flash, and a USB drive mode (`download`) for
@@ -134,8 +135,9 @@ with no board attached.
 ## Choosing features
 
 Every board's standard image has everything that board can do, except where the slot
-is too small: the Pico W has no SSH, and the two RP2040 boards leave out the add-on
-drivers (`--with peripherals` puts them back). Some boards don't need all of it: a Pico W that
+is too small: the Pico W leaves out Bluetooth Classic, the speaker audio, to make room for
+SSH (`--with btclassic --without ssh` swaps them back), and the two RP2040 boards leave out
+the add-on drivers (`--with peripherals` puts them back). Some boards don't need all of it: a Pico W that
 never goes online has no use for Wi-Fi, HTTPS or the package downloader, and
 leaving them out gives it a lot more room. `build.sh` can build an image without
 them:
@@ -148,7 +150,8 @@ tools/buildconf.py                     asks which board and which features, then
 ```
 
 The features are `wifi` (and everything that needs a network, Bluetooth and SSH
-included, since they run on the same radio), `bluetooth`, `ssh`,
+included, since they run on the same radio), `bluetooth` (LE: scanning, advertising and
+the link to RPC Studio), `btclassic` (Classic on top of it, for `btaudio`), `ssh`,
 `sd` for the microSD driver, `peripherals` for the NFC, iButton, sub-GHz and LoRa
 drivers, and `devpkgs`, the test packages, which only go in when asked for with
 `--with devpkgs`. Leaving one out takes its code out of the image rather than
@@ -164,7 +167,7 @@ heap, and a Pico W without Wi-Fi has about twice the heap it had:
 
 | Image | Pico W | Pico 2 W |
 |---|---|---|
-| Standard | 789 KB, 42 KB left | 924 KB, 95 KB left |
+| Standard | 775 KB, 57 KB left (with SSH, without Classic) | 927 KB, 93 KB left |
 | `--without bluetooth` | 649 KB, 182 KB left, 16 KB more heap | 785 KB, 234 KB left, 16 KB more heap |
 | `--without wifi` | 322 KB, 509 KB left, 93 KB more heap | 414 KB, 605 KB left, 94 KB more heap |
 

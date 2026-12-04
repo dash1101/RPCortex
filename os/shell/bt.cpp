@@ -192,6 +192,7 @@
 #ifndef BT_ADV_BUILDER_ONLY
 
 #include "command.h"
+#include "imagefeatures.h"
 #include "out.h"
 #include "task.h"
 #include "registry.h"
@@ -282,6 +283,7 @@ static void hci_handler(uint8_t type, uint16_t, uint8_t *packet, uint16_t) {
             break;
         }
 
+#if RPC_HAS_BT_CLASSIC
         case GAP_EVENT_INQUIRY_RESULT: {
             bd_addr_t addr;
             gap_event_inquiry_result_get_bd_addr(packet, addr);
@@ -301,6 +303,7 @@ static void hci_handler(uint8_t type, uint16_t, uint8_t *packet, uint16_t) {
         case GAP_EVENT_INQUIRY_COMPLETE:
             g_scanning = false;
             break;
+#endif
 
         default:
             break;
@@ -571,6 +574,9 @@ static void print_seen(void) {
 }
 
 static int bt_scan(bool classic, unsigned seconds) {
+#if !RPC_HAS_BT_CLASSIC
+    if (classic) return feature_missing(FEAT_BT_CLASSIC);
+#endif
     net_op_acquire();
     if (!net_core_ok()) { net_op_release(); out_err("Not available from this core."); return 1; }
     if (!bt_up()) { net_op_release(); return 1; }
@@ -595,9 +601,11 @@ static int bt_scan(bool classic, unsigned seconds) {
     g_scanning = true;
 
     if (classic) {
+#if RPC_HAS_BT_CLASSIC
         // Inquiry length is in 1.28 s units, which is the specification's unit
         // and not a rounding mistake.
         gap_inquiry_start((uint8_t)((seconds * 100) / 128 + 1));
+#endif
     } else {
         gap_set_scan_parameters(0, 0x0030, 0x0030);
         gap_start_scan();
@@ -619,8 +627,11 @@ static int bt_scan(bool classic, unsigned seconds) {
 
     net_op_acquire();
     if (net_core_ok() && net_radio_gen() == gen && net_radio_is_up()) {
+#if RPC_HAS_BT_CLASSIC
         if (classic) gap_inquiry_stop();
-        else         gap_stop_scan();
+        else
+#endif
+                     gap_stop_scan();
     }
     g_scanning = false;
     net_op_release();

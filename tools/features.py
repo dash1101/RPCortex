@@ -15,8 +15,9 @@ ONE TABLE, HERE. build.sh, os/CMakeLists.txt, tools/buildconf.py and tools/relea
 read it, so a feature's name, its boards and its default cannot disagree between them. A
 second copy in CMake would be the drift build.sh's slot check exists to catch.
 
-THE STANDARD IMAGE for a board is every feature that board can have, except SSH on the Pico W
-(its slot is too tight) and the development packages. That is what a release publishes.
+THE STANDARD IMAGE for a board is every feature that board can have, except Bluetooth Classic
+on the Pico W (it makes room for SSH) and the development packages. That is what a release
+publishes.
 Anything else is a custom image: its file name says how it differs
 (rpcortex-v2-pico2_w-nobt.uf2), `ver` on the device says so, and tools/release.py refuses to
 publish it.
@@ -75,17 +76,27 @@ FEATURES = (
             RADIO, aliases=("wi-fi", "network", "net"),
             note="Left out, Bluetooth and SSH go with it, and so do the CYW43 driver and its firmware."),
     Feature("bluetooth", "bt", "RPC_FEATURE_BLUETOOTH", "RPC_HAS_BLUETOOTH", "Bluetooth",
-            "btstack (LE and Classic) and the bt and btaudio commands. It runs on the "
-            "radio chip's driver, which comes with Wi-Fi.",
+            "btstack's Bluetooth LE and the bt command: scanning, advertising and the "
+            "Bluetooth link to RPC Studio. Classic is a feature of its own, below. It runs "
+            "on the radio chip's driver, which comes with Wi-Fi.",
             RADIO, requires=("wifi",), aliases=("bt",)),
+    # Classic (BR/EDR) and the audio player on it. Everything RPC Studio's
+    # Bluetooth link, LE scanning and advertising need is LE, so the Pico W leaves
+    # Classic out by default: it is ~45 KB of its slot, which is what makes room
+    # for SSH there (measured 2026-12-04: 6 KB left with SSH and Classic, ~50 without).
+    Feature("btclassic", "btc", "RPC_FEATURE_BT_CLASSIC", "RPC_HAS_BT_CLASSIC",
+            "Bluetooth Classic",
+            "Bluetooth Classic (BR/EDR) on top of Bluetooth LE: btaudio, which plays a WAV "
+            "file to a Bluetooth speaker or headphones (A2DP and SBC), and `bt scan classic`.",
+            RADIO, requires=("bluetooth",), aliases=("classic", "btaudio", "audio"),
+            default=lambda board: CHIP[board] == "RP2350"),
     # The CMake option is RPC_SSH, the one the SSH work introduced; it is driven
-    # from here like the others. Off by default on the Pico W, whose slot has too
-    # little left for it, and it runs on Wi-Fi, so it goes when Wi-Fi does.
+    # from here like the others. On every board with Wi-Fi, which it runs on: the
+    # Pico W makes room for it by leaving Bluetooth Classic out.
     Feature("ssh", "ssh", "RPC_SSH", "RPC_HAS_SSH", "SSH",
             "The SSH server (`ssh server`) and client (`ssh`), with the key exchange, host "
             "key and ciphers they need on top of mbedTLS.",
-            RADIO, requires=("wifi",),
-            default=lambda board: CHIP[board] == "RP2350"),
+            RADIO, requires=("wifi",)),
     Feature("sd", "sd", "RPC_FEATURE_SD", "RPC_HAS_SD", "microSD",
             "The SPI microSD driver, its FAT reader, the sd command and the /sd root packages "
             "can browse.",
