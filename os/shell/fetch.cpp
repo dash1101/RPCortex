@@ -53,21 +53,22 @@ static void put(const char *fmt, ...) {
 bool net_is_connected(void);
 const char *net_active_ssid(void);
 
-// A compact RPC mark. The boot banner's logo is 39 columns wide, which leaves
-// no room for a data column beside it on an 80-column terminal — this one is 29,
-// so the whole block lands at 78 and still fits. Same charset and same seven
-// rows, so it reads as the same mark rather than a different one.
+// A compact RPC mark, slanted like v1's PicoFetch logo: each row starts one
+// column left of the one above, which sets the letters in italics. The boot
+// banner's logo is 39 columns wide, which leaves no room for a data column beside
+// it on an 80-column terminal; this one is 32 with its slant. Same charset and
+// same seven rows, so it reads as the same mark rather than a different one.
 static const char *kArt[] = {
-    ":::::::   :::::::   ::::::",
-    ":+:   :+: :+:   :+: :+:",
-    "+:+   +:+ +:+   +:+ +:+",
-    "+#++:++:  +#++:++:  +#+",
-    "+#+  +#+  +#+       +#+",
-    "#+#   #+# #+#       #+#   #+#",
+    "      :::::::   :::::::   ::::::",
+    "     :+:   :+: :+:   :+: :+:",
+    "    +:+   +:+ +:+   +:+ +:+",
+    "   +#++:++:  +#++:++:  +#+",
+    "  +#+  +#+  +#+       +#+",
+    " #+#   #+# #+#       #+#   #+#",
     "###    ## ###        ########",
 };
 #define ART_ROWS  (sizeof(kArt) / sizeof(kArt[0]))
-#define ART_WIDTH 30
+#define ART_WIDTH 33
 
 // The boot banner's gradient, so the two marks match.
 static const char *kGradient[] = {

@@ -39,9 +39,28 @@ static const char *state_colour(TaskState s) {
 static int cmd_ps(int argc, char **argv) {
     bool wide = (argc >= 2 && (!strcmp(argv[1], "-l") || !strcmp(argv[1], "--long")));
 
-    out_multi("  %-4s %-12s %-6s %-4s %-11s %-8s %s",
-              "PID", "NAME", "STATE", "CORE", "STACK", "CPU", wide ? "PATH" : "");
-    out_multi("  %s------------------------------------------------------------%s",
+    // CPU% is an estimate: each task's share of one core over a quarter of a
+    // second, measured here. The total under the list covers the same window,
+    // so the column and the total agree. TIME is CPU used since the task began.
+    enum { SAMPLE_MS = 250, MAX_SAMPLED = 32 };
+    struct { int pid; uint32_t cpu_ms; } before[MAX_SAMPLED];
+    uint32_t nb = 0;
+    for (uint32_t i = 0; i < task_count() && nb < MAX_SAMPLED; i++) {
+        const TaskInfo *t = task_at(i);
+        if (!t) break;
+        before[nb].pid = t->pid;
+        before[nb].cpu_ms = t->cpu_ms;
+        nb++;
+    }
+    (void)task_cpu_percent();                 // start the total's window here too
+    uint32_t t0 = task_now_ms();
+    task_sleep_ms(SAMPLE_MS);
+    uint32_t window = task_now_ms() - t0;
+    if (!window) window = 1;
+
+    out_multi("  %-4s %-12s %-6s %-4s %-11s %5s %-8s %s",
+              "PID", "NAME", "STATE", "CORE", "STACK", "CPU%", "TIME", wide ? "PATH" : "");
+    out_multi("  %s------------------------------------------------------------------%s",
               C_GRAY, C_RESET);
 
     uint32_t shown = 0;
@@ -69,12 +88,22 @@ static int cmd_ps(int argc, char **argv) {
                                         (unsigned)((t->cpu_ms % 1000) / 100));
         else                   snprintf(cpu, sizeof(cpu), "%ums", (unsigned)t->cpu_ms);
 
-        out_multi("  %s%-4d%s %-12s %s%-6s%s %-4u %-11s %-8s %s",
+        // A task that started during the window counts from zero. pid 1 is the
+        // idle task: its time is the time nothing else wanted the core.
+        uint32_t was = 0;
+        for (uint32_t j = 0; j < nb; j++) if (before[j].pid == t->pid) { was = before[j].cpu_ms; break; }
+        uint32_t d = t->cpu_ms >= was ? t->cpu_ms - was : 0;
+        uint32_t pct10 = t->pid == 1 ? 0 : (uint32_t)((uint64_t)d * 1000 / window);
+        if (pct10 > 1000) pct10 = 1000;
+        char pct[8];
+        snprintf(pct, sizeof(pct), "%u.%u", (unsigned)(pct10 / 10), (unsigned)(pct10 % 10));
+
+        out_multi("  %s%-4d%s %-12s %s%-6s%s %-4u %-11s %5s %-8s %s",
                   C_CYAN, t->pid, C_RESET,
                   t->name,
                   state_colour(t->state), state_text(t->state), C_RESET,
                   (unsigned)t->core,
-                  stack, cpu,
+                  stack, pct, cpu,
                   wide ? t->path : "");
 
         // A stack over 80% used is about to be a memory-corruption bug rather
@@ -87,9 +116,9 @@ static int cmd_ps(int argc, char **argv) {
     // How busy the machine is, under the list rather than in it: it is a
     // property of the device, not of any one task. Sampled since the last time
     // anything asked, so running `ps` twice a second gives a live figure.
-    out_multi("  %s%u task%s  \u00b7  CPU %u%%  \u00b7  %lu KB free%s",
+    out_multi("  %s%u task%s  \u00b7  CPU %u%% (over %u ms)  \u00b7  %lu KB free%s",
               C_GRAY, (unsigned)shown, shown == 1 ? "" : "s",
-              (unsigned)task_cpu_percent(),
+              (unsigned)task_cpu_percent(), (unsigned)window,
               (unsigned long)(heap_free() / 1024), C_RESET);
     return 0;
 }

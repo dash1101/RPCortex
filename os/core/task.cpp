@@ -319,12 +319,14 @@ uint32_t task_busy_ms(void) {
 }
 
 uint32_t task_cpu_percent(void) {
-    uint32_t busy = 0;
-    for (uint32_t i = 0; i < TASK_MAX; i++)
-        if (g_tasks[i].info.state != TASK_FREE) busy += g_tasks[i].info.cpu_ms;
+    // Without the idle task, as task_busy_ms: counting it read an idle Pico 2 W
+    // as 39% busy, while every task listed under that total showed under 2%.
+    uint32_t busy = task_busy_ms();
 
     uint32_t wall = task_now_ms();
-    uint32_t d_busy = busy - g_cpu_last.busy_ms;
+    // A busy task that ended takes its time out of the sum, which would make
+    // this negative (and, unsigned, a 100% reading). Count the window from here.
+    uint32_t d_busy = busy >= g_cpu_last.busy_ms ? busy - g_cpu_last.busy_ms : 0;
     uint32_t d_wall = wall - g_cpu_last.wall_ms;
 
     // Too short a window is noise, not a reading — two samples a few

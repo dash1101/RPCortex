@@ -14,12 +14,17 @@ Summary:
 
 ### Improved
 
+- `ps` has a CPU% column: each task's share of a core, measured over a quarter of a second, with the total under the list covering the same window. The old CPU column, the time a task has used since it began, is TIME now.
+- `fetch`'s RPC mark leans like v1's PicoFetch logo.
+
 - **Full-screen apps need half the memory they did.** Their screens were always sized for the largest terminal (100 by 40), 12 KB each and two per app, whatever the window; they are sized to the terminal now (5.8 KB each at 80 by 24) and grow when the window does. On a busy Pico 2 W `browse` could not get the memory for its screen even with 117 KB free; with this and the next change it opens.
 - **`ask` is a package of its own** (ask 1.0, and browse 1.4 without it). Inside browse its 14 KB of buffers loaded with every page view. Someone who used `ask` installs it with `sudo pkg install ask`.
 - `freeup` says what is holding memory: each package that stays loaded, with its size, and that `unload <name>` frees it. A full-screen app that cannot get its memory points there too.
 - `which` knows a package's command that loads when it is used (it said "not found").
 
 ### Fixed
+
+- The CPU total (`ps`, `sysmon`) counted the idle loop as work: an idle Pico 2 W read 39% busy while every task under it showed under 2%. It reads 1% now. The clock governor already left the idle loop out.
 
 - A file write could fail with "could not write" and take an SSH session down with it: each write waits for the board's other processor to pause, and that wait was one 2-second spin that never let anything else run, so when the other processor was slow to answer the watchdog stopped the session for not yielding. Seen once running `update` over SSH on a Pico 2 W. The wait is now short tries with a pause between, so a slow answer costs a moment instead of the session, and a write that is still refused says why in `log`.
 
