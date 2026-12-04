@@ -30,7 +30,20 @@
 // speedtest), yet 20 buffers cut the speedtest from 2.2 to 1.2 Mbit/s and 26
 // to 2.0 (four runs each). 32 stays: 9 KB is not worth 9% of the throughput.
 // MEM_SIZE above is not oversized either: that SSH test took it to 15.5 of 16 KB.
+//
+// EXCEPT ON THE RP2040 (the Pico W). There the pool is fixed memory taken
+// straight out of a 264 KB chip, and with 32 buffers (48 KB) the heap was 71 KB:
+// HTTPS through RPC Studio's link then failed for want of ~8 KB while parsing a
+// root certificate (measured 2026-12-03). The floor is the TLS rule under TCP_WND
+// below: one 16 KB record is up to 12 segments, all held until the record is
+// whole, so the pool must hold 12 and still receive. 18 leaves 6 spare and gives
+// the heap 21 KB. The throughput it costs on an RP2350 does not exist on an
+// RP2040, whose M0+ cores, not the radio, set the pace there.
+#if PICO_RP2040
+#define PBUF_POOL_SIZE              18
+#else
 #define PBUF_POOL_SIZE              32
+#endif
 
 #define LWIP_ARP                    1
 // 32, not lwIP's 10: `lanscan` asks a whole batch of addresses at once and reads
