@@ -26,8 +26,6 @@ Summary:
 
 - The CPU total (`ps`, `sysmon`) counted the idle loop as work: an idle Pico 2 W read 39% busy while every task under it showed under 2%. It reads 1% now. The clock governor already left the idle loop out.
 
-- A file write could fail with "could not write" and take an SSH session down with it: each write waits for the board's other processor to pause, and that wait was one 2-second spin that never let anything else run, so when the other processor was slow to answer the watchdog stopped the session for not yielding. Seen once running `update` over SSH on a Pico 2 W. The wait is now short tries with a pause between, so a slow answer costs a moment instead of the session, and a write that is still refused says why in `log`.
-
 ### Security
 
 ### Changed
