@@ -184,7 +184,15 @@ void governor_start(void) {
     if (g_base_mhz) return;
     g_base_mhz = cur_mhz();                 // after the boot clock, if any
     gov_parse_mode(reg_get("Power.Governor", "auto"), &g_mode);
-    task_spawn("governor", "(kernel)", gov_task, nullptr, TASK_STACK_MIN, AFFINITY_CORE0);
+#ifdef PICO_VBUS_PIN
+    const uint32_t stack = TASK_STACK_MIN;
+#else
+    // A W board reads the power source through the radio driver (net_power_source),
+    // and that path is deep: 1.5 of 2 KB measured on a Pico W, which has no stack
+    // guard to catch the rest. 3 KB there.
+    const uint32_t stack = TASK_STACK_MIN + 1024;
+#endif
+    task_spawn("governor", "(kernel)", gov_task, nullptr, stack, AFFINITY_CORE0);
 }
 
 bool governor_set_mode(const char *mode) {

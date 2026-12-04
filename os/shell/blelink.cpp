@@ -66,8 +66,16 @@ extern "C" int mbedtls_hardware_poll(void *data, unsigned char *output, size_t l
 #define HANDSHAKE_MS     10000u
 #define RATE_WINDOW_MS   60000u
 #define RATE_MAX         6
-#define RX_CAP           4096u      // powers of two
+// Powers of two. RX stays 4 KB everywhere: writes from the host are not paced (a
+// file upload arrives as fast as Web Bluetooth queues it) and a full RX ring ends
+// the connection. TX only ever makes the sender wait (sess_sink sleeps for room),
+// so on the RP2040, where the whole heap is 92 KB, it is 4 KB instead of 8.
+#define RX_CAP           4096u
+#if PICO_RP2040
+#define TX_CAP           4096u
+#else
 #define TX_CAP           8192u
+#endif
 #define TICK_MS          10
 
 // --- the rings: one writer, one reader each -------------------------------------------
@@ -594,7 +602,14 @@ static bool start(bool quiet) {
     g_rx.head = g_rx.tail = g_tx.head = g_tx.tail = 0;
     g_ready = false;
     g_on = true;
+    // The link task does the handshake (P-256, HKDF) and moves records; the commands
+    // run in a session task of their own. Measured on a Pico W after three
+    // handshakes: 1.7 of 8 KB. On the RP2040, 4 KB.
+#if PICO_RP2040
+    g_task_pid = task_spawn("bt-link", "(kernel)", link_task, nullptr, 4096, AFFINITY_ANY);
+#else
     g_task_pid = task_spawn("bt-link", "(kernel)", link_task, nullptr, TASK_STACK_NET, AFFINITY_ANY);
+#endif
     if (g_task_pid < 0) {
         g_on = false; g_task_pid = 0;
         free(g_rx.buf); free(g_tx.buf); g_rx.buf = g_tx.buf = nullptr;   // btstack never saw them: the link was off
