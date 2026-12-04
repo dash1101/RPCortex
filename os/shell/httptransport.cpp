@@ -275,6 +275,14 @@ static bool is_stock(const mbedtls_x509_crt *c) {
 // The issuer the handshake is looking for, among the trusted roots: the
 // built-in ones, parsed from flash as needed (nocopy: nothing but the parsed
 // fields is allocated), and any added in /os/ca.pem. mbedtls frees the chain.
+// Set when a root that matched could not be read for want of memory. mbedTLS then
+// sees no root at all and calls the certificate untrusted, which sends a person off
+// to add a root the board already has (measured on a Pico W, 2026-12-03: ISRG Root
+// X1, RSA-4096, failed to parse with ~8 KB too little heap). Reset at every open.
+// DEVICE-UNCONFIRMED: this message itself; the heap ran out earlier, in the
+// handshake, on every attempt to provoke it.
+static volatile bool g_ca_oom;
+
 static int ca_lookup(void *, mbedtls_x509_crt const *child, mbedtls_x509_crt **out) {
     mbedtls_x509_crt *chain = nullptr;
     const uint8_t *want = child->issuer_raw.p;
@@ -289,13 +297,13 @@ static int ca_lookup(void *, mbedtls_x509_crt const *child, mbedtls_x509_crt **o
     for (unsigned i = 0; i < stock_ca_count; i++) {
         const StockCa &r = stock_ca[i];
         if (r.subj_len != want_n || memcmp(r.der + r.subj_off, want, want_n)) continue;
-        if (!take()) break;
-        mbedtls_x509_crt_parse_der_nocopy(chain, r.der, r.len);
+        if (!take()) { g_ca_oom = true; break; }
+        if (mbedtls_x509_crt_parse_der_nocopy(chain, r.der, r.len) == MBEDTLS_ERR_X509_ALLOC_FAILED) g_ca_oom = true;
     }
     for (const mbedtls_x509_crt *e = g_extra; e && e->raw.p; e = e->next) {
         if (e->subject_raw.len != want_n || memcmp(e->subject_raw.p, want, want_n)) continue;
-        if (!take()) break;
-        mbedtls_x509_crt_parse_der(chain, e->raw.p, e->raw.len);
+        if (!take()) { g_ca_oom = true; break; }
+        if (mbedtls_x509_crt_parse_der(chain, e->raw.p, e->raw.len) == MBEDTLS_ERR_X509_ALLOC_FAILED) g_ca_oom = true;
     }
     // A chain whose parses all failed is no candidate at all.
     if (chain && !chain->raw.p) { mbedtls_x509_crt_free(chain); mbedtls_free(chain); chain = nullptr; }
@@ -502,6 +510,7 @@ static int lw_open(void *ctx, const char *host, uint16_t port, bool tls) {
         // makes "supposed to" not matter.
         conn_detach(c);
         memset(c, 0, sizeof(*c));
+        g_ca_oom = false;
         c->tls = tls;
         c->free_at_open = heap_free();
         c->gen = net_radio_gen();
@@ -742,6 +751,12 @@ void http_net_last_detail(char *out, unsigned cap) {
         case -11:  why = "the peer aborted"; break;                // ERR_ABRT
         case -1:   why = "out of memory in the network stack"; break;
         default:   why = "lwIP error"; break;
+    }
+    if (g_conn.tls && (g_conn.verify_flags & MBEDTLS_X509_BADCERT_NOT_TRUSTED) && g_ca_oom) {
+        snprintf(out, cap, "refused the server: the board trusts its root but had too little memory to read it "
+                 "(%u KB free, heap fragmented or too small). Nothing was sent. Try again with less running",
+                 (unsigned)(heap_free() / 1024));
+        return;
     }
     if (g_conn.tls && g_conn.verify_flags) {
         uint32_t f = g_conn.verify_flags;
