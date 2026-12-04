@@ -16,6 +16,8 @@ Summary: HTTPS to a server used a moment ago is about four times faster, and a f
 
 ### Improved
 
+- **A Pico W or Pico 2 W plugged into RPC Studio reaches the web even when it is not on Wi-Fi**: commands typed at it (`pkg`, `wget`, `update`, `browse`) use the computer's connection, as a Pico or Pico 2 always has. A board that is on Wi-Fi keeps using Wi-Fi, with its own address, exactly as before. On a Pico W it is also the faster way: Wikipedia over the computer's connection took 1.0 s against 5.3 s over the board's own Wi-Fi, where the small chip does the encryption itself.
+
 - The Bluetooth link on the Pico W costs 8 KB less while it is on (a smaller send buffer and task stack, both measured), and the link was tested end to end on a Pico W for the first time: pairing, the handshake (1.1 s), commands, a 3 KB answer, and a tampered record ending the connection.
 - **The Pico W has 21 KB more memory**: 92 KB of heap instead of 71. The network keeps a fixed pool of receive buffers, sized for the Pico 2 W; on the Pico W it is now 18 buffers instead of 32. Downloads are no slower (a 151 KB file over HTTPS took 2.7 to 3.4 s either way), and HTTPS through RPC Studio now works there: GitHub, Wikipedia and api.github.com failed before with "certificate does not lead to a root this board trusts", which was really the board running out of memory while reading the root certificate.
 

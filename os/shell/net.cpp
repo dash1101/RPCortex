@@ -1717,9 +1717,11 @@ bool net_resolve(const char *host, ip_addr_t *out) {
     return ok;
 }
 
+void bridge_start(void);       // bridge.cpp: the console's input door
+
 void net_register(void) {
     radio_register();          // `radio` and `airplane`, which live with the chip (radio.cpp)
-
+    bridge_start();            // RPC Studio's connection, while Wi-Fi is not joined
     static const Command cn{"net", "addressing, DNS and connection detail", cmd_net, nullptr};
     cmd_register(&cn);
     static const Command c{"wifi", "wireless status and connection", cmd_wifi, nullptr, LEVEL_ADMIN};

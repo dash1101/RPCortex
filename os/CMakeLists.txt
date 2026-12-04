@@ -163,6 +163,10 @@ add_executable(rpcortex_v2
     ${OS_ROOT}/shell/httpclient.cpp
     ${OS_ROOT}/shell/netport.cpp
     ${OS_ROOT}/core/bridge.cpp
+    # The bridge itself, in every image: with Wi-Fi it is the way out while the
+    # board is not joined (or Wi-Fi is off), so a Pico W plugged into RPC Studio
+    # still reaches the web. http_route tries Wi-Fi first.
+    ${OS_ROOT}/shell/bridge.cpp
     ${OS_ROOT}/shell/pkgfetch.cpp
     ${OS_ROOT}/shell/update_net.cpp
     ${OS_ROOT}/core/httpfetch.cpp
@@ -466,8 +470,9 @@ target_link_libraries(rpcortex_v2 pico_stdlib hardware_flash hardware_sync pico_
 #              one-owner rule both radios share)
 #   Bluetooth  RPC_BLUETOOTH_SOURCES and btstack, on top of Wi-Fi
 #   no Wi-Fi   radio_off.cpp, and no CYW43 driver or firmware at all; the
-#              network bridge (bridge.cpp) in place of lwIP, so the HTTP
-#              client, which every image has, goes through the host instead
+#              HTTP client, which every image has, goes through the host's
+#              network bridge (bridge.cpp, also in Wi-Fi images, where it is
+#              the way out while Wi-Fi is not joined)
 #
 # Bluetooth needs Wi-Fi (tools/features.py): the chip's driver and its
 # firmware come in with Wi-Fi, so an image without Wi-Fi has no radio at all.
@@ -549,8 +554,7 @@ if(RPC_FEATURE_WIFI)
     target_sources(rpcortex_v2 PRIVATE ${CMAKE_BINARY_DIR}/stock_cacerts.cpp)
     add_dependencies(rpcortex_v2 stock_cacerts_src)
 else()
-    target_sources(rpcortex_v2 PRIVATE ${OS_ROOT}/shell/net_off.cpp
-        ${OS_ROOT}/shell/bridge.cpp)
+    target_sources(rpcortex_v2 PRIVATE ${OS_ROOT}/shell/net_off.cpp)
 endif()
 
 if(RPC_FEATURE_BLUETOOTH)

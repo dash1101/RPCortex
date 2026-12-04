@@ -247,8 +247,11 @@ Sent by the device unprompted on entering, and again on request.
 
 On entry the `HELLO` frame comes on its own, with no `OK` after it, because there
 was no request. `exec_max` is the most output one `EXEC` returns. `bridge=1` (protocol
-3) says the image has no network of its own and can use the host's (see "The network
-bridge"); an image with Wi-Fi says `bridge=0`. `arch` is the package
+3) says the image can use the host's network (see "The network bridge"). Images
+without Wi-Fi use it for every web request; images with Wi-Fi (from the release after
+v2.0.746-beta) say
+`bridge=1` too and use it only while Wi-Fi is not joined. Older Wi-Fi images say
+`bridge=0`. `arch` is the package
 architecture the board runs (`armv8m` on RP2350, `armv6m` on RP2040): a host
 installing a package picks the build for it, since the device does not check.
 `cwd` is
@@ -445,7 +448,10 @@ The host says it will, or will no longer, answer the device's fetch requests.
 
 - `BRIDGE` alone reports the state without changing it.
 - `chunk` is the most bytes the device takes in one `FDATA` line.
-- An image with a network of its own (`bridge=0` in `HELLO`) answers `ERR nobridge`.
+- An image that cannot bridge (`bridge=0` in `HELLO`: Wi-Fi images up to v2.0.746-beta)
+  answers `ERR nobridge`.
+- A board joined to Wi-Fi keeps using Wi-Fi with the offer standing; the bridge
+  carries a request only when there is no Wi-Fi connection.
 - The offer outlives `BYE`, so a host can offer it and then hand the port to a
   terminal. It ends with `BRIDGE off`, when the USB host stops asserting DTR (the
   port was closed), when a request the device sent goes unanswered, and at a
@@ -478,8 +484,8 @@ Wi-Fi. When the host followed redirects, the answer carries one more header,
 relative links against that. (The browser tool cannot pass the `User-Agent` on:
 browsers forbid setting it.)
 
-It bridges HTTP, not TCP. An image without Wi-Fi has no TCP/IP stack and no TLS, so
-the device never sees a socket or a certificate: it sends a method, a URL, headers
+It bridges HTTP, not TCP. The device never sees a socket or a certificate over it
+(an image without Wi-Fi has no TCP/IP stack and no TLS at all): it sends a method, a URL, headers
 and a body, and receives a status, a few headers and the body. Redirects are
 followed on the host.
 

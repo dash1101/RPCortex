@@ -822,18 +822,6 @@ void http_net_no_route(void) {
     out_multi("  computer running 'rpc bridge' (RPC Studio), which lends it its connection.");
 }
 
-// --- the bridge, which this image does not have --------------------------------
-//
-// An image with Wi-Fi has a network of its own, so it never asks the host for
-// one: HELLO says bridge=0, and link's BRIDGE answers ERR nobridge. The bridge
-// itself (bridge.cpp) is built only into images without Wi-Fi.
-bool bridge_transport_get(HttpTransport *) { return false; }
-const char *bridge_last_detail(void) { return ""; }
-bool bridge_available(void) { return false; }
-bool bridge_offered(void) { return false; }
-bool bridge_set_offer(bool) { return false; }
-void bridge_no_route(void) { http_net_no_route(); }
-void bridge_console_line_state(bool) {}
 
 // --- pkg certs ------------------------------------------------------------------
 //

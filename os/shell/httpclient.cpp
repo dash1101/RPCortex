@@ -16,6 +16,7 @@
 #include "out.h"
 #include "httpfetch.h"
 #include "httproute.h"
+#include "imagefeatures.h"
 #include "interrupt.h"
 #include "task.h"
 #include "storage.h"
@@ -54,8 +55,11 @@ HttpVia http_route(HttpTransport *t) {
 }
 
 void http_no_route(void) {
-    if (bridge_available()) bridge_no_route();
-    else                    http_net_no_route();
+    // With Wi-Fi in the image, the Wi-Fi message, which names both ways out;
+    // unless Studio has offered its connection, when the bridge says why it could
+    // not serve this one (a background job or a remote login, not the console).
+    if (strstr(features_list(), "wifi") && !bridge_offered()) http_net_no_route();
+    else                                                      bridge_no_route();
 }
 
 bool http_https_ready(const char *url, HttpVia via) {

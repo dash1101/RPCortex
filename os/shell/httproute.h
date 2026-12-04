@@ -1,12 +1,13 @@
 // Which way an HTTP request leaves the device.
 //
-// Two transports can carry one, and an image has at most one of them:
+// Two transports can carry one, tried in this order:
 //
 //   * the network (httptransport.cpp): lwIP and mbedTLS over Wi-Fi, in an image
 //     with Wi-Fi, once it is connected;
 //   * the bridge (bridge.cpp): the host on the other end of the console fetches
-//     it (LINK.md, protocol 3), in an image without Wi-Fi, once rpc or the browser
-//     tool has offered it.
+//     it (LINK.md, protocol 3), once rpc or the browser tool has offered it. In
+//     every image: without Wi-Fi it is the only way out, with Wi-Fi it is the way
+//     out while the board is not joined. A joined board never uses it.
 //
 // The HTTP client itself (core/httpfetch.cpp) and everything on top of it, wget,
 // curl, runurl, pkg's repository half, update's network half and the packages'
@@ -49,8 +50,7 @@ void http_net_no_route(void);
 bool http_tls_available(void);
 const char *http_tls_why(void);
 
-// bridge.cpp in an image without Wi-Fi; httptransport.cpp otherwise, where it
-// is always false (that image has a network of its own).
+// bridge.cpp, in every image.
 bool bridge_transport_get(HttpTransport *t);
 const char *bridge_last_detail(void);
 bool bridge_available(void);             // the image can bridge at all (HELLO's bridge=1)
