@@ -254,6 +254,7 @@ static int cmd_edit(int argc, char **argv) {
     // nothing until it is used and comes back when the screen closes.
     TuiScreen *sp = (TuiScreen *)malloc(sizeof(TuiScreen));
     if (!sp) { out_err("Not enough memory to open this screen."); ls_free(&e->ls); free(e); return 1; }
+    sp->cap = 0;                 // room for the largest grid (tui.h)
     TuiScreen &s = *sp;
     ScreenFree _sf{sp};
     tuiterm_begin();

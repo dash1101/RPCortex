@@ -1,5 +1,7 @@
-// ask: talk to Claude from the console, as v1's Ask package did, now part of
-// browse (it is the same kind of thing: the network, as text).
+// ask: talk to Claude from the console, as v1's Ask package did. A package of its
+// own since browse 1.4: inside browse, its 14 KB of buffers (an 8 KB answer and
+// the conversation) loaded with every page view, which on a busy Pico 2 W was the
+// difference between browse opening and not.
 //
 //   ask <question>        one question, one answer
 //   ask                   a conversation: type, Enter; /new starts over, /quit or an empty line ends it
@@ -18,6 +20,8 @@
 // DEVICE-UNCONFIRMED against the real API: tested end to end through the bridge
 // against a local stand-in that answers in the Messages API's shape.
 #include "rpc_app.h"
+
+RPC_APP_VER_FLAGS("ask", "1.0", RPC_APP_F_ON_DEMAND);
 
 #include <stdio.h>
 #include <string.h>
@@ -393,4 +397,9 @@ static int ask_cmd(int argc, char **argv) {
 
 void ask_register(void) {
     rpc_register_command("ask", "talk to Claude (ask key, then ask <question>)", ask_cmd);
+}
+
+extern "C" int app_main(int) {
+    ask_register();
+    return 0;
 }

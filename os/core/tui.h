@@ -19,8 +19,8 @@
 //     settings panel cleared and redrew the entire screen on every keystroke
 //     for exactly this reason, and it showed.
 //
-// The grid is fixed-size and lives wherever the caller puts it. No allocation
-// happens in here.
+// The grid lives wherever the caller puts it; tui_alloc is the one allocation in
+// here, for a screen sized to the terminal.
 #ifndef RPC_TUI_H
 #define RPC_TUI_H
 
@@ -54,10 +54,28 @@ struct TuiCell {
     uint8_t fg;
 };
 
+// A screen declared as a variable has room for the largest grid. One on the heap
+// may have room for fewer cells (`cap`, 0 meaning all of them): a 100x40 grid is
+// 12 KB, and allocating that for an 80x24 terminal took twice the memory the
+// terminal needs, which on a busy board was the 11 KB a full-screen app could not
+// find. tui_alloc sizes one to a terminal; tui_resize never grows past `cap`.
 struct TuiScreen {
     uint16_t w, h;
+    uint16_t cap;            // cells allocated; 0 = TUI_MAX_W * TUI_MAX_H
+    uint16_t _pad;
     TuiCell  cells[TUI_MAX_W * TUI_MAX_H];
 };
+
+// The grid size an app gets for a terminal of w x h: clamped to the maxima above
+// and to at least 20x5.
+void tui_clamp(uint16_t *w, uint16_t *h);
+
+// A screen on the heap with room for a w x h terminal (after tui_clamp), sized,
+// cleared and ready. Null when there is no block that big. Free with free().
+TuiScreen *tui_alloc(uint16_t w, uint16_t h);
+
+// The cells a screen has room for.
+uint32_t tui_capacity(const TuiScreen *s);
 
 // Clear to spaces with default attributes.
 void tui_clear(TuiScreen *s);

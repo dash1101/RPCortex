@@ -1251,6 +1251,27 @@ extern "C" const char *apps_locate(uint32_t addr, uint32_t *offset, bool *in_ven
     return nullptr;
 }
 
+// The packages holding memory now, largest first, for `freeup` and for anything
+// that could not get the memory it needed. Returns their total.
+uint32_t apps_memory_report(void) {
+    int order[APPS_MAX];
+    int n = 0;
+    for (int i = 0; i < APPS_MAX; i++) if (g_used[i]) order[n++] = i;
+    for (int a = 0; a < n; a++)                       // a handful: insertion sort
+        for (int b = a; b > 0 && g_apps[order[b]].bytes_allocated > g_apps[order[b - 1]].bytes_allocated; b--) {
+            int t = order[b]; order[b] = order[b - 1]; order[b - 1] = t;
+        }
+    uint32_t total = 0;
+    for (int k = 0; k < n; k++) {
+        const LoadedApp &a = g_apps[order[k]];
+        total += a.bytes_allocated;
+        int busy = apps_busy_pid(a.header.name);
+        out_multi("  %-16s %4u KB%s", a.header.name, (unsigned)((a.bytes_allocated + 1023) / 1024),
+                  busy >= 0 ? "  (running now)" : "");
+    }
+    return total;
+}
+
 static int cmd_apps(int, char **) {
     int n = 0;
     for (int i = 0; i < APPS_MAX; i++) {

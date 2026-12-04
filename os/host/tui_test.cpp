@@ -4,6 +4,7 @@
 // the whole thing draws into memory: "does the box close", "is the long name
 // visibly truncated", "is the selected row highlighted" have exact answers
 // here, and no answer at all over a serial line someone has to squint at.
+#include <stdlib.h>
 #include "tui.h"
 
 #include <stdio.h>
@@ -171,6 +172,30 @@ int main(void) {
         ok(tui_at(s, 1, 3).attr & TUI_REVERSE, "panel: selection starts inside the border");
         ok(tui_at(s, 38, 3).attr & TUI_REVERSE, "panel: and runs to the far side");
         ok(tui_at(s, 0, 3).ch == '|', "panel: the border survives the highlight");
+    }
+
+    // --- a screen sized to the terminal ------------------------------------------
+    {
+        TuiScreen *a = tui_alloc(80, 24);
+        ok(a != nullptr, "alloc: an 80x24 screen");
+        ok(a->w == 80 && a->h == 24 && tui_capacity(a) == 80u * 24u, "alloc: room for exactly 80x24");
+        tui_put(a, 79, 23, 'z', 0, 0);
+        ok(tui_at(a, 79, 23).ch == 'z', "alloc: the last cell is usable");
+        // A bigger terminal on the same screen: never past what was allocated.
+        tui_resize(a, 100, 40);
+        ok((uint32_t)a->w * a->h <= tui_capacity(a), "alloc: a resize stays inside the allocation");
+        ok(a->w == 100 && a->h == 19, "alloc: keeping the width, giving up rows");
+        tui_fill(a, 0, 0, 100, 40, '#', 0, 0);       // ASan catches a write past the end
+        ok(tui_at(a, 99, 18).ch == '#', "alloc: and every cell it has is writable");
+        tui_resize(a, 10, 2);
+        ok(a->w == 20 && a->h == 5, "alloc: still at least 20x5");
+        free(a);
+        TuiScreen *big = tui_alloc(500, 500);
+        ok(big && big->w == TUI_MAX_W && big->h == TUI_MAX_H, "alloc: clamped to the largest grid");
+        free(big);
+        static TuiScreen fixed;                          // cap 0: the full grid
+        tui_resize(&fixed, 100, 40);
+        ok(fixed.w == 100 && fixed.h == 40, "a declared screen still has the whole grid");
     }
 
     printf("  %d checks, %d failed\n", checks, fails);

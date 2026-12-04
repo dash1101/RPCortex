@@ -205,21 +205,6 @@ void tuiterm_begin(void) {
             out_err("A full-screen app is already open on another terminal.");
         return;
     }
-    g_shown = (TuiScreen *)malloc(sizeof(TuiScreen));
-    if (!g_shown) {
-        // Refuse rather than half-start. A TUI with no previous frame to diff
-        // against would repaint everything every time, which at 115200 baud is
-        // slower than useless.
-        // Usually the memory is there but in pieces: a package with a big working
-        // area (browse has 45 KB) has just taken the largest one.
-        if (heap_free() >= sizeof(TuiScreen))
-            out_err("A full-screen app needs one free %u KB block and the memory is in smaller pieces (heap fragmented). Try again, or after a restart.",
-                    (unsigned)(sizeof(TuiScreen) / 1024));
-        else
-            out_err("Not enough memory for a full-screen app (%u KB needed).",
-                    (unsigned)(sizeof(TuiScreen) / 1024));
-        return;
-    }
     g_active = true;
     g_owner = task_self();
     tuikey_init(&g_keys);
@@ -233,9 +218,33 @@ void tuiterm_begin(void) {
     // app will actually draw on.
     query_size(&g_term_w, &g_term_h);
 
+    // The last frame sent, sized to this terminal (tui.h, tui_alloc): 5.8 KB for
+    // 80x24 where a fixed grid was 12 KB whatever the terminal.
+    g_shown = tui_alloc(g_term_w, g_term_h);
+    if (!g_shown) {
+        // Refuse rather than half-start. A TUI with no previous frame to diff
+        // against would repaint everything every time, which at 115200 baud is
+        // slower than useless.
+        uint16_t w = g_term_w, h = g_term_h;
+        tui_clamp(&w, &h);
+        uint32_t need = (uint32_t)w * h * sizeof(TuiCell) + 8;
+        esc(TUI_MOUSE_OFF);
+        esc("\033[?25h");
+        esc("\033[?1049l");
+        g_active = false;
+        g_owner = 0;
+        // Usually the memory is there but in pieces: a package with a big working
+        // area (browse has 45 KB) has just taken the largest one.
+        if (heap_free() >= need)
+            out_err("A full-screen app needs one free %u KB block and the memory is in smaller pieces (heap fragmented). 'freeup' shows what is holding it.",
+                    (unsigned)((need + 1023) / 1024));
+        else
+            out_err("Not enough memory for a full-screen app (%u KB needed). 'freeup' shows what is holding it.",
+                    (unsigned)((need + 1023) / 1024));
+        return;
+    }
     // Force the first frame to send everything, by making the remembered screen
     // impossible to match.
-    memset(g_shown, 0, sizeof(*g_shown));
     g_shown->w = 0; g_shown->h = 0;
 }
 
@@ -255,6 +264,17 @@ void tuiterm_end(void) {
 
 void tuiterm_present(const TuiScreen *s) {
     if (!mine()) return;
+    // The remembered frame has to hold this one. After the terminal grew, the app's
+    // screen may have grown first: grow this too, and when there is no memory for
+    // it, skip the frame rather than write past the end.
+    uint32_t area = (uint32_t)s->w * s->h;
+    if (area > tui_capacity(g_shown)) {
+        TuiScreen *bigger = tui_alloc(s->w, s->h);
+        if (!bigger || tui_capacity(bigger) < area) { free(bigger); return; }
+        free(g_shown);
+        g_shown = bigger;
+        g_shown->w = 0; g_shown->h = 0;
+    }
 
     bool full = (g_shown->w != s->w || g_shown->h != s->h);
     if (full) {

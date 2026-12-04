@@ -1,6 +1,8 @@
 #include "tui.h"
 
 #include <string.h>
+#include <stdlib.h>
+#include <stddef.h>
 
 #define MIN_W 20
 #define MIN_H 5
@@ -9,11 +11,36 @@ static bool in(const TuiScreen *s, int x, int y) {
     return x >= 0 && y >= 0 && x < (int)s->w && y < (int)s->h;
 }
 
+void tui_clamp(uint16_t *w, uint16_t *h) {
+    if (*w > TUI_MAX_W) *w = TUI_MAX_W;
+    if (*h > TUI_MAX_H) *h = TUI_MAX_H;
+    if (*w < MIN_W) *w = MIN_W;
+    if (*h < MIN_H) *h = MIN_H;
+}
+
+uint32_t tui_capacity(const TuiScreen *s) {
+    return s->cap ? s->cap : (uint32_t)TUI_MAX_W * TUI_MAX_H;
+}
+
+TuiScreen *tui_alloc(uint16_t w, uint16_t h) {
+    tui_clamp(&w, &h);
+    uint32_t cells = (uint32_t)w * h;
+    TuiScreen *s = (TuiScreen *)malloc(offsetof(TuiScreen, cells) + cells * sizeof(TuiCell));
+    if (!s) return nullptr;
+    s->cap = (uint16_t)cells;
+    s->_pad = 0;
+    s->w = w;
+    s->h = h;
+    tui_clear(s);
+    return s;
+}
+
 void tui_resize(TuiScreen *s, uint16_t w, uint16_t h) {
-    if (w > TUI_MAX_W) w = TUI_MAX_W;
-    if (h > TUI_MAX_H) h = TUI_MAX_H;
-    if (w < MIN_W) w = MIN_W;
-    if (h < MIN_H) h = MIN_H;
+    tui_clamp(&w, &h);
+    // Never past what was allocated: keep the width, give up rows. The caller
+    // that wants the whole of a bigger terminal allocates again (tui_alloc).
+    uint32_t cap = tui_capacity(s);
+    if ((uint32_t)w * h > cap) h = (uint16_t)(cap / w);
     s->w = w;
     s->h = h;
     tui_clear(s);

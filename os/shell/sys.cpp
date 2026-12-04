@@ -10,6 +10,7 @@
 // version field that lies is worse than one that is absent.
 
 #include "command.h"
+#include "apps.h"
 #include "out.h"
 #include "blackbox.h"
 #include "kernel.h"
@@ -80,6 +81,7 @@ static unsigned cpu_mhz(void) { return clock_get_hz(clk_sys) / 1000000u; }
 // --- commands ---------------------------------------------------------------
 
 int shell_run_line_now(char *line);
+uint32_t apps_memory_report(void);
 
 // time <command>: run it and say how long it took, as the Unix one does. The
 // shell has already split the line, so the words are joined back up and run with
@@ -337,6 +339,13 @@ static int cmd_freeup(int, char **) {
     uint32_t free   = heap_free();
     out_ok("Heap: %u KB free, largest run %u KB.",
            (unsigned)(free / 1024), (unsigned)(before / 1024));
+    // What is holding the rest that can be given back: packages that stay loaded.
+    // A package that loads when used comes back by itself; one that stays loaded
+    // comes back at the next restart.
+    out_multi("  Packages in memory:");
+    uint32_t held = apps_memory_report();
+    if (!held) out_multi("  (none)");
+    else       out_multi("  'unload <name>' frees one (it loads again when used, or at the next restart).");
     if (before < 16 * 1024)
         out_warn("Largest run is under 16 KB — reboot to defragment.");
     return 0;
@@ -350,7 +359,17 @@ static int cmd_which(int argc, char **argv) {
         return 0;
     }
     const Command *c = cmd_find(argv[1]);
-    if (!c) { out_warn("'%s': not found.", argv[1]); return 1; }
+    if (!c) {
+        // A package's command that loads when it is used is not in the table until then.
+        const char *cmd, *help, *pkg;
+        for (uint32_t i = 0; apps_demand_at(i, &cmd, &help, &pkg); i++)
+            if (!strcmp(cmd, argv[1])) {
+                out_multi("  %s : package command (%s, loads when used)", argv[1], pkg);
+                return 0;
+            }
+        out_warn("'%s': not found.", argv[1]);
+        return 1;
+    }
     out_multi("  %s : %s", c->name, c->owner ? "package command" : "built-in command");
     return 0;
 }

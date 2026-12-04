@@ -48,7 +48,7 @@ int fw_http_request(FwHttpRequest *r) {
 }
 }
 
-#include "../apps/browse/ask.cpp"
+#include "../apps/ask/ask.cpp"
 
 static int count(const std::string &s, const char *sub) {
     int n = 0; for (size_t p = s.find(sub); p != std::string::npos; p = s.find(sub, p + 1)) n++;

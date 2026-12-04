@@ -2269,31 +2269,27 @@ static TuiScreen *screen(void) { return tuiterm_active() ? g_app_screen : nullpt
 
 extern "C" void fw_tui_begin(void) {
     task_alive();
-    bool fresh = false;
-    if (!g_app_screen) {
-        g_app_screen = (TuiScreen *)malloc(sizeof(TuiScreen));
-        if (!g_app_screen) {
-            out_err("Not enough memory for a full-screen app (%u KB needed%s).",
-                    (unsigned)(sizeof(TuiScreen) / 1024),
-                    heap_free() >= sizeof(TuiScreen) ? "; the memory is in smaller pieces, heap fragmented" : "");
-            return;
-        }
-        fresh = true;
-    }
-
-    // begin FIRST: it is what asks the terminal how big it is, so reading the
-    // size before it runs would only ever return the default.
+    // The terminal first: it is what asks how big the screen is, and it refuses a
+    // second full-screen app (the reason is printed; the app learns it from
+    // fw_tui_size reporting 0x0). The buffer below is only ever touched by the
+    // task that owns the terminal, so a refused app never reaches the owner's.
     tuiterm_begin();
-    if (!tuiterm_active()) {
-        // Refused (no memory, or another terminal has a full-screen app open; the
-        // reason is printed). The app learns it from fw_tui_size reporting 0x0. The
-        // buffer goes only if this call allocated it: otherwise it is the owner's.
-        if (fresh) { free(g_app_screen); g_app_screen = nullptr; }
-        return;
-    }
+    if (!tuiterm_active()) return;
     uint16_t tw = 80, th = 24;
     tuiterm_size(&tw, &th);
-    tui_resize(g_app_screen, tw, th);
+    // Sized to this terminal (tui.h, tui_alloc), not the largest grid: 5.8 KB for
+    // 80x24 where a fixed grid was 12 KB.
+    free(g_app_screen);
+    g_app_screen = tui_alloc(tw, th);
+    if (!g_app_screen) {
+        tuiterm_end();
+        uint16_t w = tw, h = th;
+        tui_clamp(&w, &h);
+        uint32_t need = (uint32_t)w * h * sizeof(TuiCell) + 8;
+        out_err("Not enough memory for a full-screen app (%u KB needed%s). 'freeup' shows what is holding it.",
+                (unsigned)((need + 1023) / 1024),
+                heap_free() >= need ? "; the memory is in smaller pieces, heap fragmented" : "");
+    }
 }
 
 extern "C" void fw_tui_end(void) {
@@ -2343,6 +2339,14 @@ extern "C" int fw_tui_refresh(void) {
     bool changed = tuiterm_refresh();
     uint16_t tw = 80, th = 24;
     tuiterm_size(&tw, &th);
+    // A terminal made bigger: a screen with room for it, when there is the memory.
+    // Without it the old one is kept and tui_resize uses what room it has.
+    uint16_t cw = tw, ch = th;
+    tui_clamp(&cw, &ch);
+    if ((uint32_t)cw * ch > tui_capacity(sc)) {
+        TuiScreen *bigger = tui_alloc(tw, th);
+        if (bigger) { free(g_app_screen); g_app_screen = sc = bigger; }
+    }
     tui_resize(sc, tw, th);
     return changed ? 1 : 0;
 }
