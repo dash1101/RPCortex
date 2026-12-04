@@ -15,6 +15,7 @@
 
 #include "tips.h"
 #include "session.h"
+#include "netlock.h"
 #include "users.h"
 #include "registry.h"
 #include "persist.h"
@@ -420,6 +421,9 @@ void session_boot(void) {
 
     char name[24], pw[40];
     while (true) {
+        // Said at every prompt: `rpc gateway` reads it and will not hand a board whose
+        // network is switched off to a login from the network (netlock.h).
+        if (network_locked()) out_warnp("network", "Switched off on this board.");
         read_field("Username", name, sizeof(name), false);
         if (name[0] == 0) { out_warn("Please enter a username."); continue; }
         if (!users_exists(name)) {
