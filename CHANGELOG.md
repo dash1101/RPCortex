@@ -8,7 +8,7 @@ good notes is in `RELEASING.md`.
 
 ## Unreleased
 
-Summary: HTTPS to a server used a moment ago is about four times faster, and a full-screen app that cannot open says so and ends
+Summary: SSH on the Pico W, microSD and a network off switch on every board, the Pico and Pico W tested for the first time, and repeat HTTPS about four times faster
 
 ### New
 
@@ -50,6 +50,9 @@ Summary: HTTPS to a server used a moment ago is about four times faster, and a f
 ### Changed
 
 ### Known issues
+
+- On a Pico W with both the SSH server and the Bluetooth link switched on, a package that fetches from the web over Wi-Fi can run out of memory: HTTPS needs about 45 KB of its 96 KB. Commands typed at the board are fine, and over RPC Studio's connection the computer does that work.
+- microSD on the Pico and Pico W has been set up and its pins checked, but no card has been read on one yet.
 
 ## v2.0.746-beta, 2026-11-30
 
