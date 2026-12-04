@@ -161,6 +161,8 @@ static int shell_task(void *) {
 }
 
 int main(void) {
+    // FIRST, before anything writes a watchdog scratch register: was this a flash?
+    const bool rom_restart = kboot_rom_restarted();
     // Before anything: mark the unused part of this stack, so how deep the boot
     // sequence really goes can be counted rather than guessed. It is 4 KB, it
     // cannot be made larger, and directly below it is core 1's stack — so an
@@ -207,6 +209,7 @@ int main(void) {
     // that no longer exists — and anything reading them in between is reading
     // the future.
     bb_init();
+    if (rom_restart) bb_forget_previous();
     // Paint the fault handler's own stacks, so how deep a crash report actually
     // goes is a measurement and not a guess. `mpu` reports it.
     fault_stack_init();

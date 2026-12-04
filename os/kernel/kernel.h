@@ -68,6 +68,7 @@ void klog(LogLevel level, const char *fmt, ...);
 // on a failure that makes a usable shell impossible; the caller then drops to a
 // recovery prompt rather than looping.
 bool kboot(void);
+bool kboot_rom_restarted(void);     // a flash or BOOTSEL restarted the chip; call first in main
 
 // Save the current wall-clock time so a cold boot restores near it. Call after
 // the clock is set or synced, and before a clean reboot.

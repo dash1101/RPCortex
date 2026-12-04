@@ -63,6 +63,8 @@ void bb_init(void) {
     g_bb.magic = BB_MAGIC;
 }
 
+void bb_forget_previous(void) { g_have_prev = false; }
+
 const BlackBox *bb_previous(void) { return g_have_prev ? &g_prev : nullptr; }
 
 // The shared answer to "did the last run end badly". See the header for why

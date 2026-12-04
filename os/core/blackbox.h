@@ -147,6 +147,11 @@ const BlackBox *bb_previous(void);
 //   * there is something to name. A record with no task in it cannot produce a
 //     report anybody can act on, and both readers print the task first.
 const BlackBox *bb_previous_crash(void);
+// The boot ROM restarted the chip (a flash): what the last run was doing is not a
+// crash. On RP2350 BOOTSEL wipes this RAM anyway; on RP2040 it survives, and every
+// flash used to be reported as the usb task stopping (it is where the 1200-baud
+// request to enter BOOTSEL arrives).
+void bb_forget_previous(void);
 
 // Prepare for this run. Must be called before anything else touches it: it
 // snapshots whatever the last run left, then resets for this one.

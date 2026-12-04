@@ -22,6 +22,8 @@ Summary: HTTPS to a server used a moment ago is about four times faster, and a f
 
 ### Fixed
 
+- On the Pico and Pico W (RP2040), every firmware flash was reported at the next start as a crash: "Last restart was the WATCHDOG - something stopped responding", and a crash report in /os/crash.log naming the usb task. The RP2040 boot ROM restarts the chip through the watchdog and marks it differently from the RP2350's, and that mark was not recognised. It is now, and a flash says "Restarted by the boot ROM" as it does on the Pico 2. Measured on a Pico and a Pico W.
+
 - A full-screen app the board could not open (another terminal already has one, or the memory is in pieces too small for its screen) no longer sits waiting for keys that can never arrive: it says why and ends. The packages check for it from browse 1.3, htop 1.2, sysmon 2.3, fileexp 2.3 and tuidemo 1.1. A refused app can no longer draw on, or close, the screen of the one already open either; older versions of those packages now simply do nothing until they are quit. And when the memory is there but in pieces, the message now says the heap is fragmented instead of "not enough memory": `browse` takes 45 KB in one block for its pages before it opens its screen, and that can leave the rest in pieces.
 - `browse --help` prints how to use it (it used to search the web for "--help").
 

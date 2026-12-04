@@ -144,6 +144,22 @@ void clock_persist(void) {
     persist_save_registry();    // flush now — a reboot will not get another chance
 }
 
+// Did the boot ROM restart the chip (a flash, BOOTSEL), rather than this OS or a
+// hang? Read once, at the very top of main, before anything clears the registers
+// it reads; cached after that. See kboot for what each chip leaves behind.
+bool kboot_rom_restarted(void) {
+    static int cached = -1;
+    if (cached < 0) {
+        const uint32_t s5 = watchdog_hw->scratch[5], s7 = watchdog_hw->scratch[7];
+        bool yes = s7 == 0xb007c0d3u;
+#if PICO_RP2040
+        if (s7 != 0 && s7 < 0x4000u && s5 == (s7 ^ (0u - 0xb007c0d3u))) yes = true;
+#endif
+        cached = yes ? 1 : 0;
+    }
+    return cached == 1;
+}
+
 bool kboot(void) {
     // stdio + USB are already up (main brought them up so boot messages are
     // visible). Here: mount storage, and report the machine.
@@ -164,9 +180,18 @@ bool kboot(void) {
     // ROM restarted the chip since this OS last ran. Measured on a Pico 2 W:
     // after a flash scratch[7] holds the magic; after `reboot` and `sreboot`
     // it holds the 0 the previous boot left. `sreboot` still warns, which is
-    // what it is for. Whether the RP2040 ROM leaves the same mark is
-    // DEVICE-UNCONFIRMED; if it does not, that chip simply warns as before.
-    const bool rom_did_it = watchdog_hw->scratch[7] == 0xb007c0d3u;
+    // what it is for.
+    //
+    // The RP2040 ROM leaves a different mark, measured on a Pico and a Pico W
+    // (2026-12-03): it restarts through the SDK's reboot-to-address layout, so
+    // after a flash scratch[7] holds the ROM address it came back from (0x1b89),
+    // scratch[5] that address XOR -0xb007c0d3 (0x4ff824a4), scratch[6] the stack
+    // top, and scratch[4], the magic itself, is already cleared by the ROM that
+    // consumed it. After `reboot` and `sreboot` scratch[7] is 0. Without this
+    // check every flash of an RP2040 opened with "something stopped responding"
+    // and saved a crash report naming the usb task, which is where the 1200-baud
+    // request to enter BOOTSEL arrives. Read before asked_for_it clears scratch[5].
+    const bool rom_did_it = kboot_rom_restarted();
     watchdog_hw->scratch[7] = 0;
     if (watchdog_caused_reboot() && !asked_for_it()) {
         if (rom_did_it) {
