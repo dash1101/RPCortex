@@ -100,7 +100,7 @@ FEATURES = (
     Feature("sd", "sd", "RPC_FEATURE_SD", "RPC_HAS_SD", "microSD",
             "The SPI microSD driver, its FAT reader, the sd command and the /sd root packages "
             "can browse.",
-            RP2350, aliases=("microsd", "sdcard")),
+            BOARDS, aliases=("microsd", "sdcard")),
     Feature("peripherals", "periph", "RPC_FEATURE_PERIPHERALS", "RPC_HAS_PERIPHERALS",
             "Add-on drivers",
             "Drivers for add-on boards: NFC (PN532), iButton (1-Wire), sub-GHz (CC1101) and "

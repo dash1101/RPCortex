@@ -91,4 +91,10 @@ struct SdInfo {
 
 void sd_info(SdInfo *out);
 
+// The SPI pins, kept in the registry (the keys Nova D1's profile writes). Null, or
+// a message when the combination cannot be one RP2 SPI controller: SCK on a pin
+// with gpio % 4 == 2, MOSI on % 4 == 3, MISO on % 4 == 0, all three on the same
+// controller ((gpio / 8) % 2), CS on any free pin. A mounted card is let go first.
+const char *sd_set_pins(int cs, int sck, int mosi, int miso);
+
 #endif  // RPC_SDCARD_H

@@ -18,12 +18,12 @@ class Standard(unittest.TestCase):
     def test_every_board_gets_what_it_can_have(self):
         self.assertEqual(F.standard("pico2_w"), ["wifi", "bluetooth", "btclassic", "ssh", "sd", "peripherals"])
         # The Pico W has SSH and Bluetooth LE, and leaves Bluetooth Classic out to make room.
-        self.assertEqual(F.standard("pico_w"), ["wifi", "bluetooth", "ssh"])
+        self.assertEqual(F.standard("pico_w"), ["wifi", "bluetooth", "ssh", "sd"])
         self.assertEqual(F.standard("pico2"), ["sd", "peripherals"])
-        # The Pico leaves the add-on drivers out (the smallest slot; Nova D1 is RP2350).
-        self.assertEqual(F.standard("pico"), [])
+        # microSD on every board; the Pico leaves the add-on drivers out (the smallest slot).
+        self.assertEqual(F.standard("pico"), ["sd"])
         chosen, _ = F.resolve("pico", with_="peripherals")
-        self.assertEqual(chosen, ["peripherals"])
+        self.assertEqual(chosen, ["sd", "peripherals"])
 
     def test_the_standard_image_has_no_name_of_its_own(self):
         for b in F.BOARDS:
@@ -65,7 +65,7 @@ class Resolve(unittest.TestCase):
 
     def test_both_radios_named(self):
         chosen, _ = F.resolve("pico_w", without="wifi,bluetooth")
-        self.assertEqual(chosen, [])
+        self.assertEqual(chosen, ["sd"])
         self.assertEqual(F.variant("pico_w", chosen), "nowifi")
 
     def test_names_are_forgiving(self):
@@ -141,8 +141,8 @@ class ForBuildSh(unittest.TestCase):
                 text = fh.read()
         self.assertIn("set(RPC_FEATURE_WIFI ON)", text)
         self.assertIn("set(RPC_FEATURE_BLUETOOTH OFF)", text)
-        self.assertIn("set(RPC_FEATURE_SD OFF)", text)
-        self.assertIn("set(RPC_CAN_SD 0)", text)
+        self.assertIn("set(RPC_FEATURE_SD ON)", text)
+        self.assertIn("set(RPC_CAN_SD 1)", text)
         self.assertIn("set(RPC_CAN_WIFI 1)", text)
         self.assertIn("set(RPC_DEV_PACKAGES OFF)", text)
         self.assertIn('set(RPC_FEATURE_VARIANT "nobt")', text)
@@ -255,8 +255,8 @@ class BuildConf(unittest.TestCase):
         self.assertNotIn("Keep SSH?", out)
 
     def test_adding_on_a_pico(self):
-        # Peripherals are off on the Pico by default, so declining them adds nothing.
-        cmd, _ = self.answers("4\nn\ny\nn\n")
+        # Keep microSD; peripherals are off on the Pico by default, so declining them adds nothing.
+        cmd, _ = self.answers("4\n\nn\ny\nn\n")
         self.assertEqual(cmd, "./build.sh pico --with devpkgs")
 
 

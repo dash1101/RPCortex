@@ -14,6 +14,7 @@ Summary: HTTPS to a server used a moment ago is about four times faster, and a f
 
 - **SSH on the Pico W.** `sudo ssh server on`, then `ssh root@<its address>` over Wi-Fi, as on the Pico 2 W. To make room, the Pico W's standard image leaves out Bluetooth Classic, which only the speaker player (`btaudio`) and `bt scan classic` use; Bluetooth LE stays, and with it the Bluetooth link to RPC Studio, LE scanning and advertising. Classic is now a feature of its own (`btclassic`): `./build.sh pico_w --with btclassic --without ssh` builds the old mix. The Pico W has 57 KB of its firmware slot left with SSH, where it had 40 without it.
 
+- **microSD on every board.** The SPI microSD driver (`sd`, a card mounted at `/sd`, read-only) was on the Pico 2 and Pico 2 W only; it is on the Pico and Pico W too now (about 10 KB of each). `sd pins` shows which pins it uses and `sd pins <cs> <sck> <mosi> <miso>` changes them, refusing a combination the chip's SPI cannot do. The default is SPI0 with SCK on GP18, MOSI GP19, MISO GP16 and the card selected by GP9.
 - `time <command>` says how long a command line took, as on Unix.
 
 ### Improved

@@ -44,6 +44,7 @@
 #include "fatro.h"
 #include "storage.h"
 #include "registry.h"
+#include "persist.h"
 #include "lock.h"
 #include "task.h"
 
@@ -422,6 +423,38 @@ bool sd_present(void) {
 void sd_poll(void) {
     LockGuard _sd(&g_sd_lock);
     poll_locked(false);
+}
+
+const char *sd_set_pins(int cs, int sck, int mosi, int miso) {
+    const int all[4] = {cs, sck, mosi, miso};
+    for (int g : all)
+        if (g < 0 || g > 29) return "pins are GP0 to GP29";
+    if (sck % 4 != 2)  return "SCK has to be one of GP2, 6, 10, 14, 18, 22, 26";
+    if (mosi % 4 != 3) return "MOSI has to be one of GP3, 7, 11, 15, 19, 23, 27";
+    if (miso % 4 != 0) return "MISO has to be one of GP0, 4, 8, 12, 16, 20, 24, 28";
+    if (spi_for(sck) != spi_for(mosi) || spi_for(sck) != spi_for(miso))
+        return "SCK, MOSI and MISO have to be on the same SPI controller (SPI0: GP0-7 and 16-23; SPI1: GP8-15 and 24-29)";
+    if (cs == sck || cs == mosi || cs == miso) return "CS has to be a pin of its own";
+#if RPC_HAS_CYW43
+    for (int g : all)
+        if (g == 23 || g == 24 || g == 25 || g == 29) return "GP23, 24, 25 and 29 belong to the radio chip on this board";
+#endif
+    if (sd_present()) sd_unmount(true);
+    // Let go of the old pins, so they are plain inputs again and `sd pins` reports
+    // the new ones; the next use brings the bus up where it now is.
+    if (g_bus.up) {
+        spi_deinit(g_bus.spi);
+        const int old[4] = {g_bus.p.cs, g_bus.p.sck, g_bus.p.mosi, g_bus.p.miso};
+        for (int g : old) if (g >= 0) gpio_deinit((uint)g);
+        g_bus.up = false;
+    }
+    char b[8];
+    snprintf(b, sizeof(b), "%d", cs);   reg_set(KEY_CS, b);
+    snprintf(b, sizeof(b), "%d", sck);  reg_set(KEY_SCK, b);
+    snprintf(b, sizeof(b), "%d", mosi); reg_set(KEY_MOSI, b);
+    snprintf(b, sizeof(b), "%d", miso); reg_set(KEY_MISO, b);
+    persist_save_dirty();
+    return nullptr;
 }
 
 void sd_info(SdInfo *out) {

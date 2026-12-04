@@ -253,27 +253,15 @@ if(RPC_FEATURE_NOTES)
     message(STATUS "Features: ${RPC_FEATURE_NOTES}")
 endif()
 
-# --- microSD: on the boards that have room for it ------------------------------
+# --- microSD: on every board ---------------------------------------------------------
 #
-# The SD driver is an SPI block layer, a FAT16/32 reader and a `sd` command, and
-# together they are a few kilobytes of flash. A few kilobytes is nothing on an
-# RP2350 and it is a meaningful slice of what a Pico W has left. Slot headroom at
-# build 413, release build (build.sh prints the live figure every build):
-#
-#   pico2_w    39 KB headroom      pico2   131 KB headroom
-#   pico_w     46 KB headroom      pico    104 KB headroom
-#
-# pico2_w is the tight board now, not pico_w: it carries the same radio blob AND
-# the package slot the RP2040 boards do not have. Older notes calling pico_w the
-# constraint predate that slot.
-#
-# The reason it is off on the RP2040 boards is not only the budget, though. Nova
-# D1 — the thing with a card slot wired to it — targets the RP2350 boards, and
-# novaboard's own detect() refuses to claim an RP2040 board for exactly the same
-# reason: the header matches and the part cannot carry the software. A Pico W
-# with this compiled in would carry a driver for a slot it does not have. So
-# tools/features.py offers `sd` on the RP2350 boards only, where it is standard
-# and can be left out.
+# The SD driver is an SPI block layer, a FAT16/32 reader and a `sd` command: about
+# 10 KB of flash (measured 2026-12-05: the Pico 57 -> 47 KB of slot left, the Pico W
+# 55 -> 45). It started on the RP2350 boards only, because Nova D1 is the board with a
+# card slot wired; but a microSD breakout on SPI is the most common thing anybody
+# adds to any Pico, so every board has it now and it can still be left out. The pins
+# default to SPI0 on GP16/18/19 with the card selected by GP9 (none of them the Pico
+# W's radio pins) and are changed with `sd pins` (sdcard_rp2.cpp).
 #
 # THE DEFINE HAS TO BE A DEFINE. PICO_CYW43_SUPPORTED is a CMake variable and
 # testing it with #if was silently always false for a whole release — the note

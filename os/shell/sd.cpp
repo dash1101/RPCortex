@@ -16,9 +16,13 @@
 #include "command.h"
 #include "out.h"
 #include "sdcard.h"
+#include "users.h"
+
+const char *session_user(void);
 
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
 
 #if defined(RPC_HAS_SD) && RPC_HAS_SD
 
@@ -99,6 +103,22 @@ static int cmd_sd(int argc, char **argv) {
     if (!strcmp(sub, "status")) return cmd_status();
     if (!strcmp(sub, "info"))   return cmd_info();
 
+    if (!strcmp(sub, "pins")) {
+        if (argc == 2) {
+            SdInfo i; sd_info(&i);
+            out_multi("  CS GP%d, SCK GP%d, MOSI GP%d, MISO GP%d (SPI%d)", i.pin_cs, i.pin_sck,
+                      i.pin_mosi, i.pin_miso, i.spi_bus);
+            out_multi("  Change with: sd pins <cs> <sck> <mosi> <miso>");
+            return 0;
+        }
+        if (argc != 6) { out_warn("Usage: sd pins <cs> <sck> <mosi> <miso>"); return 1; }
+        if (!users_is_admin(session_user())) { out_err("Changing the pins needs an admin account."); return 1; }
+        const char *why = sd_set_pins(atoi(argv[2]), atoi(argv[3]), atoi(argv[4]), atoi(argv[5]));
+        if (why) { out_err("Not those pins: %s.", why); return 1; }
+        out_ok("Pins saved. 'sd mount' looks for a card on them.");
+        return 0;
+    }
+
     if (!strcmp(sub, "mount")) {
         if (sd_mount()) { SdInfo i; sd_info(&i);
             out_ok("Card mounted at %s (%s, %s)", SD_ROOT, i.card_type, i.fs_type);
@@ -118,6 +138,7 @@ static int cmd_sd(int argc, char **argv) {
     out_multi("Usage:");
     out_multi("  sd status              is there a card, and what is on it");
     out_multi("  sd info                pins, capacity, and how the bus is behaving");
+    out_multi("  sd pins [cs sck mosi miso]   show the SPI pins, or change them (admin)");
     out_multi("  sd mount               look for a card now");
     out_multi("  sd unmount             let go of it before pulling it out");
     out_multi("  Browse it with `ls %s`, read with `cat`, copy off with `cp`.",
