@@ -9,8 +9,8 @@
       "filesystem_kb": 1792,
       "sandbox": true,
       "status": "verified",
-      "verified_build": 746,
-      "notes": "The board every hardware result comes from."
+      "verified_build": 766,
+      "notes": "The main board. Pretest passes: Wi-Fi HTTPS, the link, memory, files; SSH and the Bluetooth link run on it."
     },
     {
       "id": "pico2",
@@ -20,8 +20,8 @@
       "filesystem_kb": 2816,
       "sandbox": true,
       "status": "verified",
-      "verified_build": 746,
-      "notes": "Boots and passes pretest: sudo, packages through the network bridge, A/B update and rollback, the recovery ladder."
+      "verified_build": 766,
+      "notes": "Pretest passes: sudo, packages through the network bridge, A/B update and rollback, the recovery ladder."
     },
     {
       "id": "pico_w",
@@ -30,9 +30,9 @@
       "radio": "Wi-Fi and Bluetooth",
       "filesystem_kb": 384,
       "sandbox": false,
-      "status": "untested",
-      "verified_build": null,
-      "notes": "Builds and passes the image checks; never booted. No package sandbox: the protection regions cost more RAM than the board has."
+      "status": "verified",
+      "verified_build": 766,
+      "notes": "Pretest passes. SSH over Wi-Fi and the Bluetooth link to RPC Studio run on it; Bluetooth Classic (speaker audio) is left out to make room for SSH. No package sandbox, and a 96 KB heap."
     },
     {
       "id": "pico",
@@ -41,9 +41,9 @@
       "radio": "none",
       "filesystem_kb": 1280,
       "sandbox": false,
-      "status": "untested",
-      "verified_build": null,
-      "notes": "Builds and passes the image checks; never booted. No package sandbox."
+      "status": "verified",
+      "verified_build": 766,
+      "notes": "Pretest passes, packages and HTTPS through the network bridge, and SSH through rpc gateway. No package sandbox."
     }
   ]
 }
