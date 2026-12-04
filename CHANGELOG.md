@@ -8,6 +8,22 @@ good notes is in `RELEASING.md`.
 
 ## Unreleased
 
+Summary: 
+
+### New
+
+### Improved
+
+### Fixed
+
+### Security
+
+### Changed
+
+### Known issues
+
+## v2.0.769-beta, 2026-12-04
+
 Summary: SSH on the Pico W, microSD and a network off switch on every board, the Pico and Pico W tested for the first time, and repeat HTTPS about four times faster
 
 ### New
