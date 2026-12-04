@@ -168,8 +168,8 @@ heap, and a Pico W without Wi-Fi has about twice the heap it had:
 | Image | Pico W | Pico 2 W |
 |---|---|---|
 | Standard | 775 KB, 57 KB left (with SSH, without Classic) | 927 KB, 93 KB left |
-| `--without bluetooth` | 649 KB, 182 KB left, 16 KB more heap | 785 KB, 234 KB left, 16 KB more heap |
-| `--without wifi` | 322 KB, 509 KB left, 93 KB more heap | 414 KB, 605 KB left, 94 KB more heap |
+| `--without bluetooth` | 689 KB, 142 KB left (SSH stays) | 785 KB, 234 KB left, 16 KB more heap |
+| `--without wifi` | 325 KB, 506 KB left | 414 KB, 605 KB left, 94 KB more heap |
 
 A custom image is named for what it leaves out, like
 `rpcortex-v2-pico_w-nobt.uf2`, so it can't be mistaken for a release, and the
