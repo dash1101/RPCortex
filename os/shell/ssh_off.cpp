@@ -16,6 +16,8 @@
 
 static int no_ssh(int, char **) { return feature_missing(FEAT_SSH); }
 
+void sshd_restart_notice(void) {}
+
 void ssh_register(void) {
     if (!RPC_STD_SSH) return;
     static const Command c{"ssh", "log in to another machine; 'ssh server' for this one", no_ssh,

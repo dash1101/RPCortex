@@ -36,6 +36,8 @@
 #include "registry.h"
 #include "persist.h"
 #include "task.h"
+
+void sshd_restart_notice(void);   // sshd.cpp: tell SSH clients, before the reset
 #include "users.h"
 #include "session.h"
 #include "logring.h"
@@ -277,6 +279,7 @@ bool update_ab_switch_back(bool at_boot) {
     if (!at_boot) {
         out_ok("Restarting into %s.", ver);
         out_flush();
+        sshd_restart_notice();
         sleep_ms(300);
         multicore_reset_core1();
     }
@@ -461,6 +464,7 @@ bool update_apply_file(const char *path, const char *to_version, bool at_boot) {
                  'A' + (1 - storage_ab_part()), (unsigned long)size);
         out_ok("Restarting into the new firmware.");
         out_flush();
+        if (!at_boot) sshd_restart_notice();
         sleep_ms(300);
         bb_note_clean_exit();
         kboot_expect_reboot();
@@ -575,6 +579,7 @@ bool update_apply_file(const char *path, const char *to_version, bool at_boot) {
     //
     // Before the write rather than after, because there is no after: the code
     // that would run it has been erased by then.
+    if (!at_boot) sshd_restart_notice();
     bb_note_clean_exit();
     kboot_expect_reboot();
 

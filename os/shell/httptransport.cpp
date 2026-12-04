@@ -474,7 +474,7 @@ static void sess_keep(mbedtls_ssl_context *ssl, const char *host, uint16_t port)
     e->used = ++g_sess_clock;
 }
 
-static int lw_open(void *ctx, const char *host, uint16_t port, bool tls) {
+static int lw_open_once(void *ctx, const char *host, uint16_t port, bool tls, bool *offered) {
     TcpConn *c = (TcpConn *)ctx;
     // A hang inside a fetch used to leave "entered fw_http_get" as the last
     // phase and nothing else, so every stage of a connection had to be ruled out
@@ -537,7 +537,7 @@ static int lw_open(void *ctx, const char *host, uint16_t port, bool tls) {
             mbedtls_ssl_set_hostname(ssl, host);
             mbedtls_ssl_set_verify(ssl, on_verify, c);      // for the reason, if it fails
             SessSlot *e = sess_find(host, port);
-            if (e) { mbedtls_ssl_set_session(ssl, &e->s); e->used = ++g_sess_clock; }
+            if (e) { mbedtls_ssl_set_session(ssl, &e->s); e->used = ++g_sess_clock; *offered = true; }
         }
         if (c->pcb) {
             altcp_arg(c->pcb, c);
@@ -579,6 +579,28 @@ static int lw_open(void *ctx, const char *host, uint16_t port, bool tls) {
         }
     }
     return 0;
+}
+
+// A kept session the server no longer honours (its ticket expired, the server was
+// restarted, a load balancer sent this to another machine) can fail the handshake
+// outright instead of falling back to a full one; lwIP reports that as "the
+// connection closed", with nothing sent. The failure already forgot the session, so
+// one more try, at once, is a full handshake. Before this the request failed and
+// the person's own retry worked: the first `update` after a while said "could not
+// connect", the second found the update.
+//
+// DEVICE-UNCONFIRMED: the failure was seen twice on boards, but the cause (a refused
+// resumption) is inferred from the code, not caught in the act; the retry has not
+// yet met one. The log line below says when it does.
+static int lw_open(void *ctx, const char *host, uint16_t port, bool tls) {
+    bool offered = false;
+    int r = lw_open_once(ctx, host, port, tls, &offered);
+    if (r == 0 || !offered || intr_check()) return r;
+    TcpConn *c = (TcpConn *)ctx;
+    log_addf(LOG_K_INFO, "http: %s did not resume its TLS session (err %d); a full handshake",
+             host, c->last_err);
+    bool again = false;
+    return lw_open_once(ctx, host, port, tls, &again);
 }
 
 static int lw_send(void *ctx, const uint8_t *data, uint32_t len) {

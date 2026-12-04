@@ -327,7 +327,7 @@ def describe_saving(sizes, board, f):
 def cmd_list(_a):
     sizes = load_sizes()
     print("Features an image can be built with or without. A board's standard image has every")
-    print("feature that board can have, except SSH on the Pico W and the development packages;")
+    print("feature that board can have, except Bluetooth Classic on the Pico W and the development packages;")
     print("that is what a release publishes. ./build.sh <board> --without a,b  or  --with a,b")
     print("builds anything else, and tools/buildconf.py asks the questions for you.")
     print()

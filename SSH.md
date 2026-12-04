@@ -40,6 +40,14 @@ too, with its exit status passed back:
 ssh root@192.168.1.40 'ls /home'
 ```
 
+Before a restart (`reboot`, an `update`, a rollback) the device ends every session
+itself, with the reason: the client prints `Received disconnect ... the board is
+restarting` and returns at once, instead of holding a connection to a board that has
+gone until its own timeout. The server starts again with the device, with Wi-Fi, a few
+seconds after it is back. `rpc ssh root@192.168.1.40` (RPC Studio) runs the system's
+`ssh` and logs back in by itself after such a restart; any other ending (logout, a lost
+network, a refused password) ends it too.
+
 `ssh server status` shows who is logged in and from where; `sudo ssh server off`
 stops it, ending any sessions. `sudo ssh server port 2222` moves it (from the next
 start). Turning the server on or off, moving it and replacing its key all need

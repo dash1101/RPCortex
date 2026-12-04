@@ -702,6 +702,42 @@ static void reap(uint32_t now) {
         if (g_orphan[k] && shell_gone(g_orphan[k])) { session_free(g_orphan[k]); g_orphan[k] = nullptr; }
 }
 
+// --- the board is about to restart -------------------------------------------------------
+//
+// A reset sends nothing: every client was left holding a connection to a board that
+// no longer knew of it, and sat there until its own TCP gave up, minutes later. So
+// before a deliberate restart each session gets what is left of its output, a
+// DISCONNECT that says why, and a proper close; the client says "closed by remote
+// host" and returns. The shells are NOT stopped: the one that asked for the restart
+// is very often one of them, and it is the code about to do the restarting.
+static volatile uint32_t g_bye_req, g_bye_done;
+static volatile bool     g_restarting;
+
+static void say_goodbye(uint32_t now) {
+    for (int i = 0; i < SSHD_SESSIONS; i++) {
+        SshdSession *s = g_slot[i];
+        if (!s || s->closing || s->sock_dead || s->sock_released) continue;
+        pump(s, now);                              // the last of its output onto the channel
+        if (s->closing || s->sock_released) continue;
+        ssh_disconnect(&s->srv.c, SSH_DISC_BY_APPLICATION, "the board is restarting");
+        send_pending(s);
+        if (s->srv.authed)
+            log_addf(LOG_K_INFO, "ssh: %s from %s: board restarting", s->user, peer_of(s));
+        release_sock(s);                           // a close, so the client hears a FIN
+    }
+}
+
+void sshd_restart_notice(void) {
+    if (!g_pid || !g_run) return;
+    // Waiting needs a task that may sleep; anything else restarts without it.
+    if (task_self() <= 0 || task_crit_active()) return;
+    out_flush();                                   // "Rebooting..." reaches them first
+    uint32_t req = g_bye_req + 1;
+    g_bye_req = req;
+    for (int i = 0; i < 150 && g_bye_done != req; i++) task_sleep_ms(10);
+    task_sleep_ms(100);                            // for lwIP to put the FINs on the air
+}
+
 static int sshd_main(void *) {
     // This task serves everybody and runs no commands: it follows the console
     // and has no terminal, whoever typed `ssh server on`.
@@ -747,6 +783,14 @@ static int sshd_main(void *) {
             if (h > 0) accept_one(h, now);
             else if (h < 0) { net_pkg_tcp_close(lsn); lsn = -1; }
         }
+        if (g_bye_req != g_bye_done) {
+            say_goodbye(now);
+            g_restarting = true;
+            g_bye_done = g_bye_req;
+        }
+        // Restarting: nothing more is served, and nothing is torn down under the
+        // shell that is doing the restart.
+        if (g_restarting) { task_sleep_ms(10); continue; }
         bool busy = false;
         for (int i = 0; i < SSHD_SESSIONS; i++)
             if (g_slot[i]) busy |= pump(g_slot[i], now);

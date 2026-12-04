@@ -14,6 +14,8 @@ Summary:
 
 ### Improved
 
+- **SSH clients are told before the board restarts.** `reboot`, `update` and a rollback end each SSH session with a reason ("the board is restarting") and a proper close, so `ssh` returns at once instead of holding a connection to a board that has gone until its own timeout, a minute or more. The SSH server comes back with the board, a few seconds after Wi-Fi does. RPC Studio's `rpc ssh` logs back in by itself after such a restart.
+
 - `ps` has a CPU% column: each task's share of a core, measured over a quarter of a second, with the total under the list covering the same window. The old CPU column, the time a task has used since it began, is TIME now.
 - `fetch`'s RPC mark leans like v1's PicoFetch logo.
 
@@ -23,6 +25,8 @@ Summary:
 - `which` knows a package's command that loads when it is used (it said "not found").
 
 ### Fixed
+
+- The first HTTPS request to a host after a while could fail with "the connection closed; handshake NOT DONE" while the next one worked: a kept TLS session the server no longer honoured failed the handshake instead of falling back. Such a request now tries once more at once with a full handshake, and the log says so.
 
 - The CPU total (`ps`, `sysmon`) counted the idle loop as work: an idle Pico 2 W read 39% busy while every task under it showed under 2%. It reads 1% now. The clock governor already left the idle loop out.
 

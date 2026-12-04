@@ -599,7 +599,10 @@ void sys_apply_boot_clock(bool last_start_failed) {
 
 // Shared, because more than one command ends in a restart and the core-1 reset
 // above it is the sort of detail a second copy would quietly omit.
+void sshd_restart_notice(void);
+
 void sys_reboot(void) {
+    sshd_restart_notice();       // SSH clients told and disconnected, not left hanging
     bb_note_clean_exit();        // on purpose, so the next boot does not report it
     kboot_expect_reboot();       // ...nor announce the watchdog that carries it out
     sleep_ms(120);
