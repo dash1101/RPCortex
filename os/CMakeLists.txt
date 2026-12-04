@@ -871,11 +871,56 @@ endif()
 target_compile_definitions(rpcortex_v2 PRIVATE
     CFG_TUD_CDC_RX_BUFSIZE=1024
     CFG_TUD_CDC_TX_BUFSIZE=1024
-    # The endpoint buffer: how much the USB interrupt takes in, packet after
-    # packet, before the device stack (the `usb` task) has to run. At the
-    # default 64 that was every packet, and a 1 KB PUT line took 8 ms to arrive;
-    # at 512 it takes about half that. Costs under 1 KB of RAM.
-    CFG_TUD_CDC_EP_BUFSIZE=512)
+    # The endpoint buffer for what the device SENDS: how much one IN transfer
+    # carries before the device stack (the `usb` task) has to run again. 512 is
+    # what downloads over the link gain from (a 256 KB GET on a Pico: 118 KB/s at
+    # 512, 65 at 64). Costs under 1 KB of RAM.
+    CFG_TUD_CDC_EP_BUFSIZE=512
+    # What it RECEIVES stays at one packet (os/patches/tinyusb-cdc-epout.patch).
+    # A larger OUT transfer ends only on a short packet, so a host write that was
+    # an exact multiple of 64 bytes sat in the endpoint until the next one: any
+    # link request of exactly 64 bytes, `rpc exec` of a 58-character line, hung
+    # until the host gave up (found 2026-12-04; every image since the receive path
+    # went to 512). Uploads pay for it: 53 -> 40 KB/s for a 256 KB PUT on a Pico.
+    CFG_TUD_CDC_EPOUT_BUFSIZE=64)
+
+# TinyUSB's CDC class with CFG_TUD_CDC_EPOUT_BUFSIZE: a patched copy in the build
+# directory replaces the SDK's file in tinyusb_device_base. The SDK is not touched.
+find_program(RPC_PATCH_TOOL patch)
+if(NOT RPC_PATCH_TOOL)
+    message(FATAL_ERROR "The 'patch' program is needed (os/patches/tinyusb-cdc-epout.patch).")
+endif()
+set(RPC_CDC_DIR   ${CMAKE_BINARY_DIR}/tinyusb_cdc)
+set(RPC_CDC_SDK   ${PICO_TINYUSB_PATH}/src/class/cdc/cdc_device.c)
+set(RPC_CDC_PATCH ${OS_ROOT}/patches/tinyusb-cdc-epout.patch)
+file(REMOVE_RECURSE ${RPC_CDC_DIR}/work)
+configure_file(${RPC_CDC_SDK} ${RPC_CDC_DIR}/work/src/class/cdc/cdc_device.c COPYONLY)
+execute_process(
+    COMMAND ${RPC_PATCH_TOOL} -p1 -N -t -F 0 -i ${RPC_CDC_PATCH}
+    WORKING_DIRECTORY ${RPC_CDC_DIR}/work
+    RESULT_VARIABLE rc OUTPUT_VARIABLE out ERROR_VARIABLE out)
+if(NOT rc EQUAL 0)
+    message(FATAL_ERROR "os/patches/tinyusb-cdc-epout.patch does not apply to ${RPC_CDC_SDK}:\n${out}\n"
+        "The SDK's TinyUSB has probably changed; bring the patch up to date.")
+endif()
+configure_file(${RPC_CDC_DIR}/work/src/class/cdc/cdc_device.c ${RPC_CDC_DIR}/cdc_device.c COPYONLY)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${RPC_CDC_PATCH})
+get_target_property(_tud_srcs tinyusb_device_base INTERFACE_SOURCES)
+set(_tud_at -1)
+set(_i 0)
+foreach(_s IN LISTS _tud_srcs)
+    if(_s MATCHES "/src/class/cdc/cdc_device\\.c$")
+        set(_tud_at ${_i})
+    endif()
+    math(EXPR _i "${_i} + 1")
+endforeach()
+if(_tud_at EQUAL -1)
+    message(FATAL_ERROR "tinyusb_device_base no longer builds class/cdc/cdc_device.c; "
+        "os/CMakeLists.txt cannot swap in the patched copy.")
+endif()
+list(REMOVE_AT _tud_srcs ${_tud_at})
+list(INSERT _tud_srcs ${_tud_at} ${RPC_CDC_DIR}/cdc_device.c)
+set_property(TARGET tinyusb_device_base PROPERTY INTERFACE_SOURCES ${_tud_srcs})
 
 # --- the composite USB device -----------------------------------------------
 #

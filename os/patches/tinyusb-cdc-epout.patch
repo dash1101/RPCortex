@@ -1,0 +1,65 @@
+Arm the CDC OUT endpoint for one packet, not CFG_TUD_CDC_EP_BUFSIZE.
+
+Applied by os/CMakeLists.txt to a copy of TinyUSB's src/class/cdc/cdc_device.c in
+the build directory. The SDK itself is never modified. Adds
+CFG_TUD_CDC_EPOUT_BUFSIZE, defaulting to CFG_TUD_CDC_EP_BUFSIZE, used for the OUT
+buffer and transfer only; IN keeps CFG_TUD_CDC_EP_BUFSIZE. Written against TinyUSB
+0.18.0, as pico-sdk 2.3.0 ships it.
+
+Why: with CFG_TUD_CDC_EP_BUFSIZE 512 on a full-speed (64-byte) endpoint, an OUT
+transfer completes only after 512 bytes or a short packet. A host write that is an
+exact multiple of 64 bytes, with nothing after it, sat in the endpoint until the
+next write: a link request of exactly 64 bytes (`rpc exec` of a 58-character line)
+hung. IN stays at 512, which is what downloads over the link gain from.
+
+TinyUSB is Copyright (c) 2019 Ha Thach (tinyusb.org), MIT licence.
+
+--- a/src/class/cdc/cdc_device.c	2026-12-04 00:12:23.818853122 -0500
++++ b/src/class/cdc/cdc_device.c	2026-12-04 00:12:23.826853299 -0500
+@@ -31,7 +31,7 @@
+ #include "device/usbd.h"
+ #include "device/usbd_pvt.h"
+ 
+-#include "cdc_device.h"
++#include "class/cdc/cdc_device.h"
+ 
+ // Level where CFG_TUSB_DEBUG must be at least for this driver is logged
+ #ifndef CFG_TUD_CDC_LOG_LEVEL
+@@ -71,8 +71,16 @@
+ 
+ #define ITF_MEM_RESET_SIZE   offsetof(cdcd_interface_t, wanted_char)
+ 
++// RPCortex (os/patches/tinyusb-cdc-epout.patch): the OUT transfer is armed for
++// CFG_TUD_CDC_EPOUT_BUFSIZE, which defaults to CFG_TUD_CDC_EP_BUFSIZE. A transfer
++// larger than one packet ends only on a short packet, so a write from the host
++// that is an exact multiple of the packet size waits for the next write.
++#ifndef CFG_TUD_CDC_EPOUT_BUFSIZE
++#define CFG_TUD_CDC_EPOUT_BUFSIZE CFG_TUD_CDC_EP_BUFSIZE
++#endif
++
+ typedef struct {
+-  TUD_EPBUF_DEF(epout, CFG_TUD_CDC_EP_BUFSIZE);
++  TUD_EPBUF_DEF(epout, CFG_TUD_CDC_EPOUT_BUFSIZE);
+   TUD_EPBUF_DEF(epin, CFG_TUD_CDC_EP_BUFSIZE);
+ } cdcd_epbuf_t;
+ 
+@@ -98,7 +106,7 @@
+   // TODO Actually we can still carry out the transfer, keeping count of received bytes
+   // and slowly move it to the FIFO when read().
+   // This pre-check reduces endpoint claiming
+-  TU_VERIFY(available >= CFG_TUD_CDC_EP_BUFSIZE);
++  TU_VERIFY(available >= CFG_TUD_CDC_EPOUT_BUFSIZE);
+ 
+   // claim endpoint
+   TU_VERIFY(usbd_edpt_claim(rhport, p_cdc->ep_out));
+@@ -106,8 +114,8 @@
+   // fifo can be changed before endpoint is claimed
+   available = tu_fifo_remaining(&p_cdc->rx_ff);
+ 
+-  if (available >= CFG_TUD_CDC_EP_BUFSIZE) {
+-    return usbd_edpt_xfer(rhport, p_cdc->ep_out, p_epbuf->epout, CFG_TUD_CDC_EP_BUFSIZE);
++  if (available >= CFG_TUD_CDC_EPOUT_BUFSIZE) {
++    return usbd_edpt_xfer(rhport, p_cdc->ep_out, p_epbuf->epout, CFG_TUD_CDC_EPOUT_BUFSIZE);
+   } else {
+     // Release endpoint since we don't make any transfer
+     usbd_edpt_release(rhport, p_cdc->ep_out);

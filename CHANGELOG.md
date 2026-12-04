@@ -27,6 +27,8 @@ Summary: HTTPS to a server used a moment ago is about four times faster, and a f
 
 ### Fixed
 
+- Anything sent to a board over USB in exactly 64 bytes (or 128, 192...) with a pause after it waited until the next thing was sent: an `rpc exec` or RPC Studio command of exactly 58 characters hung until it timed out, and a paste of exactly 64 bytes into a terminal sat unseen until the next key. On every board since the USB receive buffer was raised to make uploads faster (the link's pipelined uploads). What the board receives now completes packet by packet again. Downloads keep their speed (a 256 KB file in 2.1 s on a Pico); uploads give some of theirs back (38 KB/s, from 53).
+
 - On the Pico W, installing a package from RPC Studio (or anything else run through the link) failed with "out of memory" while it worked at the console. The link kept 32 KB for the command's output, out of a 71 KB heap. It now takes at most a quarter of what is free: still 32 KB on the other boards, 8 KB on the Pico W.
 
 - On the Pico and Pico W (RP2040), every firmware flash was reported at the next start as a crash: "Last restart was the WATCHDOG - something stopped responding", and a crash report in /os/crash.log naming the usb task. The RP2040 boot ROM restarts the chip through the watchdog and marks it differently from the RP2350's, and that mark was not recognised. It is now, and a flash says "Restarted by the boot ROM" as it does on the Pico 2. Measured on a Pico and a Pico W.
