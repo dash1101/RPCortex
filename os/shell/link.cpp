@@ -234,7 +234,15 @@ static void hello(LinkState *st) {
 
 static void do_exec(LinkState *st, const char *line) {
     if (!line[0]) { ERR(st, "badreq", "EXEC needs a command"); return; }
+    // The output buffer takes at most a quarter of what is free, so the command it
+    // runs keeps the rest. 32 KB on a Pico, Pico 2 and Pico 2 W (about 150 KB
+    // free); 8 KB on a Pico W, whose heap is 71 KB: there the full 32 KB left the
+    // command 14 KB, and `pkg install` of a 7 KB package failed with "out of
+    // memory" through RPC Studio while it worked at the console. Output beyond
+    // the buffer is cut and the reply says truncated=1.
     uint32_t cap = LINK_EXEC_MAX;
+    const uint32_t room = heap_free();
+    while (cap > 2048 && cap > room / 4) cap /= 2;
     char *out = nullptr;
     while (cap >= 2048 && !(out = (char *)malloc(cap))) cap /= 2;
     if (!out) { ERR(st, "busy", "not enough memory to run it"); return; }
