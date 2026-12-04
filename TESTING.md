@@ -4,6 +4,7 @@ One command runs everything that can be run without hardware:
 
 ```
 cd os/host && ./run_all.sh
+cd os/host && ./run_all.sh perms sd     only the suites with those words in their names
 ```
 
 Seventy runs (every suite, plus the plain-allocator reruns), about half a minute, and the last line is the answer to one
@@ -68,7 +69,7 @@ suites could not.
 
 | Check | Run with | What it asks |
 |---|---|---|
-| Before a release | `tools/pretest.py --out <dir>` | Every attached board: the `selftest` package (memory, a file written and read back by sha256, timers, tasks, the shell, the registry, random numbers, DNS, HTTPS, and a self-signed certificate that has to be refused) and 128 KB each way over the link. Readings to compare with the last release's report. The TLS check fails on v2.0.700, which accepted that certificate. |
+| Before a release | `tools/pretest.py --out <dir>` (`--flash` puts this build on each board first) | Every attached board: the `selftest` package (memory, a file written and read back by sha256, timers, tasks, the shell, the registry, random numbers, DNS, HTTPS, and a self-signed certificate that has to be refused) and 128 KB each way over the link. Readings to compare with the last release's report. The TLS check fails on v2.0.700, which accepted that certificate. |
 | Smoke test | `tools/devsmoke.py` | Does the OS still start, install and run a package, render Nova D1, and enforce the memory protection unit. One pass of a few seconds. |
 | Recovery ladder | `sudo failboot 2`, then `reboot`; `sudo failboot 3` | The third failed start loads nothing (`ps` shows no package tasks; the log has `Maintenance boot`). The fourth restores the saved firmware and the device reports `Rolled back`. `failboot` exists because a build that genuinely will not start cannot be flashed off the device afterwards. It found that the start count was overwritten by the SDK before it was read. |
 | sudo | `pkg install` (refused), `sudo pkg install`, `sudo -v`, `sudo -k`; `ssh dev 'sudo ...'` and `ssh -t dev 'sudo ...'`; `rpc install` with and without `RPC_PASSWORD`; `safeboot`, then `sudo usermod root passwd` at the console | The prompt on the real console and an SSH terminal, the grace on the board's clock, `AUTH` through a real USB console, and that a maintenance boot lets the console through and nothing else. |

@@ -87,9 +87,18 @@ sdk/ littlefs/  Vendored Pico SDK and littlefs. Do not edit.
 ./build.sh pico2_w            build one board AND run every host suite
 ./build.sh                    every board
 ./build.sh pico --emu         the emulator image (console on UART0)
-os/host/run_all.sh            host suites only
+os/host/run_all.sh            host suites only (a few minutes)
+os/host/run_all.sh perms sd   only the suites with those words in their names (seconds)
 emu/run-tests.sh [suite]      emulator suites (each takes 10 s to 3 min)
+tools/pretest.py --flash      put this build on every attached board, then check each
+tools/flashuse.py pico_w      where an image's flash goes, by component and object
 ```
+
+**The everyday loop**, with boards attached: edit; `os/host/run_all.sh <suite>` while
+working on it; `./build.sh` (every board, every suite); `tools/pretest.py --flash`
+(each board gets the image for what it says it is, found again by its serial number
+after the restart). That is the whole check a change needs before a commit; a
+release adds RELEASING.md's steps.
 
 `build.sh` refuses an image that does not fit its slot, prints the headroom
 (`N KB left in the M KB slot`), and warns (`tools/size-guard.py`) when pico2_w
@@ -108,10 +117,12 @@ tools/features.py measure                   rebuild every variant, rewrite tools
                                             (--no-build: record the images already built)
 ```
 
-The features are `wifi`, `bluetooth`, `ssh`, `sd`, `peripherals` (the NFC,
-iButton, sub-GHz and LoRa drivers) and `devpkgs`. A board's **standard image** has
-every feature it can have except SSH on the Pico W (its slot is too tight) and
-`devpkgs`; that is what a release publishes.
+The features are `wifi`, `bluetooth` (LE), `btclassic` (Classic and the A2DP
+player on top of it), `ssh`, `sd`, `peripherals` (the NFC, iButton, sub-GHz and LoRa
+drivers) and `devpkgs`. A board's **standard image** has every feature it can have
+except: Bluetooth Classic on the Pico W (it makes room for SSH), the add-on drivers
+on the two RP2040 boards (their slots), and `devpkgs`. That is what a release
+publishes. README.md, "What each board has", is the table of it.
 
 - **The table is `tools/features.py`** (`FEATURES`): name, aliases, the tag an image
   name carries, the CMake option, the define, the boards that can have it, its
@@ -141,17 +152,24 @@ every feature it can have except SSH on the Pico W (its slot is too tight) and
   httpparse, pkgfetch.cpp, update_net.cpp and httpclient.cpp (wget, curl, runurl,
   `fw_http_*`) are built everywhere and ask `http_route()` (shell/httproute.h)
   which way a request goes: lwIP and TLS in httptransport.cpp with Wi-Fi, the
-  network bridge in bridge.cpp without it. New code that fetches a URL goes
+  network bridge in bridge.cpp, which every image has: without Wi-Fi it is the
+  only way out, with Wi-Fi the way out while the board is not joined (Wi-Fi is
+  always tried first). New code that fetches a URL goes
   through `http_route()` and `http_https_ready()`, never straight to a transport,
   or it works on one kind of image only.
 - **The defines are always 0 or 1**, so they work in a plain `if`: `RPC_HAS_WIFI`,
-  `RPC_HAS_BLUETOOTH`, `RPC_HAS_SSH`, `RPC_HAS_SD`, `RPC_HAS_PERIPHERALS`;
+  `RPC_HAS_BLUETOOTH`, `RPC_HAS_BT_CLASSIC`, `RPC_HAS_SSH`, `RPC_HAS_SD`,
+  `RPC_HAS_PERIPHERALS`;
   `RPC_CAN_<X>` for whether the board could have it at all; and `RPC_STD_SSH` for
   whether its standard image has SSH, which is what decides whether ssh_off.cpp
   registers an `ssh` that explains itself (sd_off.cpp does the same with
   `RPC_CAN_SD`), so no standard image gains or loses a command. `RPC_HAS_CYW43` is a
   fact about the board, not a feature: GPIO 23/24/25/29 belong to the radio chip
   whatever the image carries, so `fw_gpio_*` keeps refusing them.
+- **Bluetooth Classic needs Bluetooth**, and is an `#if RPC_HAS_BT_CLASSIC` in
+  btstack_config.h (`ENABLE_CLASSIC`) and in bt.cpp's inquiry, plus whole files
+  (btaudio.cpp, pcmring.cpp, wav.cpp; stand-in btaudio_off.cpp). Everything RPC
+  Studio's Bluetooth link, LE scans and advertising use is LE.
 - **Bluetooth and SSH need Wi-Fi.** The CYW43 driver and its firmware come in
   with Wi-Fi, so an image without Wi-Fi has no radio at all: no driver, no
   firmware, no firmware streaming (`RPC_CYW43_FW_STREAM`, the patch step and
@@ -188,8 +206,8 @@ every feature it can have except SSH on the Pico W (its slot is too tight) and
   `tools/features.py measure`. Only add one where switching it off removes real
   code and leaves a coherent OS.
 - **SSH keeps its own option name, `RPC_SSH`** (the one the SSH work added), but
-  its value comes from the table like every other feature's: on by default on the
-  Pico 2 W only, and off whenever Wi-Fi is, since it runs over it. The sources are
+  its value comes from the table like every other feature's: on by default on both
+  W boards, and off whenever Wi-Fi is, since it runs over it. The sources are
   `RPC_SSH_SOURCES`; `RPC_HAS_SSH` is also read by mbedtls_config.h. sshd_boot
   stays under its `#if` in main.cpp; `ssh` itself is registered in every image,
   by sshc.cpp or ssh_off.cpp.
@@ -348,6 +366,16 @@ D1's workers do this, on either core), and `link`'s `EXEC`. So:
   else to run.
 - **Status reads must never enter the radio driver.** A battery icon that did
   froze the GUI and hung one cold boot in three.
+- **The Pico W (RP2040) has a 96 KB heap**, not the RP2350's 300+. Its lwIP receive
+  pool is 18 buffers (lwipopts.h; 32 elsewhere), the Bluetooth link's send ring and
+  task stack are 4 KB there, and the SSH server and the Bluetooth link waiting for
+  connections cost about 20 KB between them. `meminfo` through the link counts
+  EXEC's own output buffer (a quarter of what is free); read it at the console for
+  the idle figure.
+- **Anything new that moves data off the board checks `network_locked()`**
+  (shell/netlock.h), as the radio lock, both bridges and link's `BRIDGE on` do.
+  `network off` is a promise that nothing does; `network on` is honoured only where
+  the session has no terminal of its own (the USB console).
 - TLS needs about 45 KB of free heap. **Certificates are verified** (REQUIRED, set
   on the config in `httptransport.cpp` and checked again in `on_connected` before
   anything is sent) against the roots in `os/ca_certs.pem`, built into a DER table
@@ -358,7 +386,7 @@ D1's workers do this, on either core), and `link`'s `EXEC`. So:
   bundle with `openssl s_client -CAfile <bundle> -no-CApath -no-CAstore`.
   Before v2.0.705 nothing was verified at all; never set the mode back to OPTIONAL.
 
-### The network bridge (no Wi-Fi)
+### The network bridge (every image)
 
 - **The device sends no frame until a host has offered.** An image without Wi-Fi
   fetches through rpc or the browser tool (LINK.md, "The network bridge"), but
@@ -390,7 +418,14 @@ D1's workers do this, on either core), and `link`'s `EXEC`. So:
 - **Watchdog scratch registers:** `scratch[4]` is the SDK's, `scratch[5]` the
   "deliberate reboot" flag, `scratch[6]` the boot-strike count, `scratch[7]` is
   cleared at boot so the boot ROM's mark there identifies a restart after a flash.
-  Do not reuse any of them.
+  Do not reuse any of them. The two chips mark a ROM restart differently: the
+  RP2350 leaves `0xb007c0d3` in `scratch[7]`; the RP2040 leaves the ROM address it
+  restarted from in `scratch[7]` and that XOR `-0xb007c0d3` in `scratch[5]`
+  (`kboot_rom_restarted`, read first thing in main).
+- **USB receives one packet per transfer** (os/patches/tinyusb-cdc-epout.patch,
+  applied to a copy at configure time). A larger OUT transfer ends only on a short
+  packet, so a host write of an exact multiple of 64 bytes waited for the next one:
+  `rpc exec` of a 58-character line hung. Sends stay at 512 per transfer.
 - The boot stack is 4 KB in SCRATCH_Y and directly above core 1's stack.
 
 ### Versions, releases, the ABI
@@ -419,7 +454,15 @@ D1's workers do this, on either core), and `link`'s `EXEC`. So:
 
 ## 5. Working with a board
 
-A board (sometimes two: a Pico 2 W and a Pico 2) is attached over USB as
+There are four boards, and each image is for one: `pico` (RP2040), `pico_w`
+(RP2040 and the radio), `pico2` (RP2350) and `pico2_w`. An image for another board
+is refused by `rpc flash` and `update` (the image names its board); `--force`
+overrides, for a board whose type is not yet known. A fresh board starts in BOOTSEL
+with nothing on it, so `picotool info` cannot tell a Pico from a Pico W: put the
+`pico` image on it first (it runs on both) and look at `power`. A Pico senses USB
+power on GP24 ("USB"); on a Pico W that pin is the radio's and it says "battery".
+
+One or more boards are attached over USB as
 `/dev/ttyACM*` (Linux), `/dev/cu.usbmodem*` (macOS) or `COMn` (Windows), 115200 baud.
 With more than one, address each by its `/dev/serial/by-id/...-if00` path: the
 `ttyACM` numbers move on every reset. The `-if05` port is the network bridge, not

@@ -6,8 +6,20 @@
 # when no board is attached. Each test names the sources it needs below; there is
 # no build system here on purpose, because a test you can run with one script is
 # a test that actually gets run.
+#
+#   ./run_all.sh                    every suite and check (what ./build.sh runs)
+#   ./run_all.sh perms_test sd      only the C++ suites named (a name is enough:
+#                                   "sd" runs every suite with sd in its name)
 
 set -u
+ONLY="$*"
+# A suite runs when no names were given, or when one of them is part of its name.
+want() {
+    [ -z "$ONLY" ] && return 0
+    local n
+    for n in $ONLY; do [[ "$1" == *"$n"* ]] && return 0; done
+    return 1
+}
 cd "$(dirname "$0")"
 
 CORE=../core
@@ -308,6 +320,7 @@ PLAIN="task_test ptrcheck_test"
 pass=0; fail=0; skip=0
 for t in "${!SRC[@]}"; do
     [ -f "$t.cpp" ] || continue
+    want "$t" || continue
     printf '  %-16s ' "$t"
     if [ "$MBED_OK" -eq 0 ] && [[ " $NEEDS_MBED " == *" $t "* ]]; then
         echo "SKIPPED (no mbedTLS at $SDK_DIR/lib/mbedtls)"
@@ -347,6 +360,7 @@ for t in "${!SRC[@]}"; do
 done
 
 for t in $PLAIN; do
+    want "$t" || continue
     printf '  %-16s ' "$t (plain)"
     if ! ${CXX%% -std*} -std=c++17 -w $INC ${FLAGS[$t]:-} "$t.cpp" ${SRC[$t]} \
             -o "$OUT/$t.plain" 2>"$OUT/$t.perr"; then
@@ -361,6 +375,14 @@ for t in $PLAIN; do
         fail=$((fail+1))
     fi
 done
+
+# Named suites only: the checks below (the CA bundle, the lock rule, the ABI order,
+# the Studio and interop tests) are the whole run's.
+if [ -n "$ONLY" ]; then
+    echo
+    echo "  $pass passed, $fail failed (only: $ONLY)"
+    [ "$fail" -eq 0 ]; exit
+fi
 
 # The CA bundle is not a C++ test — it needs mbedtls compiled with the DEVICE
 # config, since the host's own build would parse a bundle the device cannot.

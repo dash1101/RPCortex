@@ -44,8 +44,11 @@ unchanged. It's in beta and still changing from one release to the next.
 - **SSH on the W boards.** `sudo ssh server on`, then `ssh root@<device>` from a
   computer on the same network; `ssh` on the device reaches other machines. Off
   until it's turned on. [SSH.md](SSH.md) has the details.
-- **Files.** littlefs on the onboard flash, and a USB drive mode (`download`) for
-  moving files by drag and drop.
+- **Files.** littlefs on the onboard flash, a USB drive mode (`download`) for
+  moving files by drag and drop, and a microSD card on SPI on every board (`sd`).
+- **One switch for every network.** `sudo network off` stops Wi-Fi, Bluetooth, SSH and
+  the computer's connection over USB, across restarts; only the board's own USB
+  console can turn it back on.
 - **Updates and recovery.** `update` installs new firmware over the air and can
   roll it back. After three failed boots the device tries the cheapest fix first
   (start without packages or services), then the previous firmware, then a
@@ -57,8 +60,8 @@ unchanged. It's in beta and still changing from one release to the next.
 |---|---|---|---|---|---|---|
 | **Pico 2 W** | RP2350 | 520 KB | 323 KB | 4 MB | 1792 KB | Wi-Fi, Bluetooth |
 | Pico 2 | RP2350 | 520 KB | 416 KB | 4 MB | 2816 KB | none |
-| Pico W | RP2040 | 264 KB | 75 KB | 2 MB | 384 KB | Wi-Fi, Bluetooth |
-| Pico | RP2040 | 264 KB | 168 KB | 2 MB | 1280 KB | none |
+| Pico W | RP2040 | 264 KB | 96 KB | 2 MB | 384 KB | Wi-Fi, Bluetooth |
+| Pico | RP2040 | 264 KB | 167 KB | 2 MB | 1280 KB | none |
 
 Heap is the RAM left once the firmware's own data is in place, taken from the
 build. Task stacks, packages and HTTPS sessions all come out of it.
@@ -67,20 +70,36 @@ build. Task stacks, packages and HTTPS sessions all come out of it.
 of flash, which means a Pico or a Pico W.
 
 **Recommended:** a Pico 2 W. RP2350 (dual Arm Cortex-M33, ARMv8-M), 520 KB of RAM,
-4 MB of flash and the radio. It's the main target, and every hardware result so
-far comes from one.
+4 MB of flash and the radio. It's the main target and has had the most testing.
+All four boards have run RPCortex: the Pico 2 W and Pico 2 for weeks, the Pico and
+Pico W since December 2026.
 
-The other three images build and pass the image checks, but none of them has run
-on real hardware yet (the Pico image does boot in the emulator). The RP2040
-boards also give up a few things:
+### What each board has
 
-- No package sandbox. Packages run with the OS's own privileges, so a bad pointer
-  in one can crash the whole device.
-- No flash slot, so packages are copied whole into RAM and the biggest ones may
-  not fit.
-- No microSD.
-- Much less heap, especially on the Pico W, where the radio stack leaves about
-  75 KB. HTTPS alone needs about 45 KB.
+| | Pico | Pico W | Pico 2 | Pico 2 W |
+|---|---|---|---|---|
+| Shell, accounts, sudo, packages, scripts, jobs | yes | yes | yes | yes |
+| RPC Studio over USB, and its network (the bridge) | yes | yes | yes | yes |
+| SSH to it through the computer it is plugged into (`rpc gateway`) | yes | yes | yes | yes |
+| microSD (`sd`) | yes | yes | yes | yes |
+| `network off` | yes | yes | yes | yes |
+| Wi-Fi, HTTPS of its own | | yes | | yes |
+| SSH server of its own | | yes | | yes |
+| Bluetooth LE: scans, the link to RPC Studio | | yes | | yes |
+| Bluetooth Classic: `btaudio` to a speaker | | build it in | | yes |
+| Add-on drivers: NFC, iButton, sub-GHz, LoRa | build it in | build it in | yes | yes |
+| Packages sandboxed by the memory protection unit | | | yes | yes |
+| Packages run from flash (large ones, Nova D1) | | | yes | yes |
+| A/B firmware slots, try before you keep | | | yes | yes |
+
+"Build it in" is a custom image (`./build.sh pico_w --with btclassic --without ssh`,
+`--with peripherals`; "Choosing features" below): the RP2040 boards' firmware slots
+are too small to carry everything at once. The last three rows are hardware the
+RP2040 does not have. On the RP2040 a package runs with the OS's own privileges, so a
+bad pointer in one can stop the whole board, and a package is copied whole into RAM.
+The Pico W has the least memory: HTTPS needs about 45 KB of its 96 KB heap, so a
+package that fetches from the web while the SSH server and the Bluetooth link are
+both waiting for connections can run short.
 
 There's no ESP32-S3 port yet. v1 still runs there.
 

@@ -6,6 +6,9 @@
     tools/pretest.py --user dash          log in as this account where a board asks
                                           (the password from $RPC_PASSWORD)
     tools/pretest.py --out reports/       also write <version>-<board>.md there
+    tools/pretest.py --flash              first put this build's image on each board:
+                                          out/rpcortex-v2-<board>.uf2, picked by what
+                                          the board says it is (./build.sh first)
 
 For each board it:
 
@@ -63,6 +66,43 @@ def boards(explicit):
             continue
         out.append(p.device)
     return out
+
+
+def stable(port):
+    """The board's /dev/serial/by-id name for a /dev/ttyACMn: the number can change
+    when it restarts, the serial number cannot."""
+    import glob
+    real = os.path.realpath(port)
+    for p in glob.glob("/dev/serial/by-id/*"):
+        if os.path.realpath(p) == real:
+            return p
+    return port
+
+
+def flash(port, user):
+    """Put this build's image for the board on it and wait for it to come back. The
+    board's port, by its stable name; None when it could not be done."""
+    port = stable(port)
+    rc, info = rpc(port, user, "exec", "sysinfo", timeout=120)
+    plat = re.search(r"Platform\s*:\s*(\S+)", info)
+    if not plat:
+        print("{}: did not say what board it is; not flashed".format(port))
+        return None
+    img = os.path.join(ROOT, "out", "rpcortex-v2-{}.uf2".format(plat.group(1)))
+    if not os.path.exists(img):
+        print("{}: no {} (./build.sh {} first); not flashed".format(port, os.path.basename(img), plat.group(1)))
+        return None
+    rc, out = rpc(port, user, "flash", img, timeout=300)
+    print("{}: {} -> {}".format(port, os.path.basename(img), "flashed" if rc == 0 else "FAILED: " + out.strip()[-160:]))
+    if rc != 0:
+        return None
+    # Up again when it answers a command (the first boot after a flash takes a while).
+    for _ in range(30):
+        time.sleep(2)
+        if os.path.exists(port) and rpc(port, user, "exec", "echo up", timeout=30)[0] == 0:
+            return port
+    print("{}: did not come back after the flash".format(port))
+    return None
 
 
 def one_board(port, user, out_dir):
@@ -146,11 +186,20 @@ def main():
     ap.add_argument("--port", help="one board's console, instead of every one found")
     ap.add_argument("--user", default=os.environ.get("RPC_USER"), help="account to log in as where a board asks")
     ap.add_argument("--out", help="folder to write a report per board into")
+    ap.add_argument("--flash", action="store_true",
+                    help="put this build's image on each board first (out/rpcortex-v2-<board>.uf2)")
     a = ap.parse_args()
     ports = boards(a.port)
     if not ports:
         print("No RPCortex board found. Plug one in, or name it with --port.")
         return 1
+    if a.flash:
+        flashed = [flash(p, a.user) for p in ports]
+        if None in flashed:
+            print("pretest: not every board could be flashed; stopping before the checks")
+            return 1
+        ports = flashed
+        print()
     total = 0
     for p in ports:
         failed, _ = one_board(p, a.user, a.out)

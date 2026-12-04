@@ -36,8 +36,9 @@ of how it got here.
 - **Every way out is verified.** HTTPS checks certificates against roots in flash
   (26 on RP2350, a core 11 on RP2040) and the host's name; package and firmware
   downloads are checked by SHA-256 against an index fetched that way. Boards
-  without Wi-Fi go online through the computer (the bridge), which checks them
-  itself.
+  without Wi-Fi, and W boards not on Wi-Fi, go online through the computer (the
+  bridge), which checks them itself. `network off` stops every one of these ways
+  out at once.
 - **Proof comes in three layers:** 104 host suites (`os/host/run_all.sh`), the
   `selftest` package and `tools/pretest.py` on every attached board before a
   release, and the soak (`tools/soak.py`) for what only shows over days.

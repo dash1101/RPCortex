@@ -1,9 +1,11 @@
 # SSH
 
-The Pico 2 W can be logged in to over the network with any SSH client, and can
-log in to other machines itself. Both are built into the firmware for that board
-only; the Pico W has no room left for them and the boards without a radio have
-nothing to carry them over.
+The Pico 2 W and the Pico W can be logged in to over the network with any SSH
+client, and can log in to other machines themselves (the Pico W makes room for it
+by leaving Bluetooth Classic out). A Pico or Pico 2 has no network of its own; it
+can be reached over SSH through the computer it is plugged into, whose own SSH
+server hands the login to the board: `rpc gateway` in RPCortex Studio, whose README
+("SSH to a wired board") shows the one line to add to `authorized_keys`.
 
 The protocol code is tested on a computer against the real OpenSSH client and
 server (see Testing, below), and the server has been used from a Linux desktop to
