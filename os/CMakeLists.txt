@@ -232,7 +232,8 @@ target_include_directories(rpcortex_v2 PRIVATE
 # the features. A custom image saves slot headroom and RAM, never filesystem,
 # so moving a board between a standard and a custom image keeps its files.
 set(RPC_FEATURE_OPTIONS
-    RPC_FEATURE_WIFI RPC_FEATURE_BLUETOOTH RPC_FEATURE_BT_CLASSIC RPC_SSH RPC_FEATURE_SD
+    RPC_FEATURE_WIFI RPC_FEATURE_BLUETOOTH RPC_FEATURE_BT_CLASSIC RPC_FEATURE_BT_AUDIO
+    RPC_SSH RPC_FEATURE_SD
     RPC_FEATURE_PERIPHERALS RPC_DEV_PACKAGES)
 set(_rpc_given "")
 foreach(_opt ${RPC_FEATURE_OPTIONS})
@@ -555,14 +556,20 @@ if(RPC_FEATURE_BLUETOOTH)
         pico_btstack_ble
         pico_btstack_cyw43
         pico_btstack_run_loop_async_context)
-    # Classic and the audio player on it (tools/features.py, btclassic). Without
-    # it btstack_config.h leaves ENABLE_CLASSIC out and btaudio_off.cpp says why.
+    # Classic, and the audio player on it (tools/features.py, btclassic and
+    # btaudio). Without Classic btstack_config.h leaves ENABLE_CLASSIC out; without
+    # audio btaudio_off.cpp says why. The classic library lists A2DP and the rest,
+    # but only what btaudio.cpp calls is linked, so Classic alone is the inquiry
+    # and connection layers (~15 KB on a Pico W against ~45 with audio).
     if(RPC_FEATURE_BT_CLASSIC)
+        target_link_libraries(rpcortex_v2 pico_btstack_classic)
+    endif()
+    if(RPC_FEATURE_BT_AUDIO)
         target_sources(rpcortex_v2 PRIVATE
             ${OS_ROOT}/shell/btaudio.cpp
             ${OS_ROOT}/core/pcmring.cpp
             ${OS_ROOT}/core/wav.cpp)
-        target_link_libraries(rpcortex_v2 pico_btstack_classic pico_btstack_sbc_encoder)
+        target_link_libraries(rpcortex_v2 pico_btstack_sbc_encoder)
     else()
         target_sources(rpcortex_v2 PRIVATE ${OS_ROOT}/shell/btaudio_off.cpp)
     endif()
@@ -765,7 +772,7 @@ if(RPC_SSH)
 else()
     set(_rpc_has_SSH 0)
 endif()
-foreach(_f WIFI BLUETOOTH BT_CLASSIC SD PERIPHERALS)
+foreach(_f WIFI BLUETOOTH BT_CLASSIC BT_AUDIO SD PERIPHERALS)
     if(RPC_FEATURE_${_f})
         set(_rpc_has_${_f} 1)
     else()
@@ -799,12 +806,14 @@ target_compile_definitions(rpcortex_v2 PRIVATE
     RPC_HAS_WIFI=${_rpc_has_WIFI}
     RPC_HAS_BLUETOOTH=${_rpc_has_BLUETOOTH}
     RPC_HAS_BT_CLASSIC=${_rpc_has_BT_CLASSIC}
+    RPC_HAS_BT_AUDIO=${_rpc_has_BT_AUDIO}
     RPC_HAS_SSH=${_rpc_has_SSH}
     RPC_HAS_SD=${_rpc_has_SD}
     RPC_HAS_PERIPHERALS=${_rpc_has_PERIPHERALS}
     RPC_CAN_WIFI=${RPC_CAN_WIFI}
     RPC_CAN_BLUETOOTH=${RPC_CAN_BLUETOOTH}
     RPC_CAN_BT_CLASSIC=${RPC_CAN_BT_CLASSIC}
+    RPC_CAN_BT_AUDIO=${RPC_CAN_BT_AUDIO}
     RPC_CAN_SSH=${RPC_CAN_SSH}
     RPC_CAN_SD=${RPC_CAN_SD}
     RPC_CAN_PERIPHERALS=${RPC_CAN_PERIPHERALS}

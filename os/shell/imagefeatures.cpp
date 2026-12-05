@@ -21,6 +21,9 @@
 #ifndef RPC_CAN_BLUETOOTH
 #define RPC_CAN_BLUETOOTH 0
 #endif
+#ifndef RPC_CAN_BT_AUDIO
+#define RPC_CAN_BT_AUDIO 0
+#endif
 #ifndef RPC_CAN_BT_CLASSIC
 #define RPC_CAN_BT_CLASSIC 0
 #endif
@@ -62,6 +65,7 @@ bool feature_board_can(Feature f) {
     case FEAT_WIFI:        return RPC_CAN_WIFI;
     case FEAT_BLUETOOTH:   return RPC_CAN_BLUETOOTH;
     case FEAT_BT_CLASSIC:  return RPC_CAN_BT_CLASSIC;
+    case FEAT_BT_AUDIO:    return RPC_CAN_BT_AUDIO;
     case FEAT_SSH:         return RPC_CAN_WIFI;
     case FEAT_SD:          return RPC_CAN_SD;
     case FEAT_PERIPHERALS: return true;
@@ -82,9 +86,15 @@ int feature_missing(Feature f) {
         break;
     case FEAT_BT_CLASSIC:
         why = !RPC_CAN_BT_CLASSIC ? "This board has no Bluetooth hardware."
-            : "This image has Bluetooth LE but not Bluetooth Classic, which btaudio and "
-              "classic scans need (the Pico W leaves it out to make room for SSH; "
-              "./build.sh pico_w --with btclassic --without ssh builds it in).";
+            : "This image has Bluetooth LE but not Bluetooth Classic, which classic scans "
+              "need (the Pico W's standard image leaves it out; ./build.sh pico_w --with "
+              "btclassic builds it in, beside SSH).";
+        break;
+    case FEAT_BT_AUDIO:
+        why = !RPC_CAN_BT_AUDIO ? "This board has no Bluetooth hardware."
+            : "This image was built without Bluetooth audio (A2DP), which btaudio needs. "
+              "On a Pico W it fits only without the microSD driver: ./build.sh pico_w "
+              "--with btaudio --without sd.";
         break;
     case FEAT_SSH:
         why = !RPC_CAN_WIFI ? "This board has no wireless hardware, so it has no SSH."

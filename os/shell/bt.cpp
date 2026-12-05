@@ -32,8 +32,9 @@
 // always compiled in (ENABLE_LE_PERIPHERAL) and gap_advertisements_* were
 // always linked; they were simply never wired to a command. They are now.
 //
-// Still DEVICE-UNCONFIRMED: classic inquiry, which needs a discoverable BR/EDR
-// device in range to say anything about; and the whole advertise TRANSMIT path
+// Classic inquiry CONFIRMED on a Pico W, 2026-12-05 (the btc image): `bt scan
+// classic 8` listed two BR/EDR devices nearby. Names stay blank, since an inquiry
+// does not ask for them. Still DEVICE-UNCONFIRMED: the whole advertise TRANSMIT path
 // — the payloads are host-tested byte for byte (btadv_test) but that a board
 // radiates them, and that a phone raises a card, needs a handset in range.
 

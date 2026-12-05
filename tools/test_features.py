@@ -16,7 +16,7 @@ def run(*args):
 
 class Standard(unittest.TestCase):
     def test_every_board_gets_what_it_can_have(self):
-        self.assertEqual(F.standard("pico2_w"), ["wifi", "bluetooth", "btclassic", "ssh", "sd", "peripherals"])
+        self.assertEqual(F.standard("pico2_w"), ["wifi", "bluetooth", "btclassic", "btaudio", "ssh", "sd", "peripherals"])
         # The Pico W has SSH and Bluetooth LE, and leaves Bluetooth Classic out to make room.
         self.assertEqual(F.standard("pico_w"), ["wifi", "bluetooth", "ssh", "sd"])
         self.assertEqual(F.standard("pico2"), ["sd", "peripherals"])
@@ -88,6 +88,24 @@ class Resolve(unittest.TestCase):
         chosen, _ = F.resolve("pico_w", with_="btclassic")
         self.assertIn("btclassic", chosen)
         self.assertEqual(F.variant("pico_w", chosen), "btc")
+
+    def test_audio_brings_classic_with_it(self):
+        chosen, _ = F.resolve("pico_w", with_="btaudio")
+        self.assertIn("btclassic", chosen)
+        self.assertIn("btaudio", chosen)
+        self.assertEqual(F.variant("pico_w", chosen), "bta")
+        with self.assertRaises(F.FeatureError):
+            F.resolve("pico_w", with_="btaudio", without="btclassic")
+
+    def test_classic_alone_on_a_pico_w_keeps_ssh_and_sd(self):
+        chosen, _ = F.resolve("pico_w", with_="btclassic")
+        self.assertNotIn("btaudio", chosen)
+        self.assertIn("ssh", chosen)
+        self.assertIn("sd", chosen)
+
+    def test_no_classic_means_no_audio(self):
+        chosen, _ = F.resolve("pico2_w", without="btclassic")
+        self.assertNotIn("btaudio", chosen)
 
     def test_no_bluetooth_means_no_classic(self):
         chosen, _ = F.resolve("pico2_w", without="bluetooth")

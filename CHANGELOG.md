@@ -14,6 +14,8 @@ Summary:
 
 ### Improved
 
+- **A Pico W can have Bluetooth Classic and SSH together.** Classic and the speaker audio on top of it are separate features now (`btclassic`, `btaudio`): most of Classic's 45 KB was the audio. `./build.sh pico_w --with btclassic` keeps SSH and the microSD driver with 27 KB of the slot to spare, and `bt scan classic` on it found two Classic devices, the first time Classic discovery ran on a board. The audio fits too, without the microSD driver (`--with btaudio --without sd`). Asking for a feature now brings what it needs.
+
 - **SSH clients are told before the board restarts.** `reboot`, `update` and a rollback end each SSH session with a reason ("the board is restarting") and a proper close, so `ssh` returns at once instead of holding a connection to a board that has gone until its own timeout, a minute or more. The SSH server comes back with the board, a few seconds after Wi-Fi does. RPC Studio's `rpc ssh` logs back in by itself after such a restart.
 
 - `ps` has a CPU% column: each task's share of a core, measured over a quarter of a second, with the total under the list covering the same window. The old CPU column, the time a task has used since it began, is TIME now.

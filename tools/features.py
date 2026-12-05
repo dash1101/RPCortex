@@ -80,15 +80,22 @@ FEATURES = (
             "Bluetooth link to RPC Studio. Classic is a feature of its own, below. It runs "
             "on the radio chip's driver, which comes with Wi-Fi.",
             RADIO, requires=("wifi",), aliases=("bt",)),
-    # Classic (BR/EDR) and the audio player on it. Everything RPC Studio's
-    # Bluetooth link, LE scanning and advertising need is LE, so the Pico W leaves
-    # Classic out by default: it is ~45 KB of its slot, which is what makes room
-    # for SSH there (measured 2026-12-04: 6 KB left with SSH and Classic, ~50 without).
+    # Classic (BR/EDR), then the audio player on it, as two features. Everything RPC
+    # Studio's Bluetooth link, LE scanning and advertising need is LE. Together they
+    # were ~45 KB of the Pico W's slot, which is why its standard image has neither;
+    # most of that is the audio (A2DP, AVDTP, SDP and the SBC encoder), so Classic
+    # alone fits beside SSH there (./build.sh pico_w --with btclassic).
     Feature("btclassic", "btc", "RPC_FEATURE_BT_CLASSIC", "RPC_HAS_BT_CLASSIC",
             "Bluetooth Classic",
-            "Bluetooth Classic (BR/EDR) on top of Bluetooth LE: btaudio, which plays a WAV "
-            "file to a Bluetooth speaker or headphones (A2DP and SBC), and `bt scan classic`.",
-            RADIO, requires=("bluetooth",), aliases=("classic", "btaudio", "audio"),
+            "Bluetooth Classic (BR/EDR) on top of Bluetooth LE: `bt scan classic` finds "
+            "phones, speakers and other Classic devices, and Bluetooth audio builds on it.",
+            RADIO, requires=("bluetooth",), aliases=("classic", "br", "bredr"),
+            default=lambda board: CHIP[board] == "RP2350"),
+    Feature("btaudio", "bta", "RPC_FEATURE_BT_AUDIO", "RPC_HAS_BT_AUDIO",
+            "Bluetooth audio",
+            "btaudio, which plays a WAV file to a Bluetooth speaker or headphones: A2DP, "
+            "AVDTP, SDP and the SBC encoder, on Bluetooth Classic.",
+            RADIO, requires=("btclassic",), aliases=("audio", "a2dp"),
             default=lambda board: CHIP[board] == "RP2350"),
     # The CMake option is RPC_SSH, the one the SSH work introduced; it is driven
     # from here like the others. On every board with Wi-Fi, which it runs on: the
@@ -185,6 +192,21 @@ def resolve(board, with_=(), without=(), strict=True):
     if both:
         raise FeatureError("asked both with and without: %s" % ", ".join(sorted(both)))
 
+    # Asking for a feature asks for what it needs: `--with btaudio` on a Pico W, whose
+    # standard image has no Classic, means Classic too. Not when the same request
+    # leaves the requirement out (that stays an error below), and not for CMake,
+    # which is handed every option explicitly and gets a note instead.
+    if strict:
+        grew = True
+        while grew:
+            grew = False
+            for f in FEATURES:
+                if f.name in want:
+                    for r in f.requires:
+                        if r not in want and r not in drop:
+                            want.add(r)
+                            grew = True
+
     notes = []
     chosen = []
     for f in FEATURES:
@@ -223,6 +245,11 @@ def variant(board, chosen):
                 continue
             parts.append("no" + f.tag)
         elif f.name in chosen and f.name not in std:
+            # Added only because something else added needs it: -bta already says
+            # there is Classic under the audio.
+            if any(g.name in chosen and g.name not in std and f.name in g.requires
+                   for g in FEATURES):
+                continue
             parts.append(f.tag)
     return "-".join(parts)
 

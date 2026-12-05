@@ -86,14 +86,16 @@ Pico W since December 2026.
 | Wi-Fi, HTTPS of its own | | yes | | yes |
 | SSH server of its own | | yes | | yes |
 | Bluetooth LE: scans, the link to RPC Studio | | yes | | yes |
-| Bluetooth Classic: `btaudio` to a speaker | | build it in | | yes |
+| Bluetooth Classic: `bt scan classic` | | build it in | | yes |
+| Bluetooth audio: `btaudio` to a speaker | | build it in, without microSD | | yes |
 | Add-on drivers: NFC, iButton, sub-GHz, LoRa | build it in | build it in | yes | yes |
 | Packages sandboxed by the memory protection unit | | | yes | yes |
 | Packages run from flash (large ones, Nova D1) | | | yes | yes |
 | A/B firmware slots, try before you keep | | | yes | yes |
 
-"Build it in" is a custom image (`./build.sh pico_w --with btclassic --without ssh`,
-`--with peripherals`; "Choosing features" below): the RP2040 boards' firmware slots
+"Build it in" is a custom image (`./build.sh pico_w --with btclassic`, which keeps SSH
+and microSD with 27 KB to spare; `--with btaudio --without sd`; `--with peripherals`;
+"Choosing features" below): the RP2040 boards' firmware slots
 are too small to carry everything at once. The last three rows are hardware the
 RP2040 does not have. On the RP2040 a package runs with the OS's own privileges, so a
 bad pointer in one can stop the whole board, and a package is copied whole into RAM.
@@ -154,8 +156,9 @@ with no board attached.
 ## Choosing features
 
 Every board's standard image has everything that board can do, except where the slot
-is too small: the Pico W leaves out Bluetooth Classic, the speaker audio, to make room for
-SSH (`--with btclassic --without ssh` swaps them back), and the two RP2040 boards leave out
+is too small: the Pico W leaves out Bluetooth Classic and the speaker audio, to make room
+for SSH (`--with btclassic` adds Classic beside SSH; the audio on top of it needs the
+microSD driver's room, `--with btaudio --without sd`), and the two RP2040 boards leave out
 the add-on drivers (`--with peripherals` puts them back). Some boards don't need all of it: a Pico W that
 never goes online has no use for Wi-Fi, HTTPS or the package downloader, and
 leaving them out gives it a lot more room. `build.sh` can build an image without
@@ -170,7 +173,8 @@ tools/buildconf.py                     asks which board and which features, then
 
 The features are `wifi` (and everything that needs a network, Bluetooth and SSH
 included, since they run on the same radio), `bluetooth` (LE: scanning, advertising and
-the link to RPC Studio), `btclassic` (Classic on top of it, for `btaudio`), `ssh`,
+the link to RPC Studio), `btclassic` (Classic on top of it: `bt scan classic`),
+`btaudio` (A2DP and SBC on Classic, for `btaudio`; asking for it brings Classic), `ssh`,
 `sd` for the microSD driver, `peripherals` for the NFC, iButton, sub-GHz and LoRa
 drivers, and `devpkgs`, the test packages, which only go in when asked for with
 `--with devpkgs`. Leaving one out takes its code out of the image rather than

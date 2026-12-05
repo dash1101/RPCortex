@@ -1,14 +1,15 @@
-// No Bluetooth Classic in this image: the stand-in for btaudio.cpp.
+// No Bluetooth audio in this image: the stand-in for btaudio.cpp.
 //
-// Compiled when the image has Bluetooth but not Classic (tools/features.py,
-// btclassic): the Pico W's standard image, which leaves Classic out to make room
-// for SSH. Bluetooth LE, and the link to RPC Studio over it, are unaffected.
+// Compiled when the image has Bluetooth but not its audio (tools/features.py,
+// btaudio): the Pico W's standard image, which leaves Classic and audio out to
+// make room for SSH. Bluetooth LE, and the link to RPC Studio over it, are
+// unaffected.
 // `btaudio` still exists and says why it cannot run.
 
 #include "command.h"
 #include "imagefeatures.h"
 
-static int no_classic(int, char **) { return feature_missing(FEAT_BT_CLASSIC); }
+static int no_classic(int, char **) { return feature_missing(FEAT_BT_AUDIO); }
 
 void btaudio_register(void) {
     static const Command c{"btaudio", "play audio to a Bluetooth speaker", no_classic,

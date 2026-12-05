@@ -117,10 +117,11 @@ tools/features.py measure                   rebuild every variant, rewrite tools
                                             (--no-build: record the images already built)
 ```
 
-The features are `wifi`, `bluetooth` (LE), `btclassic` (Classic and the A2DP
-player on top of it), `ssh`, `sd`, `peripherals` (the NFC, iButton, sub-GHz and LoRa
+The features are `wifi`, `bluetooth` (LE), `btclassic` (Classic), `btaudio` (the A2DP
+player on top of it; `--with` a feature brings what it needs), `ssh`, `sd`, `peripherals` (the NFC, iButton, sub-GHz and LoRa
 drivers) and `devpkgs`. A board's **standard image** has every feature it can have
-except: Bluetooth Classic on the Pico W (it makes room for SSH), the add-on drivers
+except: Bluetooth Classic and audio on the Pico W (they make room for SSH; Classic
+alone fits beside it, 27 KB left), the add-on drivers
 on the two RP2040 boards (their slots), and `devpkgs`. That is what a release
 publishes. README.md, "What each board has", is the table of it.
 
@@ -167,8 +168,10 @@ publishes. README.md, "What each board has", is the table of it.
   fact about the board, not a feature: GPIO 23/24/25/29 belong to the radio chip
   whatever the image carries, so `fw_gpio_*` keeps refusing them.
 - **Bluetooth Classic needs Bluetooth**, and is an `#if RPC_HAS_BT_CLASSIC` in
-  btstack_config.h (`ENABLE_CLASSIC`) and in bt.cpp's inquiry, plus whole files
-  (btaudio.cpp, pcmring.cpp, wav.cpp; stand-in btaudio_off.cpp). Everything RPC
+  btstack_config.h (`ENABLE_CLASSIC`) and in bt.cpp's inquiry. Bluetooth audio needs
+  Classic and is whole files (btaudio.cpp, pcmring.cpp, wav.cpp, the SBC encoder;
+  stand-in btaudio_off.cpp). The classic library lists A2DP and AVDTP, but only what
+  btaudio.cpp calls gets linked, which is what makes Classic alone ~15 KB. Everything RPC
   Studio's Bluetooth link, LE scans and advertising use is LE.
 - **Bluetooth and SSH need Wi-Fi.** The CYW43 driver and its firmware come in
   with Wi-Fi, so an image without Wi-Fi has no radio at all: no driver, no

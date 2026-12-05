@@ -22,6 +22,7 @@ enum Feature {
     FEAT_WIFI,
     FEAT_BLUETOOTH,
     FEAT_BT_CLASSIC,
+    FEAT_BT_AUDIO,
     FEAT_SSH,
     FEAT_SD,
     FEAT_PERIPHERALS,
