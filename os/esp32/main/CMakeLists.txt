@@ -30,14 +30,27 @@ set(RPC_SHELL
 
 # --- the features (tools/features.py decides; build.sh passes them) -------------
 #
-# Each is whole files in or out, as on the Picos (os/CMakeLists.txt). Without
-# Wi-Fi the radio and network files go and net_off.cpp/radio_off.cpp stand in;
-# without SSH, ssh_off.cpp.
-option(RPC_FEATURE_WIFI "Wi-Fi, HTTPS and the network commands" ON)
-option(RPC_SSH "The SSH server and client (needs Wi-Fi)" ON)
-if(NOT RPC_FEATURE_WIFI)
-    set(RPC_SSH OFF)
+# The same table and the same step as os/CMakeLists.txt: whatever RPC_FEATURE_*
+# options were given go to tools/features.py, which writes the settings (and
+# RPC_CAN_*, RPC_STD_*, the list and the variant) for this board. Each feature
+# is whole files in or out, as on the Picos: without Wi-Fi the radio and
+# network files go and net_off.cpp/radio_off.cpp stand in; without SSH,
+# ssh_off.cpp.
+set(_rpc_given "")
+foreach(_opt RPC_FEATURE_WIFI RPC_FEATURE_BLUETOOTH RPC_FEATURE_BT_CLASSIC RPC_FEATURE_BT_AUDIO
+             RPC_SSH RPC_FEATURE_SD RPC_FEATURE_PERIPHERALS RPC_DEV_PACKAGES)
+    if(DEFINED ${_opt})
+        list(APPEND _rpc_given "${_opt}=${${_opt}}")
+    endif()
+endforeach()
+execute_process(
+    COMMAND python3 ${OS}/../tools/features.py cmake esp32s3
+            ${CMAKE_CURRENT_BINARY_DIR}/features.cmake ${_rpc_given}
+    RESULT_VARIABLE _rpc_rc ERROR_VARIABLE _rpc_err)
+if(NOT _rpc_rc EQUAL 0)
+    message(FATAL_ERROR "Feature selection for esp32s3: ${_rpc_err}")
 endif()
+include(${CMAKE_CURRENT_BINARY_DIR}/features.cmake)
 
 # The Pico SDK checkout beside this tree (./sdk, as build.sh finds it) supplies
 # the two pieces ESP-IDF has no match for: Mbed TLS 3.6, which the TLS and SSH
@@ -144,8 +157,10 @@ target_compile_definitions(${COMPONENT_LIB} PRIVATE
     # in these words rather than "built without" (imagefeatures.cpp).
     RPC_HAS_BLUETOOTH=0 RPC_HAS_BT_CLASSIC=0 RPC_HAS_BT_AUDIO=0
     RPC_HAS_SD=0 RPC_HAS_PERIPHERALS=0
-    RPC_CAN_WIFI=1 RPC_CAN_BLUETOOTH=1 RPC_CAN_BT_CLASSIC=0 RPC_CAN_BT_AUDIO=0
-    RPC_CAN_SSH=1 RPC_CAN_SD=1 RPC_CAN_PERIPHERALS=1 RPC_STD_SSH=1
+    RPC_CAN_WIFI=${RPC_CAN_WIFI} RPC_CAN_BLUETOOTH=${RPC_CAN_BLUETOOTH}
+    RPC_CAN_BT_CLASSIC=${RPC_CAN_BT_CLASSIC} RPC_CAN_BT_AUDIO=${RPC_CAN_BT_AUDIO}
+    RPC_CAN_SSH=${RPC_CAN_SSH} RPC_CAN_SD=${RPC_CAN_SD} RPC_CAN_PERIPHERALS=${RPC_CAN_PERIPHERALS}
+    RPC_STD_SSH=${RPC_STD_SSH}
     RPC_HAS_CYW43=0
     RPC_STOCK_INDEX=0
     "RPC_PORT_PENDING=\"Not on the ESP32 yet (ESP32.md has what is ported).\"")
@@ -205,7 +220,13 @@ if(RPC_SSH)
 else()
     target_compile_definitions(${COMPONENT_LIB} PRIVATE RPC_HAS_SSH=0)
 endif()
-set(RPC_FEATURES_LIST "" CACHE STRING "The features list ver prints (build.sh)")
-set(RPC_IMAGE_VARIANT "standard" CACHE STRING "standard, or the custom image's tag (build.sh)")
+# What `ver` and `features` print, and the marker build.sh checks.
+string(REPLACE ";" " " _rpc_list "${RPC_FEATURE_LIST}")
+if(RPC_FEATURE_VARIANT)
+    set(_rpc_variant "${RPC_FEATURE_VARIANT}")
+else()
+    set(_rpc_variant "standard")
+endif()
+message(STATUS "Features: ${_rpc_list} (image: ${_rpc_variant})")
 target_compile_definitions(${COMPONENT_LIB} PRIVATE
-    RPC_FEATURES="${RPC_FEATURES_LIST}" RPC_IMAGE_VARIANT="${RPC_IMAGE_VARIANT}")
+    RPC_FEATURES="${_rpc_list}" RPC_IMAGE_VARIANT="${_rpc_variant}")

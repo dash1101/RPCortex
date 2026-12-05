@@ -43,18 +43,39 @@ done
 # A different SDK, so a different build: idf.py on the ESP-IDF project in
 # os/esp32, with the build directory and the generated sdkconfig in
 # os/build_esp32s3, never in the source tree. Needs ESP-IDF: idf.py on the path
-# (`. <esp-idf>/export.sh`), or IDF_PATH set, in which case this sources it. The
+# (`. <esp-idf>/export.sh`), or IDF_PATH set, in which case this sources it, and
+# the Pico SDK checkout in ./sdk for Mbed TLS 3.6 and lwIP's TLS layer. The
 # result is one merged image for offset 0, which `rpc flash` writes with
-# esptool. Built only when asked for by name; the RP2 boards are not affected.
+# esptool. Built only when asked for by name, and on its own; the RP2 boards
+# are not affected.
 #
-# The image has the shell, the filesystem and accounts so far. The feature
-# options do not apply to it yet, and are refused rather than ignored.
+#   ./build.sh esp32s3                     the standard image (wifi, ssh)
+#   ./build.sh esp32s3 --without ssh       a custom one: rpcortex-v2-esp32s3-nossh.bin
+#
+# The features come from tools/features.py, as for the Picos: what the board
+# cannot have yet (Bluetooth, the card, the add-on drivers) is refused there.
 for arg in "$@"; do
     [ "$arg" = "esp32s3" ] || continue
-    if [ "$#" -ne 1 ]; then
-        echo "esp32s3 is built on its own for now: ./build.sh esp32s3" >&2
-        exit 1
-    fi
+    ewith=""; ewithout=""; ewant=""
+    for a in "$@"; do
+        if [ -n "$ewant" ]; then
+            if [ "$ewant" = with ]; then ewith="$ewith,$a"; else ewithout="$ewithout,$a"; fi
+            ewant=""; continue
+        fi
+        case "$a" in
+            esp32s3) ;;
+            --with)      ewant=with ;;
+            --with=*)    ewith="$ewith,${a#--with=}" ;;
+            --without)   ewant=without ;;
+            --without=*) ewithout="$ewithout,${a#--without=}" ;;
+            --clean)     rm -rf os/build_esp32s3* ;;
+            *) echo "esp32s3 is built on its own, with --with, --without or --clean only" >&2; exit 1 ;;
+        esac
+    done
+    feat=$(python3 tools/features.py resolve esp32s3 --with "$ewith" --without "$ewithout") || exit 1
+    eval "$feat"
+    VARIANT="${FEAT_TAG:+-$FEAT_TAG}"
+    expect="${FEAT_TAG:-standard}"
     if ! command -v idf.py >/dev/null 2>&1; then
         if [ -n "${IDF_PATH:-}" ] && [ -f "$IDF_PATH/export.sh" ]; then
             # shellcheck disable=SC1091
@@ -64,15 +85,18 @@ for arg in "$@"; do
             exit 1
         fi
     fi
-    dir="os/build_esp32s3"
-    name="rpcortex-v2-esp32s3"
+    dir="os/build_esp32s3${VARIANT}"
+    name="rpcortex-v2-esp32s3${VARIANT}"
     mkdir -p out "$dir"
-    echo "==> esp32s3"
+    echo "==> esp32s3${VARIANT:+  (custom image: $FEAT_TAG)}"
     # No component manager: nothing is fetched, and no dependencies.lock lands in
-    # the source tree. The whole log is kept in the build directory.
+    # the source tree. Every feature option is passed every time, as for the
+    # Picos, so the cache cannot keep the last set. The whole log is kept in the
+    # build directory.
     idf() {
+        # shellcheck disable=SC2086
         IDF_COMPONENT_MANAGER=0 idf.py -C os/esp32 -B "$dir" \
-            -DSDKCONFIG="$PWD/$dir/sdkconfig" "$@" >>"$dir/build.log" 2>&1
+            -DSDKCONFIG="$PWD/$dir/sdkconfig" $FEAT_CMAKE "$@" >>"$dir/build.log" 2>&1
     }
     : >"$dir/build.log"
     # ESP-IDF writes sdkconfig once, from sdkconfig.defaults, and afterwards keeps
@@ -86,6 +110,7 @@ for arg in "$@"; do
     bsize=$(stat -c%s "out/$name.bin")
     printf '    out/%s.bin  (%s KB, merged: write it at offset 0)  sha256 %s...\n' \
         "$name" "$((bsize / 1024))" "$(sha256sum "out/$name.bin" | cut -c1-16)"
+    printf '    features: %s\n' "${FEAT_LIST:-none}"
     # Does it fit the app partition it runs from (ota_0, os/esp32/partitions.csv)?
     slot=$((0x3f0000))
     if [ "$app" -gt "$slot" ]; then
@@ -97,8 +122,8 @@ for arg in "$@"; do
         "$((app / 1024))" "$(((slot - app) / 1024))" "$((slot / 1024))"
     # The image says what it is, as every Pico image does.
     got=$(python3 tools/features.py image-variant "$dir/rpcortex_v2.bin") || exit 1
-    if [ "$got" != "standard" ]; then
-        printf '    [!] the image says it is "%s"; this build asked for "standard"\n' "$got"
+    if [ "$got" != "$expect" ]; then
+        printf '    [!] the image says it is "%s"; this build asked for "%s"\n' "$got" "$expect"
         exit 1
     fi
     exit 0
