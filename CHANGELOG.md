@@ -38,7 +38,7 @@ Summary: Swap memory on flash or a card, a Pico W image with Bluetooth Classic b
 
 ### Fixed
 
-- **`reboot`, `update` and the other restarts typed over SSH could stop themselves instead of the board.** Before a restart or a firmware write the OS stops the second core, and a command typed over SSH usually runs on that core, so it stopped itself: on a Pico 2 W `sudo reboot` over SSH left the board up with its SSH server stood down (nobody could log in until it was unplugged), and an `update` started over SSH could stop part-way. Every place that stops the second core now moves to the first one before it does, or refuses before anything is written. Not yet confirmed on a board: both W boards needed replugging by the time it was built.
+- **`reboot`, `update` and the other restarts typed over SSH could stop themselves instead of the board.** Before a restart or a firmware write the OS stops the second core, and a command typed over SSH usually runs on that core, so it stopped itself: on a Pico 2 W `sudo reboot` over SSH left the board up with its SSH server stood down (nobody could log in until it was unplugged), and an `update` started over SSH could stop part-way. Every place that stops the second core now moves to the first one before it does, or refuses before anything is written. Confirmed on a Pico 2 W: `sudo reboot` over SSH restarted it, and `rpc ssh` was logged back in 13 seconds later.
 
 - `RPC_TEST_MANIFEST_URL=... ./build.sh` named the image once per argument (`pico_w-btc-testlist-testlist-testlist`).
 
