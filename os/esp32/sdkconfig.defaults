@@ -44,3 +44,11 @@ CONFIG_COMPILER_OPTIMIZATION_PERF=y
 
 # 240 MHz, the chip's full speed (ESP-IDF defaults to 160).
 CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+
+# lwIP's TCP window, as os/lwipopts.h has it on the Picos (12 and 8 segments).
+# The receive window has to hold a whole TLS record (16 KB): the TLS layer
+# reads a record before it hands anything on, so with ESP-IDF's default 5.7 KB
+# window a server sending full-size records (github.com) stalled after the
+# handshake with nothing received.
+CONFIG_LWIP_TCP_WND_DEFAULT=17520
+CONFIG_LWIP_TCP_SND_BUF_DEFAULT=11680

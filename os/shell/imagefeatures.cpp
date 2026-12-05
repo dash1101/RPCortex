@@ -68,7 +68,11 @@ bool feature_board_can(Feature f) {
     case FEAT_BT_AUDIO:    return RPC_CAN_BT_AUDIO;
     case FEAT_SSH:         return RPC_CAN_WIFI;
     case FEAT_SD:          return RPC_CAN_SD;
+#if defined(RPC_CAN_PERIPHERALS)
+    case FEAT_PERIPHERALS: return RPC_CAN_PERIPHERALS;     // not yet on the ESP32-S3
+#else
     case FEAT_PERIPHERALS: return true;
+#endif
     }
     return false;
 }
