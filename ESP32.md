@@ -101,10 +101,17 @@ honest (anything the host build needs a stub for is platform code).
      stand-ins a Pico image without a feature uses): Wi-Fi, SSH, Bluetooth, the
      microSD card and the add-on drivers, `update`, `power`, the CPU clock
      (`pulse`), the USB drive and keyboard, `wget`/`curl`, the network bridge,
-     and packages (an ARM package is refused before anything runs).
+     and packages (an ARM package is refused in `launch_loaded` before anything
+     jumps into it). Seen answering on the board: `wifi`, `ssh`, `bt` and
+     `update`. DEVICE-UNCONFIRMED: the package refusal, `power`, `pulse`,
+     `download`, `hid`, `usbmode`, `wget`, `curl`, `runurl`, and first-run
+     setup's "Wi-Fi is not on the ESP32 yet" line (setup ran on the board before
+     that line was added).
    - **Known gaps**: `ps` shows no stack use for spawned tasks (each runs on a
      16 KB FreeRTOS stack, not the one the scheduler allocated, which is
-     allocated and unused); there is no preemption, so a task that never yields
+     allocated and unused), and a task killed before it ever ran keeps its
+     FreeRTOS task and stack, because its slot is recorded only once it starts;
+     there is no preemption, so a task that never yields
      is ended by the watchdog restart (DEVICE-UNCONFIRMED: no hang was provoked);
      `bootloader` (the ROM's download mode) is DEVICE-UNCONFIRMED; opening the
      CH343 port restarts the board, because its DTR and RTS lines drive the boot
