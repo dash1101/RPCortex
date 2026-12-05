@@ -2,6 +2,134 @@
   "schema": 1,
   "releases": [
     {
+      "tag": "v2.0.785-beta",
+      "display": "v2.0.785-beta",
+      "version": "2.0",
+      "build": 785,
+      "commit": "ea7eb9e3a13740fc0548285f4f4a381fb387993a",
+      "codename": "Vela II",
+      "date": "2026-12-05",
+      "prerelease": true,
+      "title": "RPCortex v2.0.785-beta",
+      "summary": "Swap memory on flash or a card, a Pico W image with Bluetooth Classic beside SSH, a feature manager, a build-time check on every package, windows that follow an SSH resize, and restarts over SSH that finish and keep the session.",
+      "notes": {
+        "new": [],
+        "improved": [
+          "selftest 1.2 checks swap memory from a package: 24 KB through the cache came back exactly on a Pico, a read past the end and one after freeing were both refused.",
+          "`features` on a board whose storage cannot hold a firmware download (a Pico W) says to use `rpc flash` instead of an update that cannot work there.",
+          "**Full-screen apps follow an SSH window as it is resized.** The board already heard every window change; it now tells the app (`FW_EV_RESIZE`, API 1.31), with the app's screen resized first. browse 1.5 lays the page out again at the new width and keeps the reader near the same place (checked over SSH on a Pico 2 W: 80, then 60, then 100 columns, re-wrapped each time), and the editor and `settings` follow too. A package built before 1.31 is not sent the event and keeps its size. A serial terminal never reports a resize; Ctrl+L still asks it.",
+          "**Swap: memory that lives in a file.** `sudo swap on` makes a swap area on internal flash (a folder of 4 KB chunks, 256 KB unless a size is given), and `sudo swap on /sd/swap.bin` uses a file on a microSD card, made once on a computer and then written in place. It starts again at every boot. Packages use it through `fw_vm_alloc`, `fw_vm_read`, `fw_vm_write` and `fw_vm_free` (ABI 1.31): a block of any size, of which only the pages in use (an 8 KB cache) are in RAM, written back only when changed. On a Pico, 48 KB through the 8 KB cache wrote at about 18 KB/s and read back at about 65 KB/s with every byte right, and swap came back after a restart. Neither chip can page by itself (there is no MMU), so this is memory a program asks for, not memory that moves on its own. The card's in-place writing is not yet confirmed on a card. `swap test` checks it on a board.",
+          "**`features`** says what this image was built with, what the board could have and how to change it. Releases publish named variants beside the standard images (the first: a Pico W with Bluetooth Classic beside SSH, `btc`); `features available` lists what the current release offers this board and `sudo update install --variant <name>` moves to one (`standard` goes back). A board running a variant is updated to the same variant instead of quietly losing what it was built with.",
+          "**Every package is checked before it exists.** The build refuses a package that calls outside the ABI, carries a relocation the loader does not apply, turns interrupts off, writes core registers, makes its own supervisor calls, or uses a fixed address in the peripherals, flash, the OS's RAM or the boot ROM (`tools/pkgcheck.py`); the package index refuses one too. On an RP2040 a package runs with the OS's privileges, so this is the check that comes before a board stops. It is a lint, not a proof, and PACKAGES.md says so and why.",
+          "**A Pico W can have Bluetooth Classic and SSH together.** Classic and the speaker audio on top of it are separate features now (`btclassic`, `btaudio`): most of Classic's 45 KB was the audio. `./build.sh pico_w --with btclassic` keeps SSH and the microSD driver with 18 KB of the slot to spare, and `bt scan classic` on it found two Classic devices, the first time Classic discovery ran on a board. The audio fits too, without the microSD driver (`--with btaudio --without sd`). Asking for a feature now brings what it needs.",
+          "**SSH clients are told before the board restarts.** `reboot`, `update` and a rollback end each SSH session with a reason (\"the board is restarting\") and a proper close, so `ssh` returns at once instead of holding a connection to a board that has gone until its own timeout, a minute or more. The SSH server comes back with the board, a few seconds after Wi-Fi does. RPC Studio's `rpc ssh` logs back in by itself after such a restart.",
+          "`ps` has a CPU% column: each task's share of a core, measured over a quarter of a second, with the total under the list covering the same window. The old CPU column, the time a task has used since it began, is TIME now.",
+          "`fetch`'s RPC mark leans like v1's PicoFetch logo.",
+          "**Full-screen apps need half the memory they did.** Their screens were always sized for the largest terminal (100 by 40), 12 KB each and two per app, whatever the window; they are sized to the terminal now (5.8 KB each at 80 by 24) and grow when the window does. On a busy Pico 2 W `browse` could not get the memory for its screen even with 117 KB free; with this and the next change it opens.",
+          "**`ask` is a package of its own** (ask 1.0, and browse 1.4 without it). Inside browse its 14 KB of buffers loaded with every page view. Someone who used `ask` installs it with `sudo pkg install ask`.",
+          "`freeup` says what is holding memory: each package that stays loaded, with its size, and that `unload <name>` frees it. A full-screen app that cannot get its memory points there too.",
+          "`which` knows a package's command that loads when it is used (it said \"not found\")."
+        ],
+        "fixed": [
+          "**`reboot`, `update` and the other restarts typed over SSH could stop themselves instead of the board.** Before a restart or a firmware write the OS stops the second core, and a command typed over SSH usually runs on that core, so it stopped itself: on a Pico 2 W `sudo reboot` over SSH left the board up with its SSH server stood down (nobody could log in until it was unplugged), and an `update` started over SSH could stop part-way. Every place that stops the second core now moves to the first one before it does, or refuses before anything is written. Confirmed on a Pico 2 W: `sudo reboot` over SSH restarted it, and `rpc ssh` was logged back in 13 seconds later.",
+          "`RPC_TEST_MANIFEST_URL=... ./build.sh` named the image once per argument (`pico_w-btc-testlist-testlist-testlist`).",
+          "**The recovery ladder no longer formats a filesystem that mounts.** With no saved firmware to fall back to (the usual case on an RP2040), its last rung erased every file. On a Pico W whose warm restarts were looping, that took every account, setting and saved network, and the loop went on: a cold start then came straight up on the same firmware. Now it keeps starting with nothing loaded, deletes nothing, and says to unplug the board and plug it back in. A filesystem that does not mount is still rebuilt, as before.",
+          "A boot that hangs is now reported at the next start with the step it reached (\"Reached: boot: starting USB  <- it stopped here\", and in `logdump`). Until now a hang during boot left nothing behind, because the black box only named tasks, and there were none yet.",
+          "An SSH client that went without closing (a laptop shut, Wi-Fi lost) kept its session, one of the two places, until the board restarted; two of them and nobody could log in. After 30 seconds without a byte the board asks the client to answer, which an idle client does, and after two minutes with no answer the session ends.",
+          "The first HTTPS request to a host after a while could fail with \"the connection closed; handshake NOT DONE\" while the next one worked: a kept TLS session the server no longer honoured failed the handshake instead of falling back. Such a request now tries once more at once with a full handshake, and the log says so.",
+          "The CPU total (`ps`, `sysmon`) counted the idle loop as work: an idle Pico 2 W read 39% busy while every task under it showed under 2%. It reads 1% now. The clock governor already left the idle loop out."
+        ],
+        "security": [],
+        "changed": [],
+        "issues": []
+      },
+      "assets": [
+        {
+          "board": "pico2_w",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.785-beta-pico2_w.bin",
+          "size": 966240,
+          "sha256": "8e7f5b25f064c600f792be1004cdb53ffc756a7ead8016b85cb7fc53801fffbc",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.785-beta/rpcortex-v2.0.785-beta-pico2_w.bin"
+        },
+        {
+          "board": "pico2_w",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.785-beta-pico2_w.uf2",
+          "size": 1957376,
+          "sha256": "c31df0a39dee6410e02595c59ba688c6d596da53bfef76a99081a6ad7e7b0a37",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.785-beta/rpcortex-v2.0.785-beta-pico2_w.uf2"
+        },
+        {
+          "board": "pico_w",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.785-beta-pico_w.bin",
+          "size": 818432,
+          "sha256": "ec5f79381618e885834ce29d827bf670c8ca2e6cb65c3b5ac9de4f6de02ea10e",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.785-beta/rpcortex-v2.0.785-beta-pico_w.bin"
+        },
+        {
+          "board": "pico_w",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.785-beta-pico_w.uf2",
+          "size": 1636864,
+          "sha256": "5334590b34631dacd8050b47f6fea4518bbdfa039981cb6a514c844a8222e114",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.785-beta/rpcortex-v2.0.785-beta-pico_w.uf2"
+        },
+        {
+          "board": "pico2",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.785-beta-pico2.bin",
+          "size": 441772,
+          "sha256": "f77005f69e868c2a563e8e5e509582875066d9590c6b8f41122bedd5c1000975",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.785-beta/rpcortex-v2.0.785-beta-pico2.bin"
+        },
+        {
+          "board": "pico2",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.785-beta-pico2.uf2",
+          "size": 908288,
+          "sha256": "90e4a3d9b714675b5ae3f61fe2e755fbe73f334cd20a10542388f7bdbb151bed",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.785-beta/rpcortex-v2.0.785-beta-pico2.uf2"
+        },
+        {
+          "board": "pico",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.785-beta-pico.bin",
+          "size": 356676,
+          "sha256": "844c79d110ef9f7bb7ceff4d8e7dd50b7b59b92b71b4fba7d4c035de9413944f",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.785-beta/rpcortex-v2.0.785-beta-pico.bin"
+        },
+        {
+          "board": "pico",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.785-beta-pico.uf2",
+          "size": 713728,
+          "sha256": "1aaa0af4a0d0abec19beb2836ebd24b9fe659ca82c0edac7990aba6297d95118",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.785-beta/rpcortex-v2.0.785-beta-pico.uf2"
+        },
+        {
+          "board": "pico_w",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.785-beta-pico_w-btc.bin",
+          "size": 833724,
+          "sha256": "2da968d2b4f87af9e01adb7429b083b66e744e77103c96b2eb6c8debd317f418",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.785-beta/rpcortex-v2.0.785-beta-pico_w-btc.bin",
+          "variant": "btc"
+        },
+        {
+          "board": "pico_w",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.785-beta-pico_w-btc.uf2",
+          "size": 1667584,
+          "sha256": "a18b117dc64cddfa99203a8339aece8dea0e1ee5090c0908c56bb17b9cbfbde0",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.785-beta/rpcortex-v2.0.785-beta-pico_w-btc.uf2",
+          "variant": "btc"
+        }
+      ],
+      "url": "https://github.com/dash1101/RPCortex/releases/tag/v2.0.785-beta"
+    },
+    {
       "tag": "v2.0.769-beta",
       "display": "v2.0.769-beta",
       "version": "2.0",
