@@ -26,6 +26,9 @@ Summary:
 
 ### Fixed
 
+- **The recovery ladder no longer formats a filesystem that mounts.** With no saved firmware to fall back to (the usual case on an RP2040), its last rung erased every file. On a Pico W whose warm restarts were looping, that took every account, setting and saved network, and the loop went on: a cold start then came straight up on the same firmware. Now it keeps starting with nothing loaded, deletes nothing, and says to unplug the board and plug it back in. A filesystem that does not mount is still rebuilt, as before.
+- A boot that hangs is now reported at the next start with the step it reached ("Reached: boot: starting USB  <- it stopped here", and in `logdump`). Until now a hang during boot left nothing behind, because the black box only named tasks, and there were none yet.
+
 - An SSH client that went without closing (a laptop shut, Wi-Fi lost) kept its session, one of the two places, until the board restarted; two of them and nobody could log in. After 30 seconds without a byte the board asks the client to answer, which an idle client does, and after two minutes with no answer the session ends.
 
 - The first HTTPS request to a host after a while could fail with "the connection closed; handshake NOT DONE" while the next one worked: a kept TLS session the server no longer honoured failed the handshake instead of falling back. Such a request now tries once more at once with a full handshake, and the log says so.

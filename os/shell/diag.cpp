@@ -474,8 +474,9 @@ static int cmd_safeboot(int argc, char **argv) {
 
 // --- proving the recovery ladder ---------------------------------------------
 //
-// Three failed boots make the device restore its firmware, and failing that,
-// rebuild its filesystem. That is the most consequential path in the OS and the
+// Three failed boots make the device start with nothing loaded, and a fourth
+// restores its firmware when a copy is saved. (It used to rebuild the filesystem
+// when none was; that rung is gone, see kernel.cpp.) That is the most consequential path in the OS and the
 // hardest to reach honestly — it needs a build that genuinely will not start,
 // which is also a build that cannot be flashed off the device afterwards.
 //
@@ -484,9 +485,7 @@ static int cmd_safeboot(int argc, char **argv) {
 // ladder runs for real — the same code, the same decisions, on a device that is
 // otherwise perfectly healthy.
 //
-// The count clears the moment a shell comes up. If the ladder does nothing (no
-// saved firmware, so the filesystem is rebuilt), that is the answer, and it is
-// better to learn it on purpose than during a real failure.
+// The count clears the moment a shell comes up.
 static int cmd_failboot(int argc, char **argv) {
     uint32_t n = 2;
     if (argc >= 2) {
@@ -506,10 +505,9 @@ static int cmd_failboot(int argc, char **argv) {
         RollbackInfo info;
         if (rollback_read(&info))
             out_multi("    the firmware restore — %s would be written back.", info.ver);
-        else {
-            out_multi("    the filesystem rebuild, because nothing is saved to restore.");
-            out_multi("    %sEverything on the device would be lost.%s", C_BOLD, C_RESET);
-        }
+        else
+            out_multi("    another start with nothing loaded: no firmware is saved to restore,\n"
+                      "    and nothing on the device is deleted.");
     }
     out_blank();
     out_multi("  %s'failboot 3' is the one that reaches the firmware restore.%s",

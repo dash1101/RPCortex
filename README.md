@@ -51,8 +51,8 @@ unchanged. It's in beta and still changing from one release to the next.
   console can turn it back on.
 - **Updates and recovery.** `update` installs new firmware over the air and can
   roll it back. After three failed boots the device tries the cheapest fix first
-  (start without packages or services), then the previous firmware, then a
-  filesystem rebuild.
+  (start without packages or services), then the previous firmware. It never
+  deletes files that mount; a filesystem that will not mount is rebuilt.
 
 ## Boards and requirements
 

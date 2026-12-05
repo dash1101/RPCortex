@@ -7,6 +7,7 @@
 #include "logring.h"
 #include "hardware/watchdog.h"
 #include "task.h"
+#include "blackbox.h"
 #include "../shell/rollback.h"
 #include "registry.h"
 
@@ -55,6 +56,9 @@ static void kstep(const char *fmt, ...) {
     va_start(ap, fmt);
     vsnprintf(msg, sizeof(msg), fmt, ap);
     va_end(ap);
+    // Into the black box too: a boot that hangs writes nothing else, and this is
+    // what the next boot reports as where the last one stopped.
+    bb_note_phase(msg);
     out_infop("POST", "%s", msg);
 }
 
@@ -234,8 +238,13 @@ bool kboot(void) {
     attempts++;
     STRIKES = BOOT_MAGIC | (attempts & 0xFFu);
 
-    if (attempts >= 3)
+    if (attempts >= 3) {
         klog(LOG_ERROR, "Boot attempt %u without reaching a shell.", (unsigned)attempts);
+        // The log ring survives a warm restart: this says where the last one
+        // got to, even when nobody was watching the console as it went by.
+        if (bb_previous() && bb_previous()->phase[0])
+            log_addf(LOG_K_ERR, "boot: the last attempt stopped at '%s'", bb_previous()->phase);
+    }
 
     // Fed at every step: mounting or rebuilding a filesystem can take seconds,
     // and the scheduler is not running yet to do it automatically.
@@ -324,21 +333,23 @@ bool kboot(void) {
             // which rules out everything the device had installed on it.
             rollback_try_at_boot();        // does not return when it succeeds
 
-            // Rung three, and last for a reason: this is the only step that
-            // costs the person their files.
-            klog(LOG_ERROR, "There is no saved firmware left to fall back to.");
-            klog(LOG_WARN, "Rebuilding the filesystem. Files are lost; the device boots.");
-            reg_clear();
-            users_clear();
-            if (!storage_format_and_mount()) {
-                klog(LOG_ERROR, "The flash itself will not take a filesystem.");
-                return false;
-            }
-            // A fresh filesystem has earned its own attempts. Without this the
-            // count is already past the threshold, and the next boot rebuilds
-            // the empty filesystem it just made.
-            kboot_clear_strikes();
-            klog(LOG_INFO, "Filesystem rebuilt.");
+            // Rung three used to format the filesystem here, and that is gone.
+            //
+            // It assumed that a device which mounts its files and still cannot
+            // start is being stopped BY those files. On 2026-12-04 a Pico W
+            // proved otherwise: warm restarts looped, this rung formatted it,
+            // and the loop went on regardless, until a cold start (unplugged and
+            // plugged back in) came straight up on the same firmware. Every
+            // account, setting and saved network was lost for nothing.
+            //
+            // Files that genuinely stop a boot are the registry and accounts, and
+            // those are read with backups and repair; a filesystem that does not
+            // mount is rebuilt above. So: nothing loaded, nothing deleted, and the
+            // person told what will get them out.
+            klog(LOG_ERROR, "There is no saved firmware to fall back to.");
+            klog(LOG_WARN, "Starting with nothing loaded. Nothing has been deleted.");
+            klog(LOG_WARN, "If it keeps restarting, unplug it and plug it back in.");
+            g_forced_maintenance = true;
         }
     }
 

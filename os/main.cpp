@@ -211,6 +211,10 @@ int main(void) {
     // the future.
     bb_init();
     if (rom_restart) bb_forget_previous();
+    // The boot is a "task" for the black box until the scheduler names a real
+    // one, so a boot that hangs is reported at the next start with the step it
+    // reached (kstep, and the notes below), instead of as nothing at all.
+    bb_note_task(0, 0, "boot", 0, 0);
     // Paint the fault handler's own stacks, so how deep a crash report actually
     // goes is a measurement and not a guess. `mpu` reports it.
     fault_stack_init();
@@ -319,6 +323,7 @@ int main(void) {
 
     // Before anything reads a file: put back any directory that is missing, so
     // a deleted /os is a repaired boot rather than a reflash.
+    bb_note_phase("boot: checking folders and files");
     fs_layout_check(/*verbose*/false);
     fs_integrity_check(/*verbose*/false);
     fs_accounts_check();
@@ -326,6 +331,7 @@ int main(void) {
     // The previous run's record, written down before it can be lost. The black
     // box and the ring survive a warm reset but not power being pulled, so this
     // is what keeps the cause of a crash nobody was watching.
+    bb_note_phase("boot: saving the crash report");
     if (bb && crashlog_save(bb))
         out_infop("Crash", "A report was saved to /os/crash.log.");
 
@@ -342,17 +348,20 @@ int main(void) {
     //
     // Boot-time writes always worked, because those run on core 0, which is
     // exactly why this survived so long.
+    bb_note_phase("boot: starting core 1");
     flash_safe_execute_core_init();
     task_start_core1();
     // After kboot, because the setting comes out of the registry and the
     // registry comes off the filesystem. A device told to keep its files to
     // itself has to still be doing that after a reboot.
+    bb_note_phase("boot: starting USB");
     usbmsc_init();
     // Before the shell, so USB is being serviced by the time there is a prompt
     // to type at. It is what drives tud_task() from here on.
     usb_task_start();
     shell_register_builtins();
 
+    bb_note_phase("boot: starting the shell");
     if (task_spawn("shell", "(kernel)", shell_task, nullptr,
                    TASK_STACK_SHELL, AFFINITY_CORE0) < 0) {
         klog(LOG_ERROR, "could not start the shell task");
