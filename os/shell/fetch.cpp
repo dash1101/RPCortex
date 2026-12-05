@@ -42,7 +42,11 @@ static void put(const char *fmt, ...) {
 #include "pico/stdlib.h"
 #include "hardware/clocks.h"
 
-#if PICO_RP2040
+#if defined(RPC_ARCH) && defined(RPC_CPU)
+  // Set by the build (the ESP32 port).
+  #define FETCH_ARCH RPC_ARCH
+  #define FETCH_CORE RPC_CPU
+#elif PICO_RP2040
   #define FETCH_ARCH "RP2040"
   #define FETCH_CORE "2x Cortex-M0+"
 #else

@@ -62,6 +62,14 @@ static void kstep(const char *fmt, ...) {
     out_infop("POST", "%s", msg);
 }
 
+#if defined(ESP_PLATFORM)
+// ESP-IDF's heap is several regions (the chip's own RAM in pieces, and the
+// PSRAM), not one arena between the end of bss and the stack. malloc draws on
+// all of them, so all of them are counted.
+#include "esp_heap_caps.h"
+uint32_t heap_total(void) { return (uint32_t)heap_caps_get_total_size(MALLOC_CAP_8BIT); }
+uint32_t heap_free(void)  { return (uint32_t)heap_caps_get_free_size(MALLOC_CAP_8BIT); }
+#else
 uint32_t heap_total(void) {
     return (uint32_t)(&__StackLimit - &__bss_end__);
 }
@@ -70,6 +78,7 @@ uint32_t heap_free(void) {
     struct mallinfo mi = mallinfo();
     return heap_total() - (uint32_t)mi.uordblks;
 }
+#endif
 
 // WHERE THE BOOT-STRIKE COUNT LIVES, and why it is not scratch[4].
 //

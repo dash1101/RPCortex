@@ -38,7 +38,9 @@
 #include "pico/multicore.h"
 
 // The board's image kind, for the "Image" line. One string, one place.
-#if PICO_RP2040
+#if defined(RPC_ARCH)
+  // Set by the build (the ESP32 port).
+#elif PICO_RP2040
   #define RPC_ARCH "RP2040"
 #else
   #define RPC_ARCH "RP2350"
