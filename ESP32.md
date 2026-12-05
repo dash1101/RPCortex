@@ -104,10 +104,10 @@ honest (anything the host build needs a stub for is platform code).
      opens in a row left its uptime running); a tool that opens it with them
      low does reset it, because on this board they drive the boot and reset
      pins. `rpc` does not find the board by itself (it looks for the Raspberry
-     Pi USB ID), so the port is named with `--port` or `RPC_PORT`. Since Studio's
-     local commit "Link: a board on a USB-serial chip restarting ends the
-     command", `rpc exec reboot` returns as soon as the boot ROM speaks.
-     `rpc term` has not been tried on this board.
+     Pi USB ID), so the port is named with `--port` or `RPC_PORT`. With RPC
+     Studio after 1.6.0, `rpc exec reboot` returns as soon as the board's boot
+     ROM speaks (before, it waited out its timeout). `rpc term` has not been
+     tried on this board.
    - **Not there yet, and each says so**: Bluetooth, the microSD card and the
      add-on drivers ("Not on the ESP32 yet"), `update`, `power`, the CPU clock
      (`pulse`), the USB drive and keyboard, the network bridge, and packages (an
