@@ -316,6 +316,13 @@ static int cmd_edit(int argc, char **argv) {
             busy = true;
             dirty_screen = true;
 
+            // The window changed size (an SSH client): the same as Ctrl+L, unasked.
+            if (ev.kind == TUI_EV_RESIZE) {
+                tui_resize(&s, ev.x, ev.y);
+                rows = s.h - 2;
+                cols = s.w;
+                continue;
+            }
             if (ev.kind == TUI_EV_MOUSE) {
                 if (ev.mouse == TUI_MOUSE_WHEEL_UP)        e->top -= 3;
                 else if (ev.mouse == TUI_MOUSE_WHEEL_DOWN) e->top += 3;

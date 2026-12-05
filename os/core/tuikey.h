@@ -27,6 +27,7 @@ enum TuiEventKind {
     TUI_EV_NONE = 0,     // nothing complete yet; feed more bytes
     TUI_EV_KEY,          // a key, in `key` below
     TUI_EV_MOUSE,
+    TUI_EV_RESIZE,       // the terminal changed size: x = columns, y = rows (tuiterm)
 };
 
 // Keys above 255 have no character, so the space above ASCII names them.

@@ -75,6 +75,25 @@ static LoadedApp *find(const char *name) {
 // swap.cpp's; this default is for builds without it (the host suites).
 __attribute__((weak)) void swap_free_owner(int) {}
 
+// The image of the package whose command this task is running (task_current_app
+// names it), or of the one registering its commands. Null outside a package.
+const void *apps_running_image(void) {
+    if (task_shell()->app_owner) return task_shell()->app_owner;
+    const char *name = task_current_app();
+    if (!name || !name[0]) return nullptr;
+    for (int i = 0; i < APPS_MAX; i++)
+        if (g_used[i] && !strcmp(g_apps[i].header.name, name)) return g_apps[i].image;
+    return nullptr;
+}
+
+// The ABI minor a loaded package was built against, from its image; 0 when unknown.
+int apps_api_minor_of(const void *image) {
+    if (!image) return 0;
+    for (int i = 0; i < APPS_MAX; i++)
+        if (g_used[i] && g_apps[i].image == image) return g_apps[i].header.api_minor;
+    return 0;
+}
+
 // The owner id a package's swap blocks are held under (api.cpp hands out the same).
 int apps_swap_owner(const void *image) { return (int)((uintptr_t)image & 0x7FFFFFFF); }
 

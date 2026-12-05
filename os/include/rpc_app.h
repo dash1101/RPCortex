@@ -69,8 +69,12 @@ typedef struct {
 // Mouse events arrive through the same poll as keys, already decoded, with
 // coordinates counted from zero.
 
+// kind 3 (API 1.31): the terminal changed size, x columns by y rows. The screen has
+// already followed (fw_tui_size says so) and been cleared; draw it again. Only a
+// remote terminal (SSH) reports it; on a serial one Ctrl+L and fw_tui_refresh ask.
+#define FW_EV_RESIZE 3
 typedef struct {
-    unsigned char kind;    // 0 none, 1 key, 2 mouse
+    unsigned char kind;    // 0 none, 1 key, 2 mouse, 3 resize (FW_EV_RESIZE)
     int           key;     // a character, or one of FW_KEY_*
     unsigned char mouse;   // 0 down, 1 up, 2 drag, 3 wheel up, 4 wheel down
     unsigned short x, y;   // zero-based cell coordinates

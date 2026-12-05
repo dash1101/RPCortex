@@ -181,6 +181,13 @@ static int cmd_settings(int, char **) {
             dirty = true;
 
             int step = 0;
+            if (e.kind == TUI_EV_RESIZE) {      // an SSH client's window changed
+                tui_resize(&s, e.x, e.y);
+                list.rows = s.h - 5;
+                if (list.rows < 1) list.rows = 1;
+                tuilist_clamp(&list);
+                continue;
+            }
             if (e.kind == TUI_EV_KEY) {
                 switch (e.key) {
                     case TUI_KEY_UP:   step = -1; break;

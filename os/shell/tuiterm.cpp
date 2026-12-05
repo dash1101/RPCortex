@@ -319,6 +319,31 @@ void tuiterm_cursor(int x, int y, bool visible) {
 bool tuiterm_poll(TuiEvent *out) {
     if (!mine() || !out) return false;
 
+    // A remote terminal says when its window changes (SSH's window-change; the size
+    // hook reads the latest). The app hears it as an event and lays itself out
+    // again; everything on screen is sent afresh, since the terminal's contents no
+    // longer match what was drawn. A serial terminal never says: Ctrl+L asks.
+    if (const TaskTerm *t = task_shell()->term) {
+        uint16_t cw = 0, ch = 0;
+        if (t->size && t->size(t->ctx, &cw, &ch) && cw >= 20 && ch >= 5) {
+            if (cw > TUI_MAX_W) cw = TUI_MAX_W;
+            if (ch > TUI_MAX_H) ch = TUI_MAX_H;
+            if (cw != g_term_w || ch != g_term_h) {
+                g_term_w = cw; g_term_h = ch;
+                // The next frame sends everything (and clears first, since the
+                // remembered size no longer matches). Not cleared here: a package
+                // that does not know the event would be left looking at nothing.
+                if (g_shown) { g_shown->w = 0; g_shown->h = 0; }
+                TuiEvent e;
+                memset(&e, 0, sizeof(e));
+                e.kind = TUI_EV_RESIZE;
+                e.x = cw; e.y = ch;
+                *out = e;
+                return true;
+            }
+        }
+    }
+
     // Consume bytes until an event is COMPLETE, or the input runs dry.
     //
     // Reading one byte per call and returning false on a partial sequence was

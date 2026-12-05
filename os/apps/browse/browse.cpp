@@ -24,7 +24,7 @@
 
 // On demand: 78 KB while it runs (its code, when Nova D1 has the flash slot, and
 // the page), none the rest of the time.
-RPC_APP_VER_FLAGS("browse", "1.4", RPC_APP_F_ON_DEMAND);
+RPC_APP_VER_FLAGS("browse", "1.5", RPC_APP_F_ON_DEMAND);
 
 #define BROWSE_FILE  "/tmp/browse.html"
 #define TEXT_FILE    "/tmp/browse.txt"    // the laid-out page (page_store)
@@ -537,6 +537,40 @@ static int dump(int argc, char **argv) {
     return ok ? 0 : 1;
 }
 
+static void show_home(void) {
+    page_begin(&g_pg, g_w);
+    static const char kHome[] =
+        "<title>browse</title><h1>browse</h1>"
+        "<p>The web, as text. Press <b>g</b> and type an address, a site's name "
+        "(google, wikipedia) or some words to search for.</p>"
+        "<p>Up and Down move between the links and boxes, Enter opens or sends, "
+        "Left goes back, q quits.</p>"
+        "<ul><li><a href=\"https://lite.duckduckgo.com/lite/\">DuckDuckGo</a> (search)</li>"
+        "<li><a href=\"https://text.npr.org/\">NPR News</a></li>"
+        "<li><a href=\"https://news.ycombinator.com/\">Hacker News</a></li>"
+        "<li><a href=\"https://en.m.wikipedia.org/wiki/Special:Random\">A random Wikipedia article</a></li>"
+        "<li><a href=\"http://frogfind.com/\">FrogFind</a> (search, made for old computers)</li></ul>"
+        "<p>No scripts, styles or pictures. Pages built by JavaScript show little.</p>";
+    page_feed(&g_pg, kHome, sizeof(kHome) - 1);
+    page_end(&g_pg);
+    snprintf(g_url, sizeof(g_url), "about:home");
+}
+
+// The window changed size (an SSH client's window, API 1.31): lay the page out
+// again at the new width from the copy on the filesystem, keeping the reader
+// about where they were.
+static void resized(int w, int h) {
+    int old_lines = (int)g_pg.nlines;
+    int at = g_top;
+    g_w = w > PAGE_WIDTH_MAX ? PAGE_WIDTH_MAX : w;
+    g_h = h;
+    if (!strcmp(g_url, "about:home")) show_home();
+    else if (g_url[0]) layout(g_req.content_type_out);
+    g_top = old_lines > 0 ? (int)((int64_t)at * (int)g_pg.nlines / old_lines) : 0;
+    scroll_to(g_top);
+    focus_first_visible();
+}
+
 // --- the loop ----------------------------------------------------------------------
 
 static int browse_cmd(int argc, char **argv) {
@@ -567,22 +601,7 @@ static int browse_cmd(int argc, char **argv) {
         url_from_input(typed, start, sizeof(start));
         load(start, nullptr);
     } else {
-        page_begin(&g_pg, g_w);
-        static const char kHome[] =
-            "<title>browse</title><h1>browse</h1>"
-            "<p>The web, as text. Press <b>g</b> and type an address, a site's name "
-            "(google, wikipedia) or some words to search for.</p>"
-            "<p>Up and Down move between the links and boxes, Enter opens or sends, "
-            "Left goes back, q quits.</p>"
-            "<ul><li><a href=\"https://lite.duckduckgo.com/lite/\">DuckDuckGo</a> (search)</li>"
-            "<li><a href=\"https://text.npr.org/\">NPR News</a></li>"
-            "<li><a href=\"https://news.ycombinator.com/\">Hacker News</a></li>"
-            "<li><a href=\"https://en.m.wikipedia.org/wiki/Special:Random\">A random Wikipedia article</a></li>"
-            "<li><a href=\"http://frogfind.com/\">FrogFind</a> (search, made for old computers)</li></ul>"
-            "<p>No scripts, styles or pictures. Pages built by JavaScript show little.</p>";
-        page_feed(&g_pg, kHome, sizeof(kHome) - 1);
-        page_end(&g_pg);
-        snprintf(g_url, sizeof(g_url), "about:home");
+        show_home();
         focus_first_visible();
     }
 
@@ -598,6 +617,7 @@ static int browse_cmd(int argc, char **argv) {
         }
         if (!got) break;
 
+        if (e.kind == FW_EV_RESIZE) { resized(e.x, e.y); continue; }
         if (e.kind == 2) {                                 // the mouse
             if (e.mouse == 3) { g_top -= 3; scroll_to(g_top); }
             else if (e.mouse == 4) { g_top += 3; scroll_to(g_top + view_rows() - 1); }

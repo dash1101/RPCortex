@@ -1959,8 +1959,12 @@ int swap_alloc(uint32_t bytes, int owner);
 int swap_free(int h, int owner);
 int32_t swap_io(int h, int owner, uint32_t off, void *rbuf, const void *wbuf, uint32_t n);
 
+const void *apps_running_image(void);
+
+// Whose blocks: the package running this command (not app_owner, which is set only
+// while a package registers its commands).
 static int vm_owner(void) {
-    void *o = task_shell()->app_owner;
+    const void *o = apps_running_image();
     return o ? apps_swap_owner(o) : -1;
 }
 extern "C" int fw_vm_alloc(uint32_t bytes) {
@@ -2389,12 +2393,31 @@ extern "C" int fw_tui_refresh(void) {
     return changed ? 1 : 0;
 }
 
+// apps.cpp's; these defaults are for builds without it (the host suites).
+__attribute__((weak)) int apps_api_minor_of(const void *) { return 0; }
+__attribute__((weak)) const void *apps_running_image(void) { return nullptr; }
+
 extern "C" int fw_tui_poll(FwTuiEvent *out) {
     if (!ok_w(out, sizeof(FwTuiEvent))) return 0;
     task_alive();
     if (!out) return 0;
     TuiEvent e;
     if (!tuiterm_poll(&e)) return 0;
+    if (e.kind == TUI_EV_RESIZE) {
+        // Told only to a package that knows the event (API 1.31 and later), and its
+        // screen follows the terminal first, so fw_tui_size already says the new
+        // size when it asks. An older package keeps its size, as before.
+        if (apps_api_minor_of(apps_running_image()) < 31) return 0;
+        if (g_app_screen) {
+            uint16_t cw = e.x, ch = e.y;
+            tui_clamp(&cw, &ch);
+            if ((uint32_t)cw * ch > tui_capacity(g_app_screen)) {
+                TuiScreen *bigger = tui_alloc(cw, ch);
+                if (bigger) { free(g_app_screen); g_app_screen = bigger; }
+            }
+            tui_resize(g_app_screen, e.x, e.y);
+        }
+    }
     out->kind  = e.kind;
     out->key   = e.key;
     out->mouse = e.mouse;
