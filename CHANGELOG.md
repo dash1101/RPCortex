@@ -14,6 +14,8 @@ Summary:
 
 ### Improved
 
+- **Swap on a microSD card survives the card being pulled out.** While it is out, reads and writes that need the card fail cleanly, and the pages changed in the cache wait in RAM. Put the same card back and swap carries on with nothing lost; `swap` says how long it was out and how many pages are waiting. Another card, or the swap file changed on a computer, is never taken for it: the first sector of the file now carries an id written when swap starts, and a mismatch means that swap is gone, said in the log, with a fresh one started once the packages holding its blocks let go. A card swap that could not start at boot because there was no card starts when the card is in. Tested on the computer against a pretend card that is pulled, put back and swapped; not yet on a real card (DEVICE-UNCONFIRMED). A swap file made before this loses its first 1 KB to the header.
+
 ### Fixed
 
 ### Security

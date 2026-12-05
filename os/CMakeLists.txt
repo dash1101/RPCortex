@@ -280,10 +280,11 @@ if(RPC_FEATURE_SD)
         ${OS_ROOT}/core/sdproto.cpp
         ${OS_ROOT}/core/fatro.cpp
         ${OS_ROOT}/sdcard_rp2.cpp
-        ${OS_ROOT}/shell/sd.cpp)
+        ${OS_ROOT}/shell/sd.cpp
+        ${OS_ROOT}/core/swapcard.cpp)
     target_sources(rpcortex_v2 PRIVATE ${RPC_SD_SOURCES})
 
-    # -Os for these four, against the -O3 the rest of an RP2350 image gets.
+    # -Os for these, against the -O3 the rest of an RP2350 image gets.
     #
     # The argument at the top of this file is that RP2350 has flash to spare and
     # the supervisor call is worth 37% of its speed. Neither half applies here.

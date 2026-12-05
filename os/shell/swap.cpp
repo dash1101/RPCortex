@@ -22,6 +22,13 @@
 // the swap file on a card is made once on a computer: any file of the size wanted,
 // e.g. `fallocate -l 4M swap.bin` or `fsutil file createnew swap.bin 4194304`. It is
 // then written in place, sector by sector, never grown or moved.
+//
+// A card can be pulled out while the swap is in use (core/swapcard.h). Reads and
+// writes that need it fail, the pages changed in the cache stay in RAM, and the same
+// card put back carries on with nothing lost. Another card, or the file changed on a
+// computer, is not taken for it: that swap is lost, and a fresh one starts once its
+// blocks have been given up. A card swap that could not start at boot (no card)
+// starts when the card is there and something asks for swap.
 
 #include "command.h"
 #include "out.h"
@@ -35,6 +42,8 @@
 #include "../core/vmem.h"
 #if defined(RPC_HAS_SD) && RPC_HAS_SD
 #include "sdcard.h"
+#include "../core/swapcard.h"
+extern "C" uint32_t rpc_rand32(void);
 #endif
 
 #include <stdio.h>
@@ -43,7 +52,6 @@
 
 #define SWAP_DEFAULT_PATH  "/swap"
 #define SWAP_DEFAULT_KB    256u
-#define SWAP_MAX_EXTENTS   32u
 
 static RpcLock   g_lock;
 static Vm        g_vm;
@@ -51,6 +59,8 @@ static VmFrame  *g_frames;
 static uint8_t  *g_map;
 static char      g_path[64];
 static bool      g_on;
+static bool      g_waiting;          // a card swap from the settings, not started yet (no card)
+static uint32_t  g_waiting_try;
 
 // --- backends ----------------------------------------------------------------------
 
@@ -87,43 +97,40 @@ static bool int_write(void *, uint32_t off, const void *buf, uint32_t n) {
 }
 
 #if defined(RPC_HAS_SD) && RPC_HAS_SD
-static FatRoExtent g_ext[SWAP_MAX_EXTENTS];
-static uint32_t    g_next, g_gen;
-static uint8_t     g_sec[512];
+static SwapCard g_card;
+static bool     g_card_on;
 
-// The sector holding byte `off` of the file.
-static bool sd_lba_of(uint32_t off, uint32_t *lba) {
-    uint32_t s = off / 512;
-    for (uint32_t i = 0; i < g_next; i++) {
-        if (s < g_ext[i].sectors) { *lba = g_ext[i].lba + s; return true; }
-        s -= g_ext[i].sectors;
-    }
-    return false;
+static uint32_t now_ms(void) { return task_now_ms(); }
+static const SwapCardOps kCardOps = {sd_extents, sd_sector_read, sd_sector_write, sd_poll, now_ms};
+
+static bool card_read(void *, uint32_t off, void *buf, uint32_t n) { task_alive(); return swapcard_read(&g_card, off, buf, n); }
+static bool card_write(void *, uint32_t off, const void *buf, uint32_t n) { task_alive(); return swapcard_write(&g_card, off, buf, n); }
+
+static uint32_t dirty_pages(void) {
+    uint32_t n = 0;
+    for (uint32_t i = 0; g_frames && i < VM_FRAMES; i++) n += g_frames[i].page >= 0 && g_frames[i].dirty;
+    return n;
 }
 
-static bool sd_io(uint32_t off, uint8_t *rbuf, const uint8_t *wbuf, uint32_t n) {
-    uint32_t done = 0;
-    while (done < n) {
-        uint32_t at = off + done, lba;
-        if (!sd_lba_of(at, &lba)) return false;
-        uint32_t so = at % 512, k = 512 - so;
-        if (k > n - done) k = n - done;
-        if (rbuf) {
-            if (!sd_sector_read(g_gen, lba, g_sec)) return false;
-            memcpy(rbuf + done, g_sec + so, k);
-        } else {
-            // A part of a sector is read first; a whole one (every page, in
-            // practice: pages are two sectors) is written straight.
-            if (k < 512 && !sd_sector_read(g_gen, lba, g_sec)) return false;
-            memcpy(g_sec + so, wbuf + done, k);
-            if (!sd_sector_write(g_gen, lba, g_sec)) return false;
-        }
-        done += k;
+// Say in the log what the card did during the last call.
+static void card_news(void) {
+    if (!g_card_on) return;
+    switch (swapcard_event(&g_card)) {
+    case SWAPCARD_EV_GONE:
+        log_addf(LOG_K_WARN, "swap: the card with %s was taken out; swap waits for it (%u changed page%s kept in RAM)",
+                 g_path, (unsigned)dirty_pages(), dirty_pages() == 1 ? "" : "s");
+        break;
+    case SWAPCARD_EV_BACK:
+        log_addf(LOG_K_INFO, "swap: the card is back; swap carries on with nothing lost");
+        break;
+    case SWAPCARD_EV_LOST:
+        log_addf(LOG_K_ERR, "swap: a different card, or %s was changed on a computer; what was in swap is gone", g_path);
+        break;
+    default: break;
     }
-    return true;
 }
-static bool card_read(void *, uint32_t off, void *buf, uint32_t n) { return sd_io(off, (uint8_t *)buf, nullptr, n); }
-static bool card_write(void *, uint32_t off, const void *buf, uint32_t n) { return sd_io(off, nullptr, (const uint8_t *)buf, n); }
+#else
+static void card_news(void) {}
 #endif
 
 // --- on and off -------------------------------------------------------------------------
@@ -167,6 +174,9 @@ static uint32_t make_internal(const char *path, uint32_t kb, bool quiet) {
 }
 
 static void release_locked(void) {
+#if defined(RPC_HAS_SD) && RPC_HAS_SD
+    g_card_on = false;
+#endif
     free(g_frames); g_frames = nullptr;
     free(g_map);    g_map = nullptr;
     memset(&g_vm, 0, sizeof(g_vm));
@@ -180,15 +190,22 @@ static bool start_locked(const char *path, uint32_t kb, bool quiet) {
     uint32_t size = 0;
     if (on_card(path)) {
 #if defined(RPC_HAS_SD) && RPC_HAS_SD
-        g_next = sd_extents(path, g_ext, SWAP_MAX_EXTENTS, &size, &g_gen);
-        if (!g_next || g_next > SWAP_MAX_EXTENTS) {
+        // A new id at every start: a card that held an earlier swap is never taken for this one.
+        uint8_t id[8];
+        uint32_t a = rpc_rand32(), b = rpc_rand32();
+        memcpy(id, &a, 4); memcpy(id + 4, &b, 4);
+        const char *why = "";
+        if (!swapcard_open(&g_card, &kCardOps, path, id, &size, &why)) {
             if (!quiet) {
-                if (!g_next) out_err("%s is not a file on the card (make it on a computer; 'swap' help).", path);
-                else out_err("%s is in more than %u pieces on the card; copy it again onto a less full card.",
-                             path, (unsigned)SWAP_MAX_EXTENTS);
+                if (!sd_present()) out_err("There is no card in the slot.");
+                else if (strstr(why, "pieces"))
+                    out_err("%s is in more than %u pieces on the card; copy it again onto a less full card.",
+                            path, (unsigned)SWAPCARD_MAX_EXTENTS);
+                else out_err("%s: %s (make it on a computer; see 'help swap').", path, why);
             }
             return false;
         }
+        g_card_on = true;
         be = VmBackend{nullptr, card_read, card_write};
 #else
         if (!quiet) out_err("This image has no microSD support.");
@@ -214,41 +231,93 @@ static bool start_locked(const char *path, uint32_t kb, bool quiet) {
 
 // --- what the rest of the OS and the ABI call --------------------------------------------
 
+// Keep the swap usable: start a card swap that was waiting for its card, and start
+// afresh on a lost one once nothing holds a block of it. Called with the lock held.
+static void tend_locked(void) {
+    if (!g_on && g_waiting) {
+        uint32_t now = task_now_ms();
+        if (g_waiting_try && now - g_waiting_try < 1000) return;
+        g_waiting_try = now ? now : 1;
+        char path[64];                    // start_locked writes g_path itself
+        snprintf(path, sizeof(path), "%s", g_path);
+        if (start_locked(path, (uint32_t)atoi(reg_get("Swap.SizeKB", "256")), true)) {
+            g_waiting = false;
+            log_addf(LOG_K_INFO, "swap: the card is in; swap started on %s", g_path);
+        }
+        return;
+    }
+#if defined(RPC_HAS_SD) && RPC_HAS_SD
+    if (g_on && g_card_on && g_card.state == SWAPCARD_LOST && vm_stats(&g_vm).blocks == 0) {
+        char path[64];
+        snprintf(path, sizeof(path), "%s", g_path);
+        release_locked();
+        snprintf(g_path, sizeof(g_path), "%s", path);
+        g_waiting = true;
+        g_waiting_try = 0;
+        tend_locked();
+    }
+#endif
+}
+
 int swap_alloc(uint32_t bytes, int owner) {
     LockGuard _l(&g_lock);
+    tend_locked();
     if (!g_on) return -3;
+#if defined(RPC_HAS_SD) && RPC_HAS_SD
+    if (g_card_on) {
+        swapcard_check(&g_card);
+        card_news();
+        if (g_card.state != SWAPCARD_OK) return -3;     // no card, or a lost swap still in use
+    }
+#endif
     return vm_alloc(&g_vm, bytes, owner);
 }
 int swap_free(int h, int owner) {
     LockGuard _l(&g_lock);
     if (!g_on || h < 0 || h >= (int)VM_MAX_BLOCKS || !g_vm.blocks[h].used || g_vm.blocks[h].owner != owner)
         return 0;
-    return vm_free(&g_vm, h) ? 1 : 0;
+    int r = vm_free(&g_vm, h) ? 1 : 0;
+    tend_locked();
+    return r;
 }
 int32_t swap_io(int h, int owner, uint32_t off, void *rbuf, const void *wbuf, uint32_t n) {
     LockGuard _l(&g_lock);
     if (!g_on || h < 0 || h >= (int)VM_MAX_BLOCKS || !g_vm.blocks[h].used || g_vm.blocks[h].owner != owner)
         return -1;
-    return rbuf ? vm_read(&g_vm, h, off, rbuf, n) : vm_write(&g_vm, h, off, wbuf, n);
+    int32_t r = rbuf ? vm_read(&g_vm, h, off, rbuf, n) : vm_write(&g_vm, h, off, wbuf, n);
+    card_news();
+    return r;
 }
 // A package's blocks, when it is unloaded (apps.cpp).
 void swap_free_owner(int owner) {
     LockGuard _l(&g_lock);
     if (g_on) vm_free_owner(&g_vm, owner);
+    tend_locked();
 }
 
 void swap_boot(void) {
     const char *p = reg_get("Swap.Path", "");
     if (!p[0]) return;
     LockGuard _l(&g_lock);
-    if (!start_locked(p, (uint32_t)atoi(reg_get("Swap.SizeKB", "256")), true))
+    if (start_locked(p, (uint32_t)atoi(reg_get("Swap.SizeKB", "256")), true)) return;
+    if (on_card(p)) {
+        // Most likely no card yet: start when there is one (tend_locked).
+        snprintf(g_path, sizeof(g_path), "%s", p);
+        g_waiting = true;
+        log_addf(LOG_K_WARN, "swap: no card with %s yet; swap starts when it is there", p);
+    } else {
         log_addf(LOG_K_WARN, "swap: %s could not be started", p);
+    }
 }
 
 // --- the command ----------------------------------------------------------------------------
 
 static void status(void) {
     LockGuard _l(&g_lock);
+    if (!g_on && g_waiting) {
+        out_multi("  Swap      %s (microSD), waiting for the card: it starts when the card is in.", g_path);
+        return;
+    }
     if (!g_on) {
         out_multi("  Swap is off. 'sudo swap on' starts it on internal flash (%s, %u KB),",
                   SWAP_DEFAULT_PATH, (unsigned)SWAP_DEFAULT_KB);
@@ -262,6 +331,21 @@ static void status(void) {
     out_multi("  Cache     %u KB of RAM; %u hits, %u misses, %u pages written back",
               (unsigned)(VM_FRAMES * VM_PAGE / 1024), (unsigned)s.hits, (unsigned)s.misses,
               (unsigned)s.writebacks);
+#if defined(RPC_HAS_SD) && RPC_HAS_SD
+    if (g_card_on) {
+        swapcard_check(&g_card);
+        card_news();
+        if (g_card.state == SWAPCARD_GONE)
+            out_multi("  Card      taken out %u s ago. Put it back to carry on; %u changed page%s wait in RAM.",
+                      (unsigned)((task_now_ms() - g_card.gone_at) / 1000), (unsigned)dirty_pages(),
+                      dirty_pages() == 1 ? "" : "s");
+        else if (g_card.state == SWAPCARD_LOST)
+            out_multi("  Card      not the one this swap was on; what was in swap is gone. It starts afresh once the packages using it let go.");
+        else if (g_card.gone_count)
+            out_multi("  Card      taken out and put back %u time%s, nothing lost.",
+                      (unsigned)g_card.back_count, g_card.back_count == 1 ? "" : "s");
+    }
+#endif
 }
 
 static int self_test(uint32_t kb) {
@@ -317,6 +401,7 @@ static int cmd_swap(int argc, char **argv) {
             return 1;
         }
         release_locked();
+        g_waiting = false;
         reg_set("Swap.Path", "");
         persist_save_registry();
         out_ok("Swap off. The file stays; 'rm' it to have the space back.");
