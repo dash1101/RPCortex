@@ -8,7 +8,7 @@ good notes is in `RELEASING.md`.
 
 ## Unreleased
 
-Summary: 
+Summary: Swap memory on flash or a card, a Pico W image with Bluetooth Classic beside SSH, a feature manager, a build-time check on every package, windows that follow an SSH resize, and restarts over SSH that finish and keep the session.
 
 ### New
 
