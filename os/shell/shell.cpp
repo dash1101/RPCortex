@@ -76,6 +76,7 @@ void ps_register(void);
 void log_register(void);
 void usbdrive_register(void);
 void ssh_register(void);           // sshc.cpp, or ssh_off.cpp
+void swap_register(void);          // swap.cpp
 void hid_register(void);
 void stock_register(void);
 void stock_install_once(void);
@@ -762,6 +763,7 @@ void shell_register_builtins(void) {
     log_register();         // logdump
     usbdrive_register();    // usbdrive — offer the filesystem over USB, or do not
     ssh_register();         // ssh — the client, and `ssh server`
+    swap_register();        // swap — a swap file for memory that does not fit in RAM
     hid_register();         // hid / badusb — the USB keyboard
     sd_register();          // sd — the memory card, browsed at /sd
     jobs_register();        // startup / task / service / watch

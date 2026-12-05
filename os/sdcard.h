@@ -97,4 +97,13 @@ void sd_info(SdInfo *out);
 // controller ((gpio / 8) % 2), CS on any free pin. A mounted card is let go first.
 const char *sd_set_pins(int cs, int sck, int mosi, int miso);
 
+// A file on the card as raw sectors, for writing inside it in place (the swap file,
+// shell/swap.cpp: its size is fixed, so overwriting its own sectors touches nothing
+// else on the volume). `gen` is the mount generation: a card swapped for another
+// changes it, and the caller must stop using the sectors it was given.
+#include "fatro.h"
+uint32_t sd_extents(const char *path, FatRoExtent *out, uint32_t max, uint32_t *size, uint32_t *gen);
+bool     sd_sector_read(uint32_t gen, uint32_t lba, void *buf512);
+bool     sd_sector_write(uint32_t gen, uint32_t lba, const void *buf512);
+
 #endif  // RPC_SDCARD_H

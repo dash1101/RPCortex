@@ -200,3 +200,7 @@ fw_nfc_select
 fw_nfc_exchange
 fw_http_request
 fw_task_list
+fw_vm_alloc
+fw_vm_free
+fw_vm_read
+fw_vm_write

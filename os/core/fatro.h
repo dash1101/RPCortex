@@ -161,4 +161,19 @@ void fatro_cursor_init(FatRoCursor *c);
 uint32_t fatro_read(FatRo *f, const FatRoEntry *e, FatRoCursor *cur,
                     uint32_t off, void *buf, uint32_t len);
 
+// Where a file's bytes are on the card, as runs of consecutive sectors, so a caller
+// can read and WRITE inside the file without going through the filesystem. What the
+// swap file on a card uses (shell/swap.cpp): its size never changes, so overwriting
+// its own sectors in place cannot disturb anything else on the volume.
+//
+// Returns the number of runs written to `out`, or 0 when the file cannot be mapped
+// (not mounted, a directory, an empty file, a broken chain). A file in more than
+// `max` pieces returns max + 1: too fragmented for the caller, whose table is that
+// size. Only the clusters the file's size covers are listed.
+struct FatRoExtent {
+    uint32_t lba;          // absolute sector
+    uint32_t sectors;
+};
+uint32_t fatro_extents(FatRo *f, const FatRoEntry *e, FatRoExtent *out, uint32_t max);
+
 #endif  // RPC_FATRO_H

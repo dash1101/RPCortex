@@ -488,3 +488,33 @@ void sd_info(SdInfo *out) {
 }
 
 #endif  // RPC_HAS_SD
+
+// --- raw sectors of one file (the swap file) -----------------------------------------
+//
+// DEVICE-UNCONFIRMED: written against the same sd_write_block the host tests drive
+// (sdproto_test) and the same extent walk fatro_test checks, but not yet run against
+// a card on a board.
+
+uint32_t sd_extents(const char *path, FatRoExtent *out, uint32_t max, uint32_t *size, uint32_t *gen) {
+    LockGuard _sd(&g_sd_lock);
+    if (!ready_locked()) return 0;
+    FatRoEntry e;
+    if (!fatro_stat(&g_fs, inside(path), &e) || e.is_dir) return 0;
+    if (size) *size = e.size;
+    if (gen) *gen = g_mount_gen;
+    return fatro_extents(&g_fs, &e, out, max);
+}
+
+bool sd_sector_read(uint32_t gen, uint32_t lba, void *buf) {
+    LockGuard _sd(&g_sd_lock);
+    if (!ready_locked() || gen != g_mount_gen) return false;
+    if (!sd_read_block(&g_card, lba, buf)) return false;
+    g_blocks_read++;
+    return true;
+}
+
+bool sd_sector_write(uint32_t gen, uint32_t lba, const void *buf) {
+    LockGuard _sd(&g_sd_lock);
+    if (!ready_locked() || gen != g_mount_gen) return false;
+    return sd_write_block(&g_card, lba, buf);
+}

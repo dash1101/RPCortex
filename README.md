@@ -89,6 +89,7 @@ Pico W since December 2026.
 | Bluetooth Classic: `bt scan classic` | | build it in | | yes |
 | Bluetooth audio: `btaudio` to a speaker | | build it in, without microSD | | yes |
 | Add-on drivers: NFC, iButton, sub-GHz, LoRa | build it in | build it in | yes | yes |
+| Swap: memory in a file on flash or a card (`swap`) | yes | yes | yes | yes |
 | Packages sandboxed by the memory protection unit | | | yes | yes |
 | Packages run from flash (large ones, Nova D1) | | | yes | yes |
 | A/B firmware slots, try before you keep | | | yes | yes |

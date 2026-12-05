@@ -60,6 +60,7 @@ bool fs_accounts_check(void);
 void jobs_run_startup(void);
 void jobs_start_services(void);
 void sshd_boot(void);
+void swap_boot(void);
 void blelink_boot(void);
 void network_lock_boot(void);
 bool safeboot_consume(char *staged, uint32_t cap);
@@ -133,6 +134,7 @@ static int shell_task(void *) {
         out_multi("  Reboot normally to bring them back.");
     } else {
         stock_install_once();    // first boot only; a removed package stays removed
+        swap_boot();             // before the packages, which may use it as they load
         pkg_load_installed();    // installed packages' commands go live
         jobs_start_services();
         jobs_run_startup();

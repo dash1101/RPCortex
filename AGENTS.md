@@ -452,6 +452,11 @@ D1's workers do this, on either core), and `link`'s `EXEC`. So:
   The updater and `rpc flash` refuse another board's image: a Pico 2 and a Pico 2 W
   are the same chip, and the wrong one boots, counts as started, then dies, which
   the recovery ladder never sees.
+- **littlefs rewrites a file from the point of a change to its end.** A file is a
+  chain it can only append to, so overwriting bytes in the middle of a 256 KB file
+  rewrites up to 256 KB: seconds of flash work under the filesystem lock with no
+  yield. The first swap file did that and the watchdog restarted a Pico 2. Anything
+  written in place goes in small files (the swap is a folder of 4 KB chunks).
 - **Every package is checked when it is built** (`tools/pkgcheck.py`, in
   rpc_add_app; the package index runs it too): no symbol outside
   os/abi_symbols.txt, no relocation the loader does not apply, no cpsid/msr/svc/bkpt,

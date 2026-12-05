@@ -801,6 +801,55 @@ bool storage_truncate(const char *path, uint32_t size) {
     return ok;
 }
 
+struct RwFile { lfs_file_t f; uint32_t size; };
+
+void *storage_open_rw(const char *path, uint32_t *size) {
+    if (!path || SD_ROUTE(path)) return nullptr;
+    LockGuard _fs(&g_fs_lock);
+    if (!g_mounted) return nullptr;
+    RwFile *h = (RwFile *)malloc(sizeof(RwFile));
+    if (!h) return nullptr;
+    if (lfs_file_open(&g_lfs, &h->f, path, LFS_O_RDWR) < 0) { free(h); return nullptr; }
+    lfs_soff_t sz = lfs_file_size(&g_lfs, &h->f);
+    if (sz <= 0) { lfs_file_close(&g_lfs, &h->f); free(h); return nullptr; }
+    h->size = (uint32_t)sz;
+    if (size) *size = h->size;
+    return h;
+}
+
+static bool rw_at(RwFile *h, uint32_t off, void *rbuf, const void *wbuf, uint32_t n) {
+    if (!h || off > h->size || n > h->size - off) return false;
+    LockGuard _fs(&g_fs_lock);
+    if (!g_mounted) return false;
+    if (lfs_file_seek(&g_lfs, &h->f, (lfs_soff_t)off, LFS_SEEK_SET) < 0) return false;
+    lfs_ssize_t r = rbuf ? lfs_file_read(&g_lfs, &h->f, rbuf, n)
+                         : lfs_file_write(&g_lfs, &h->f, wbuf, n);
+    return r == (lfs_ssize_t)n;
+}
+
+bool storage_rw_read(void *h, uint32_t off, void *buf, uint32_t n) {
+    return rw_at((RwFile *)h, off, buf, nullptr, n);
+}
+
+bool storage_rw_write(void *h, uint32_t off, const void *buf, uint32_t n) {
+    return rw_at((RwFile *)h, off, nullptr, buf, n);
+}
+
+bool storage_rw_sync(void *h) {
+    if (!h) return false;
+    LockGuard _fs(&g_fs_lock);
+    return g_mounted && lfs_file_sync(&g_lfs, &((RwFile *)h)->f) >= 0;
+}
+
+void storage_close_rw(void *h) {
+    if (!h) return;
+    {
+        LockGuard _fs(&g_fs_lock);
+        if (g_mounted) lfs_file_close(&g_lfs, &((RwFile *)h)->f);
+    }
+    free(h);
+}
+
 bool storage_stat(const char *path, bool *is_dir, uint32_t *size) {
 #if defined(RPC_HAS_SD) && RPC_HAS_SD
     if (sd_owns_path(path)) return sd_stat(path, is_dir, size);

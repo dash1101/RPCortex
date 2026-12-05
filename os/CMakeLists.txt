@@ -171,6 +171,8 @@ add_executable(rpcortex_v2
     ${OS_ROOT}/shell/pkgfetch.cpp
     ${OS_ROOT}/shell/update_net.cpp
     ${OS_ROOT}/shell/featurescmd.cpp
+    ${OS_ROOT}/shell/swap.cpp
+    ${OS_ROOT}/core/vmem.cpp
     ${OS_ROOT}/core/httpfetch.cpp
     ${OS_ROOT}/core/httpparse.cpp
     ${OS_ROOT}/shell/ps.cpp

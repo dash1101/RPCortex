@@ -612,6 +612,34 @@ static void test_fat32(void) {
     ck(fatro_read(&f, &e, nullptr, 4000, part_buf, sizeof(part_buf)) == 0,
        "and past the end entirely, nothing");
 
+    // Where the file is, for writing in place (the swap file on a card). Reading
+    // the runs straight off the device has to give the file back, and nothing
+    // past its size may be listed.
+    {
+        FatRoExtent ext[16];
+        uint32_t runs = fatro_extents(&f, &e, ext, 16);
+        ck(runs >= 2 && runs <= 8, "a scattered file maps to several runs");
+        std::string back;
+        uint32_t secs = 0;
+        for (uint32_t i = 0; i < runs; i++) {
+            secs += ext[i].sectors;
+            for (uint32_t k = 0; k < ext[i].sectors; k++) {
+                uint8_t sec[512];
+                dev_read(&dev, ext[i].lba + k, sec);
+                back.append((const char *)sec, 512);
+            }
+        }
+        back.resize(e.size);
+        ck(back == big, "the runs, read off the device, are the file");
+        ck(secs == 8, "exactly the clusters its size covers");
+        ck(fatro_extents(&f, &e, ext, 1) == 2, "more pieces than the table holds says so (max + 1)");
+        FatRoEntry w;
+        ck(fatro_stat(&f, "/capture-2026-07-04.wav", &w), "stat the contiguous file");
+        ck(fatro_extents(&f, &w, ext, 16) == 1 && ext[0].sectors == 2, "a contiguous file is one run");
+        FatRoEntry d;
+        ck(fatro_stat(&f, "/DCIM", &d) && fatro_extents(&f, &d, ext, 16) == 0, "a directory is not mapped");
+    }
+
     ck(fatro_stat(&f, "/DCIM/SUB/DEEP.TXT", &e), "two levels of subdirectory");
     ck(read_all(f, e) == deep, "and the file down there reads");
     ck(fatro_stat(&f, "/capture-2026-07-04.wav", &e), "a long name resolves as a path");

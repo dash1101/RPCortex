@@ -61,6 +61,7 @@ enum CmdForms : uint8_t {
     FORMS_RUN,          // run of a package, where packages run with the OS's privileges
     FORMS_BT,           // bt link on|off
     FORMS_NETWORK,      // network: all but status
+    FORMS_SWAP,         // swap: on and off (status and test are anyone's)
     FORMS_COUNT
 };
 

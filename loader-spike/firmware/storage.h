@@ -75,6 +75,16 @@ uint32_t storage_total_bytes(void);   // the whole filesystem partition, for df
 // wherever it ends: the last sector of a dropped file is padded, and the real
 // length is only known from a directory entry that may arrive after the data.
 bool     storage_truncate(const char *path, uint32_t size);
+// A file kept open to be read and overwritten in place, at any offset inside its
+// size, which never changes: the swap file (os/shell/swap.cpp). One open for the
+// whole time it is used, so a page written is not a metadata commit each time;
+// littlefs still copies each block it rewrites, which is what spreads the wear.
+// Internal flash only. Null when the file is missing, a directory or on the card.
+void    *storage_open_rw(const char *path, uint32_t *size);
+bool     storage_rw_read(void *h, uint32_t off, void *buf, uint32_t n);
+bool     storage_rw_write(void *h, uint32_t off, const void *buf, uint32_t n);
+bool     storage_rw_sync(void *h);
+void     storage_close_rw(void *h);
 
 // Bumped by every operation that changes the filesystem.
 //

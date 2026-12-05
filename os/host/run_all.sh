@@ -75,6 +75,7 @@ declare -A SRC=(
     [ptrcheck_test]="$CORE/ptrcheck.cpp $CORE/task.cpp $CORE/blackbox.cpp host_task_stub.cpp"
     [excframe_test]="$CORE/excframe.cpp"
     [tui_test]="$CORE/tui.cpp"
+    [vmem_test]="$CORE/vmem.cpp"
     [tuilist_test]="$CORE/tuilist.cpp $CORE/tui.cpp"
     [rps_test]="$CORE/rps.cpp"
     [b64_test]="$CORE/b64.cpp"

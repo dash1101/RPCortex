@@ -1950,6 +1950,38 @@ void __aeabi_d2f(void);
 struct ApiSymbol { const char *name; uint32_t addr; };
 #define SYM(fn) { #fn, (uint32_t)(uintptr_t)(void *)&fn }
 
+// --- memory in the swap file (API 1.31) -------------------------------------------------
+//
+// A package's blocks are held under its image, so a package can reach only its own and
+// all of them go when it is unloaded (apps.cpp). shell/swap.cpp has the rest.
+int apps_swap_owner(const void *image);
+int swap_alloc(uint32_t bytes, int owner);
+int swap_free(int h, int owner);
+int32_t swap_io(int h, int owner, uint32_t off, void *rbuf, const void *wbuf, uint32_t n);
+
+static int vm_owner(void) {
+    void *o = task_shell()->app_owner;
+    return o ? apps_swap_owner(o) : -1;
+}
+extern "C" int fw_vm_alloc(uint32_t bytes) {
+    task_alive();
+    if (vm_owner() < 0) return -4;
+    return swap_alloc(bytes, vm_owner());
+}
+extern "C" int fw_vm_free(int h) {
+    return vm_owner() < 0 ? 0 : swap_free(h, vm_owner());
+}
+extern "C" int fw_vm_read(int h, uint32_t off, void *buf, uint32_t n) {
+    task_alive();
+    if (vm_owner() < 0 || !ok_w(buf, n)) return -1;
+    return (int)swap_io(h, vm_owner(), off, buf, nullptr, n);
+}
+extern "C" int fw_vm_write(int h, uint32_t off, const void *buf, uint32_t n) {
+    task_alive();
+    if (vm_owner() < 0 || !ok_r(buf, n)) return -1;
+    return (int)swap_io(h, vm_owner(), off, nullptr, buf, n);
+}
+
 static const ApiSymbol kSymbols[] = {
     SYM(fw_printf),
     SYM(fw_millis),
@@ -2168,6 +2200,12 @@ static const ApiSymbol kSymbols[] = {
 
     // API 1.29 — the task list, for a task manager.
     SYM(fw_task_list),
+
+    // API 1.31 — memory in the swap file (`swap`).
+    SYM(fw_vm_alloc),
+    SYM(fw_vm_free),
+    SYM(fw_vm_read),
+    SYM(fw_vm_write),
 };
 static const uint32_t kSymbolCount = sizeof(kSymbols) / sizeof(kSymbols[0]);
 

@@ -23,7 +23,7 @@ extern "C" {
 // MINOR: a symbol added — older-minor apps still run (everything they want is
 //        present); newer-minor apps refused (they may want something absent).
 #define RPC_API_MAJOR 1
-#define RPC_API_MINOR 30
+#define RPC_API_MINOR 31
 
 typedef struct {
     uint32_t magic;          // RPC_APP_MAGIC
@@ -1044,6 +1044,25 @@ int fw_task_list(FwTaskInfo *out, int max);
 // the person running it could. It returns 1 when asked, 0 for a task that is not
 // theirs (or no such task), and -1 for one nothing may stop (the idle task, the
 // shell, a task already finished).
+
+// --- memory in the swap file (API 1.31) --------------------------------------------
+//
+// For data too big to keep in RAM: a block of `bytes` in the board's swap file
+// (`swap`), read and written through a small cache the OS keeps. Pages are 1 KB and
+// only the ones in use are in RAM, so a 200 KB block costs about what reading it a
+// page at a time does. Written pages go back to the file only when they changed.
+//
+// fw_vm_alloc returns a handle, or a negative number: -1 no room in the swap file,
+// -2 no handle free, -3 swap is off ('sudo swap on'), -4 not from a package. A
+// package reaches only its own blocks, and all of them are freed when it is unloaded
+// (an on-demand package: when its command ends). fw_vm_read and fw_vm_write move
+// bytes inside a block and return how many, or -1 (a bad handle, a range past the
+// end of the block, the swap file failing). Slower than RAM: a miss is a flash or
+// card read. Keep what is touched constantly in RAM and the bulk here.
+int fw_vm_alloc(uint32_t bytes);
+int fw_vm_free(int h);
+int fw_vm_read(int h, uint32_t off, void *buf, uint32_t n);
+int fw_vm_write(int h, uint32_t off, const void *buf, uint32_t n);
 
 #ifdef __cplusplus
 }

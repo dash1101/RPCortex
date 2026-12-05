@@ -72,8 +72,15 @@ static LoadedApp *find(const char *name) {
 //
 // (Commands are removed by whoever already knows whether the package became
 // resident; this is only the part every caller shares.)
+// swap.cpp's; this default is for builds without it (the host suites).
+__attribute__((weak)) void swap_free_owner(int) {}
+
+// The owner id a package's swap blocks are held under (api.cpp hands out the same).
+int apps_swap_owner(const void *image) { return (int)((uintptr_t)image & 0x7FFFFFFF); }
+
 static void unload_image(LoadedApp *a) {
     detach_forget_owner(a->image);
+    swap_free_owner(apps_swap_owner(a->image));
     app_unload(a);
 }
 

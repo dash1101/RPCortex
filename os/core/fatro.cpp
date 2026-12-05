@@ -604,3 +604,25 @@ uint32_t fatro_read(FatRo *f, const FatRoEntry *e, FatRoCursor *cur,
     }
     return done;
 }
+
+uint32_t fatro_extents(FatRo *f, const FatRoEntry *e, FatRoExtent *out, uint32_t max) {
+    if (!f->mounted || !e || e->is_dir || !e->size || !out || !max) return 0;
+    const uint32_t csize = (uint32_t)f->spc * FATRO_SECTOR;
+    uint32_t need = (e->size + csize - 1) / csize;      // clusters the size covers
+    uint32_t cluster = e->first_cluster;
+    uint32_t n = 0;
+    for (uint32_t i = 0; i < need; i++) {
+        if (cluster < 2 || cluster > f->clusters + 1) return 0;     // chain broken
+        uint32_t lba = cluster_lba(f, cluster);
+        if (n && out[n - 1].lba + out[n - 1].sectors == lba) {
+            out[n - 1].sectors += f->spc;
+        } else {
+            if (n == max) return max + 1;
+            out[n].lba = lba;
+            out[n].sectors = f->spc;
+            n++;
+        }
+        if (i + 1 < need) cluster = fat_next(f, cluster);
+    }
+    return n;
+}
