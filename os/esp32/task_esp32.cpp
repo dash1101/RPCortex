@@ -213,7 +213,7 @@ extern "C" uint32_t task_main_stack_size(void) { return CONFIG_ESP_MAIN_TASK_STA
 
 extern "C" uint32_t task_main_stack_headroom(void) {
     // From the stack's low end, which FreeRTOS knows, to where this frame is.
-    uint8_t *floor = pxTaskGetStackStart(nullptr);
+    uint8_t *floor = (uint8_t *)xTaskGetStackStart(nullptr);
     uint8_t *sp = (uint8_t *)esp_cpu_get_sp();
     return sp > floor ? (uint32_t)(sp - floor) : 0;
 }
