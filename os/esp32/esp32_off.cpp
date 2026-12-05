@@ -17,6 +17,7 @@
 #include "rollback.h"
 #include "pkgrepo.h"
 #include "httproute.h"
+#include "netport.h"
 #include "clockuse.h"
 
 static int not_yet(int, char **) {
@@ -36,22 +37,7 @@ void power_register(void) {
                            nullptr, LEVEL_ADMIN};
     cmd_register(&c);
 }
-void http_register(void) {
-    static const Command cr{"runurl", "fetch a script and run it", not_yet, nullptr};
-    static const Command c{"wget", "download a file over HTTP", not_yet, nullptr};
-    static const Command c2{"curl", "fetch a URL and print it (-I headers, -X, -d, -H)",
-                            not_yet, nullptr};
-    cmd_register(&cr);
-    cmd_register(&c);
-    cmd_register(&c2);
-}
 int update_variants(void) { return not_yet(0, nullptr); }
-
-// Downloading packages needs a network, and running them needs the Xtensa slice
-// of a package (ESP32.md, step 6). `pkg install <file>` still reads the file.
-int pkg_fetch_update(void) { return not_yet(0, nullptr); }
-int pkg_fetch_install(const char *) { return not_yet(0, nullptr); }
-int pkg_fetch_upgrade(void) { return not_yet(0, nullptr); }
 
 // --- boot hooks main.cpp calls ----------------------------------------------------
 // Nothing to report: there are no over-the-air updates here yet.
@@ -92,6 +78,11 @@ int power_source(void) { return -1; }
 // on the Picos is USB's DTR. On this board DTR drives the chip's boot pins, so
 // the bridge waits for a design of its own; until then the image cannot bridge.
 bool bridge_available(void) { return false; }
+bool bridge_transport_get(HttpTransport *) { return false; }
+const char *bridge_last_detail(void) { return ""; }
+void bridge_no_route(void) { out_err("No network. Join one with 'wifi connect'."); }
+bool netport_transport_get(HttpTransport *) { return false; }
+const char *netport_last_detail(void) { return ""; }
 bool bridge_offered(void) { return false; }
 bool bridge_set_offer(bool) { return false; }
 void bridge_start(void) {}

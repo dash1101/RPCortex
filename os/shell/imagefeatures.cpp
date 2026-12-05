@@ -75,15 +75,19 @@ bool feature_board_can(Feature f) {
 
 int feature_missing(Feature f) {
 #if defined(RPC_PORT_PENDING)
-    // A port still being brought up (the ESP32-S3, ESP32.md). The board has the
-    // hardware and the OS does not drive it yet, which is neither "built
-    // without" nor "no hardware". The exception is Bluetooth Classic, which the
-    // S3 does not have at all.
-    if (f == FEAT_BT_CLASSIC || f == FEAT_BT_AUDIO)
+    // A port still being brought up (the ESP32-S3, ESP32.md). For what it does
+    // not drive yet the board has the hardware and the OS cannot use it, which
+    // is neither "built without" nor "no hardware". Bluetooth Classic the S3
+    // does not have at all. Wi-Fi and SSH are ported, and a custom image
+    // without them gets the ordinary answers below.
+    if (f == FEAT_BT_CLASSIC || f == FEAT_BT_AUDIO) {
         out_err("This board's Bluetooth is LE only; it has no Bluetooth Classic.");
-    else
+        return 1;
+    }
+    if (f == FEAT_BLUETOOTH || f == FEAT_SD || f == FEAT_PERIPHERALS) {
         out_err("%s", RPC_PORT_PENDING);
-    return 1;
+        return 1;
+    }
 #endif
     const char *why = "This image was built without that feature.";
     switch (f) {

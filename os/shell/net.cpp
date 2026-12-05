@@ -714,6 +714,9 @@ static int wifi_autoconnect(bool quiet, bool persist = true);
 
 #if defined(PICO_ON_DEVICE) && PICO_ON_DEVICE
   #define NET_NOINIT __attribute__((section(".uninitialized_data.rpcnet")))
+#elif defined(ESP_PLATFORM)
+  #include "esp_attr.h"
+  #define NET_NOINIT __NOINIT_ATTR
 #else
   #define NET_NOINIT
 #endif
