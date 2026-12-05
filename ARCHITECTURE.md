@@ -473,7 +473,8 @@ in the layer being fixed.
 9. ~~Automatic crash-log-to-flash~~ — `/os/crash.log`, written at boot after a
    bad shutdown; unconfirmed on a board
 10. **The ESP32-S3 port** — `core/` moves unchanged; the context switch, storage
-    and network layers do not
+    and network layers do not. ESP32.md has the board, the layer-by-layer plan and
+    the order of work
 
 Preemption sat directly behind the fetcher rather than after it in spirit only:
 a runaway package was a reboot, and that stops being a rare annoyance the moment
