@@ -474,7 +474,8 @@ in the layer being fixed.
    bad shutdown; unconfirmed on a board
 10. **The ESP32-S3 port** — `core/` moves unchanged; the context switch, storage
     and network layers do not. ESP32.md has the board, the layer-by-layer plan and
-    the order of work
+    the order of work. Started: a shell, files and accounts boot on the board
+    (`os/esp32/`); tasks are FreeRTOS tasks passing one turn between them
 
 Preemption sat directly behind the fetcher rather than after it in spirit only:
 a runaway package was a reboot, and that stops being a rare annoyance the moment

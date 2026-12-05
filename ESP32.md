@@ -63,13 +63,59 @@ honest (anything the host build needs a stub for is platform code).
    backing the board up first.
 2. **The HAL boundary on the RP2 side**, with no behaviour change: move the 43
    files' platform calls behind `os/hal/`. The four boards' pretest proves nothing
-   moved.
-3. **ESP-IDF build**: `./build.sh esp32s3` drives `idf.py` with the same feature
-   table (`tools/features.py` gains the board), producing a merged image that
-   `rpc flash` already knows how to write.
-4. **A console and a shell on the S3**, cooperative tasks, littlefs, no network:
-   the host suites' code running on the chip.
-5. **Wi-Fi and the network layer**, then SSH and TLS (which come with it).
+   moved. Not done yet. Until it is, the ESP32 build answers the Pico SDK calls
+   the shared files still make from `os/esp32/compat/` (below), which is also the
+   list of what the HAL has to cover.
+3. **ESP-IDF build** (done, 2026-12-05): `./build.sh esp32s3` runs `idf.py` on
+   the project in `os/esp32/` (build directory and generated sdkconfig in
+   `os/build_esp32s3/`, nothing fetched) and writes a merged image for offset 0,
+   `out/rpcortex-v2-esp32s3.bin`. The first one: a 468 KB app in a 4032 KB
+   partition, 532 KB merged. Not yet in the feature table: `tools/features.py`
+   does not know the board, and `--with`/`--without` are refused for it.
+4. **A console and a shell on the S3** (done, first pass, seen on the board
+   2026-12-05): boot banner, POST, first-run setup, login, and the shell on UART0
+   (the CH343 port) at 115200. Checked on the board: `ver`, `help`, `echo`, `ls`,
+   `cat`, `cp`, `rm`, `mkdir`, `tree`, `wc` through a pipe, `>` redirection,
+   `meminfo`, `sysinfo`, `fetch`, `ps`, `bg`, `date set`, `sudo`, Ctrl+C, `reboot`
+   and `logdump`. Files, accounts and settings survive a reflash of the app.
+   `sudo failboot 2` gave a maintenance start on the next boot, so the boot-strike
+   count, the log ring and the clock survive a restart as on the Picos. How it is
+   put together:
+   - **Tasks** (`os/esp32/task_esp32.cpp`): each OS task is a FreeRTOS task
+     blocked on its own semaphore, and a switch gives the next one its turn and
+     waits for its own: the same one-at-a-time scheduler, with no Xtensa context
+     switch to write. All OS tasks run on core 0; core 1 is left to ESP-IDF. A
+     finished task's FreeRTOS task is deleted when its slot is reused (twelve
+     `bg` jobs in a row left free memory where it was).
+   - **Storage**: the same littlefs and `storage.cpp`, on the 8 MB `rpcfs`
+     partition through `esp_partition`; writes outside it are refused.
+   - **The rest of the platform** (`os/esp32/platform_esp32.cpp`): the clock,
+     keys from the UART driver, the watchdog's scratch registers in RTC memory,
+     the task watchdog fed by the scheduler (16 s, a panic and a restart), the
+     hardware random number generator with the bootloader's entropy source on,
+     and the factory MAC as the board's unique ID.
+   - **Memory**, measured at the prompt: 8569 KB of heap, 8474 KB free; the
+     PSRAM is one 8063 KB block, and the chip's own RAM about 400 KB free in
+     pieces (the largest 203 KB).
+   - **Not there yet, and each says so** (`os/esp32/esp32_off.cpp` and the same
+     stand-ins a Pico image without a feature uses): Wi-Fi, SSH, Bluetooth, the
+     microSD card and the add-on drivers, `update`, `power`, the CPU clock
+     (`pulse`), the USB drive and keyboard, `wget`/`curl`, the network bridge,
+     and packages (an ARM package is refused before anything runs).
+   - **Known gaps**: `ps` shows no stack use for spawned tasks (each runs on a
+     16 KB FreeRTOS stack, not the one the scheduler allocated, which is
+     allocated and unused); there is no preemption, so a task that never yields
+     is ended by the watchdog restart (DEVICE-UNCONFIRMED: no hang was provoked);
+     `bootloader` (the ROM's download mode) is DEVICE-UNCONFIRMED; opening the
+     CH343 port restarts the board, because its DTR and RTS lines drive the boot
+     and reset pins (a console has to be opened with both held low, and still
+     restarts it once). `rpc term`, `rpc exec` and the link protocol have not
+     been tried on this board.
+5. **Wi-Fi and the network layer**, then SSH and TLS (which come with it). The
+   random number generator's entropy source must be switched off before the
+   radio starts (`bootloader_random_disable`); the radio is the entropy then.
+   Core 1 is free for the Wi-Fi stack. The network bridge needs its own way to
+   see that a host has gone, since DTR is not available on this board.
 6. **Packages**: the Xtensa slice in fat packages, the loader's relocations for
    Xtensa, `pkgcheck` for Xtensa.
 7. **Bluetooth LE** (NimBLE) and the link service.
@@ -79,7 +125,7 @@ honest (anything the host build needs a stub for is platform code).
 ## The workflow, the same as for the Picos
 
 ```
-./build.sh esp32s3                 build (step 3 onwards)
+./build.sh esp32s3                 build (with ESP-IDF's export.sh sourced, or IDF_PATH set)
 rpc flash out/rpcortex-v2-esp32s3.bin
 rpc ports                          the Picos and the ESP32 together
 rpc term / rpc exec / rpc ssh      unchanged: the link protocol is the same

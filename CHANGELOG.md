@@ -12,6 +12,8 @@ Summary:
 
 ### New
 
+- **A first image for the ESP32-S3.** `./build.sh esp32s3` (with ESP-IDF set up) builds one for an ESP32-S3 with 16 MB of flash and 8 MB of PSRAM, and `rpc flash` writes it. On an N16R8 it boots to the same first-run setup and login as a Pico, on the board's USB-serial port, with the shell, the files, accounts and sudo, and an 8 MB filesystem. Wi-Fi, Bluetooth, packages and updates are not there yet, and their commands say so. It is not part of a release yet; ESP32.md has what comes next.
+
 ### Improved
 
 ### Fixed
