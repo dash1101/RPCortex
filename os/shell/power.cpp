@@ -102,6 +102,9 @@ int power_sleep(unsigned ms, int wake_pin, int wake_high, bool dormant) {
     out_flush();                     // the message above, before USB goes
     sleep_ms(50);                    // ...and time for the host to receive it
 
+    // From core 0: stopping core 1 from core 1 stops this code instead.
+    bool sys_on_core0(void);
+    if (!sys_on_core0()) { out_err("Could not move to core 0 to sleep; staying awake."); return 1; }
     watchdog_disable();              // nothing will feed it while we are out
     multicore_reset_core1();         // stop the other core spinning
 

@@ -17,7 +17,7 @@
 #include "rpc_app.h"
 #include <stdio.h>
 
-RPC_APP_VER_FLAGS("selftest", "1.1", RPC_APP_F_ON_DEMAND);
+RPC_APP_VER_FLAGS("selftest", "1.2", RPC_APP_F_ON_DEMAND);
 
 static int g_pass, g_fail, g_skip;
 static char g_line[160];
@@ -68,6 +68,32 @@ static void check_memory(void) {
     }
     snprintf(g_line, sizeof(g_line), "heap %u KB free of %u, largest block %u KB; 8 KB package block %s", (unsigned)(free_ / 1024), (unsigned)(total / 1024), (unsigned)(big / 1024), ok ? "held its pattern" : "FAILED");
     report("memory", ok);
+}
+
+// Swap memory (API 1.31): a block bigger than the swap cache, written and read
+// back through fw_vm_*, another package's handle refused, and the block freed.
+// Skipped when swap is off, since that is a setting and not a fault.
+static void check_swap(void) {
+    const uint32_t n = 24 * 1024;               // three times the 8 KB cache
+    int h = fw_vm_alloc(n);
+    if (h == -3) { snprintf(g_line, sizeof(g_line), "swap is off ('sudo swap on' to test it)"); report("swap", -1); return; }
+    if (h < 0) { snprintf(g_line, sizeof(g_line), "fw_vm_alloc(%u) = %d", (unsigned)n, h); report("swap", 0); return; }
+    int ok = 1;
+    for (uint32_t off = 0; ok && off < n; off += sizeof(g_buf)) {
+        for (uint32_t i = 0; i < sizeof(g_buf); i++) g_buf[i] = (uint8_t)((off + i) * 13 + 5);
+        ok = fw_vm_write(h, off, g_buf, sizeof(g_buf)) == (int)sizeof(g_buf);
+    }
+    for (uint32_t off = 0; ok && off < n; off += sizeof(g_back)) {
+        ok = fw_vm_read(h, off, g_back, sizeof(g_back)) == (int)sizeof(g_back);
+        for (uint32_t i = 0; ok && i < sizeof(g_back); i++) ok = g_back[i] == (uint8_t)((off + i) * 13 + 5);
+    }
+    int past = fw_vm_read(h, n - 10, g_back, 20);          // past the end: refused
+    int freed = fw_vm_free(h);
+    int again = fw_vm_read(h, 0, g_back, 1);                // a freed handle: refused
+    ok = ok && past == -1 && freed == 1 && again == -1;
+    snprintf(g_line, sizeof(g_line), "24 KB through the swap cache %s; past the end %d, freed %d, after %d",
+             ok ? "came back exactly" : "FAILED", past, freed, again);
+    report("swap", ok);
 }
 
 static void check_fs(void) {
@@ -233,6 +259,7 @@ static int cmd_selftest(int argc, char **argv) {
     uint32_t t0 = fw_millis();
     check_info();
     check_memory();     if (fw_task_should_stop()) return 1;
+    check_swap();       if (fw_task_should_stop()) return 1;
     check_fs();         if (fw_task_should_stop()) return 1;
     check_sha();
     check_timers();

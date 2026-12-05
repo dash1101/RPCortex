@@ -14,6 +14,9 @@ Summary:
 
 ### Improved
 
+- selftest 1.2 checks swap memory from a package: 24 KB through the cache came back exactly on a Pico, a read past the end and one after freeing were both refused.
+- `features` on a board whose storage cannot hold a firmware download (a Pico W) says to use `rpc flash` instead of an update that cannot work there.
+
 - **Full-screen apps follow an SSH window as it is resized.** The board already heard every window change; it now tells the app (`FW_EV_RESIZE`, API 1.31), with the app's screen resized first. browse 1.5 lays the page out again at the new width and keeps the reader near the same place (checked over SSH on a Pico 2 W: 80, then 60, then 100 columns, re-wrapped each time), and the editor and `settings` follow too. A package built before 1.31 is not sent the event and keeps its size. A serial terminal never reports a resize; Ctrl+L still asks it.
 
 - **Swap: memory that lives in a file.** `sudo swap on` makes a swap area on internal flash (a folder of 4 KB chunks, 256 KB unless a size is given), and `sudo swap on /sd/swap.bin` uses a file on a microSD card, made once on a computer and then written in place. It starts again at every boot. Packages use it through `fw_vm_alloc`, `fw_vm_read`, `fw_vm_write` and `fw_vm_free` (ABI 1.31): a block of any size, of which only the pages in use (an 8 KB cache) are in RAM, written back only when changed. On a Pico, 48 KB through the 8 KB cache wrote at about 18 KB/s and read back at about 65 KB/s with every byte right, and swap came back after a restart. Neither chip can page by itself (there is no MMU), so this is memory a program asks for, not memory that moves on its own. The card's in-place writing is not yet confirmed on a card. `swap test` checks it on a board.
@@ -21,7 +24,7 @@ Summary:
 - **`features`** says what this image was built with, what the board could have and how to change it. Releases publish named variants beside the standard images (the first: a Pico W with Bluetooth Classic beside SSH, `btc`); `features available` lists what the current release offers this board and `sudo update install --variant <name>` moves to one (`standard` goes back). A board running a variant is updated to the same variant instead of quietly losing what it was built with.
 - **Every package is checked before it exists.** The build refuses a package that calls outside the ABI, carries a relocation the loader does not apply, turns interrupts off, writes core registers, makes its own supervisor calls, or uses a fixed address in the peripherals, flash, the OS's RAM or the boot ROM (`tools/pkgcheck.py`); the package index refuses one too. On an RP2040 a package runs with the OS's privileges, so this is the check that comes before a board stops. It is a lint, not a proof, and PACKAGES.md says so and why.
 
-- **A Pico W can have Bluetooth Classic and SSH together.** Classic and the speaker audio on top of it are separate features now (`btclassic`, `btaudio`): most of Classic's 45 KB was the audio. `./build.sh pico_w --with btclassic` keeps SSH and the microSD driver with 27 KB of the slot to spare, and `bt scan classic` on it found two Classic devices, the first time Classic discovery ran on a board. The audio fits too, without the microSD driver (`--with btaudio --without sd`). Asking for a feature now brings what it needs.
+- **A Pico W can have Bluetooth Classic and SSH together.** Classic and the speaker audio on top of it are separate features now (`btclassic`, `btaudio`): most of Classic's 45 KB was the audio. `./build.sh pico_w --with btclassic` keeps SSH and the microSD driver with 18 KB of the slot to spare, and `bt scan classic` on it found two Classic devices, the first time Classic discovery ran on a board. The audio fits too, without the microSD driver (`--with btaudio --without sd`). Asking for a feature now brings what it needs.
 
 - **SSH clients are told before the board restarts.** `reboot`, `update` and a rollback end each SSH session with a reason ("the board is restarting") and a proper close, so `ssh` returns at once instead of holding a connection to a board that has gone until its own timeout, a minute or more. The SSH server comes back with the board, a few seconds after Wi-Fi does. RPC Studio's `rpc ssh` logs back in by itself after such a restart.
 
@@ -34,6 +37,8 @@ Summary:
 - `which` knows a package's command that loads when it is used (it said "not found").
 
 ### Fixed
+
+- **`reboot`, `update` and the other restarts typed over SSH could stop themselves instead of the board.** Before a restart or a firmware write the OS stops the second core, and a command typed over SSH usually runs on that core, so it stopped itself: on a Pico 2 W `sudo reboot` over SSH left the board up with its SSH server stood down (nobody could log in until it was unplugged), and an `update` started over SSH could stop part-way. Every place that stops the second core now moves to the first one before it does, or refuses before anything is written. Not yet confirmed on a board: both W boards needed replugging by the time it was built.
 
 - `RPC_TEST_MANIFEST_URL=... ./build.sh` named the image once per argument (`pico_w-btc-testlist-testlist-testlist`).
 

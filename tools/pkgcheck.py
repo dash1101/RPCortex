@@ -171,9 +171,17 @@ def reg(r):
 
 
 def disassemble(path, section):
-    out = subprocess.run([OBJDUMP, "-d", "-M", "force-thumb", "--no-show-raw-insn",
-                          "-j", section, path], capture_output=True, text=True)
-    return out.stdout.splitlines() if out.returncode == 0 else []
+    """The section's disassembly. Raises when objdump cannot be run or fails: an empty
+    listing would pass every instruction check without having made one."""
+    try:
+        out = subprocess.run([OBJDUMP, "-d", "-M", "force-thumb", "--no-show-raw-insn",
+                              "-j", section, path], capture_output=True, text=True)
+    except OSError as e:
+        raise RuntimeError("could not run %s (%s); the code was not checked" % (OBJDUMP, e))
+    if out.returncode != 0:
+        raise RuntimeError("%s failed on %s (%s); the code was not checked"
+                           % (OBJDUMP, section, out.stderr.strip()[:200]))
+    return out.stdout.splitlines()
 
 
 BRANCH = re.compile(r"^(?:b|bl|beq|bne|bcs|bcc|bmi|bpl|bvs|bvc|bhi|bls|bge|blt|bgt|ble|bhs|blo|cbz|cbnz)$")
@@ -346,7 +354,10 @@ def check(path, abi=None):
 
     for s in elf.sections:
         if s["type"] == 1 and s["flags"] & 0x4 and s["size"]:        # PROGBITS, EXECINSTR
-            scan_code(path, elf, s, rels.get(s["i"], {}), findings)
+            try:
+                scan_code(path, elf, s, rels.get(s["i"], {}), findings)
+            except RuntimeError as e:
+                findings.append(("error", s["name"], str(e)))
     return findings
 
 

@@ -601,11 +601,25 @@ void sys_apply_boot_clock(bool last_start_failed) {
 // above it is the sort of detail a second copy would quietly omit.
 void sshd_restart_notice(void);
 
+// Be on core 0, moving there if need be. Everything that stops core 1 before a
+// restart or a flash write has to be running on core 0 to do it: a command typed
+// over SSH usually runs on core 1, and multicore_reset_core1() from there stopped
+// the very task calling it. `reboot` over SSH then never restarted (the board
+// stayed up, its SSH server stood down, nobody could log in), and `update` over
+// SSH stopped part-way. False if the move could not be made.
+bool sys_on_core0(void) {
+    if (get_core_num() == 0) return true;
+    return task_self() > 0 && task_migrate_to(0) && get_core_num() == 0;
+}
+
 void sys_reboot(void) {
     sshd_restart_notice();       // SSH clients told and disconnected, not left hanging
     bb_note_clean_exit();        // on purpose, so the next boot does not report it
     kboot_expect_reboot();       // ...nor announce the watchdog that carries it out
     sleep_ms(120);
+    // From core 0, so core 1 can be stopped. If the move fails, restart anyway: the
+    // watchdog resets both cores, and a restart that does not happen is worse.
+    if (!sys_on_core0()) { watchdog_reboot(0, 0, 0); while (1) {} }
     multicore_reset_core1();     // as above: do not reset around a live core 1
     watchdog_reboot(0, 0, 0);
     while (1) {}
@@ -636,7 +650,8 @@ static int cmd_bootloader(int, char **) {
     // Stop core 1 first. The bootrom takes over the whole chip, and leaving a
     // second core executing from flash while it does means the reset does not
     // complete — the device sat there frozen instead of coming back as a drive.
-    // The same applies to a plain reboot.
+    // The same applies to a plain reboot. From core 0 (sys_on_core0).
+    if (!sys_on_core0()) { out_err("Could not move to core 0 to do it; nothing was changed."); return 1; }
     multicore_reset_core1();
     rom_reset_usb_boot(0, 0);
     while (1) {}

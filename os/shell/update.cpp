@@ -38,6 +38,7 @@
 #include "task.h"
 
 void sshd_restart_notice(void);   // sshd.cpp: tell SSH clients, before the reset
+bool sys_on_core0(void);          // sys.cpp: core 1 can only be stopped from core 0
 #include "users.h"
 #include "session.h"
 #include "logring.h"
@@ -281,6 +282,7 @@ bool update_ab_switch_back(bool at_boot) {
         out_flush();
         sshd_restart_notice();
         sleep_ms(300);
+        if (!sys_on_core0()) { watchdog_reboot(0, 0, 0); while (true) tight_loop_contents(); }
         multicore_reset_core1();
     }
     bb_note_clean_exit();
@@ -468,7 +470,7 @@ bool update_apply_file(const char *path, const char *to_version, bool at_boot) {
         sleep_ms(300);
         bb_note_clean_exit();
         kboot_expect_reboot();
-        if (!at_boot) multicore_reset_core1();
+        if (!at_boot && sys_on_core0()) multicore_reset_core1();
         if (newer) watchdog_reboot(0, 0, 50);
         else rom_reboot(REBOOT2_FLAG_REBOOT_TYPE_FLASH_UPDATE | REBOOT2_FLAG_NO_RETURN_ON_SUCCESS,
                         50, XIP_BASE + storage_stage_offset(), 0);
@@ -600,6 +602,11 @@ bool update_apply_file(const char *path, const char *to_version, bool at_boot) {
     // Skipped on the boot path, where core 1 has not been started yet: it is
     // still sitting in the boot ROM's wait loop, executing from ROM rather than
     // from the flash about to be erased, and there is nothing to stop.
+    if (!at_boot && !sys_on_core0()) {
+        // Nothing has been erased yet, so refusing here costs nothing.
+        out_err("Could not move to core 0 to write the firmware. Nothing was written.");
+        return false;
+    }
     if (!at_boot) multicore_reset_core1();
 
     // And stop the watchdog. 695 KB is 174 sectors of erase and program, which

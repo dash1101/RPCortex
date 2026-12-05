@@ -121,7 +121,7 @@ The features are `wifi`, `bluetooth` (LE), `btclassic` (Classic), `btaudio` (the
 player on top of it; `--with` a feature brings what it needs), `ssh`, `sd`, `peripherals` (the NFC, iButton, sub-GHz and LoRa
 drivers) and `devpkgs`. A board's **standard image** has every feature it can have
 except: Bluetooth Classic and audio on the Pico W (they make room for SSH; Classic
-alone fits beside it, 27 KB left), the add-on drivers
+alone fits beside it, 18 KB left), the add-on drivers
 on the two RP2040 boards (their slots), and `devpkgs`. That is what a release
 publishes. README.md, "What each board has", is the table of it.
 

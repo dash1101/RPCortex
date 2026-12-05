@@ -12,6 +12,7 @@
 #include "out.h"
 #include "imagefeatures.h"
 #include "update.h"
+#include "storage.h"
 
 #include <string.h>
 
@@ -69,8 +70,16 @@ static int cmd_features(int argc, char **argv) {
     out_blank();
     out_multi("  A feature is built in or left out, so changing one means another image:");
     out_multi("    'features available'                      the images a release offers here");
-    out_multi("    'sudo update install --variant <name>'    move to one ('standard' to go back)");
-    out_multi("  or a custom build on a computer: ./build.sh <board> --with <feature>, then 'rpc flash'.");
+    // A board whose filesystem cannot hold an image (a Pico W: 384 KB against an
+    // 800 KB image) cannot download one, so the over-the-air way is no way at all.
+    if (storage_total_bytes() < storage_fw_slot_bytes()) {
+        out_multi("  This board's storage is too small to download an image, so another one goes");
+        out_multi("  on from a computer: 'rpc flash rpcortex-v2-<board>-<variant>.uf2' (the release");
+        out_multi("  page has each variant), or a custom build: ./build.sh <board> --with <feature>.");
+    } else {
+        out_multi("    'sudo update install --variant <name>'    move to one ('standard' to go back)");
+        out_multi("  or a custom build on a computer: ./build.sh <board> --with <feature>, then 'rpc flash'.");
+    }
     return 0;
 }
 

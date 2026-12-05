@@ -95,7 +95,7 @@ Pico W since December 2026.
 | A/B firmware slots, try before you keep | | | yes | yes |
 
 "Build it in" is a custom image (`./build.sh pico_w --with btclassic`, which keeps SSH
-and microSD with 27 KB to spare; `--with btaudio --without sd`; `--with peripherals`;
+and microSD with 18 KB to spare; `--with btaudio --without sd`; `--with peripherals`;
 "Choosing features" below): the RP2040 boards' firmware slots
 are too small to carry everything at once. The last three rows are hardware the
 RP2040 does not have. On the RP2040 a package runs with the OS's own privileges, so a
@@ -185,8 +185,10 @@ image has. The HTTP client stays in every image: without Wi-Fi, `wget`, `curl`,
 `pkg install <name>` and `update` go through the network bridge when `rpc` or the
 browser tool is attached, and say there is no network when not.
 
-What it buys on the wireless boards, measured (`./build.sh --features` has the
-rest). "Left" is room in the firmware slot; the memory a feature frees goes to the
+What it buys on the wireless boards, measured before the swap file and the
+feature manager went in, which took about 9 KB more on a Pico W (its standard image
+now has 33 KB left, the Pico 2 W's 77 KB; `./build.sh` prints the current figure and
+`./build.sh --features` the rest). "Left" is room in the firmware slot; the memory a feature frees goes to the
 heap, and a Pico W without Wi-Fi has about twice the heap it had:
 
 | Image | Pico W | Pico 2 W |
