@@ -28,5 +28,11 @@ bool update_ab_switch_back(bool at_boot);
 // update check, and update install [--force] [--yes] [--unsigned].
 int update_check(bool quiet);
 int update_online(bool force, bool yes, bool unsigned_ok);
+// For the next update_online: install this variant ("btc", "standard") instead of
+// the one running. "" clears it.
+void update_set_variant(const char *v);
+// List the images the release offers this board (its standard image and any
+// published variants), for `features available`.
+int update_variants(void);
 
 #endif  // RPC_UPDATE_H

@@ -125,6 +125,16 @@ alone fits beside it, 27 KB left), the add-on drivers
 on the two RP2040 boards (their slots), and `devpkgs`. That is what a release
 publishes. README.md, "What each board has", is the table of it.
 
+- **A release also publishes the variants `VARIANTS` lists** (tools/release.py:
+  `pico_w` `btc`, Classic beside SSH). Each is built with its build.sh arguments,
+  checked to carry its own name, and listed in latest.json as `<board>-<variant>`,
+  after every standard image (the site's flasher takes the first image for a board).
+  `update` keeps a board on the variant it runs when the release has it, else warns
+  and installs the standard one; `update install --variant <name>` switches
+  (`standard` goes back). On the board, `features` shows what is in the image and
+  `features available` what the release offers. A Pico W cannot update over the air
+  at all (its 384 KB filesystem cannot hold an 800 KB image): `rpc flash`.
+
 - **The table is `tools/features.py`** (`FEATURES`): name, aliases, the tag an image
   name carries, the CMake option, the define, the boards that can have it, its
   default and what it requires. build.sh, os/CMakeLists.txt (at configure time,
@@ -442,6 +452,13 @@ D1's workers do this, on either core), and `link`'s `EXEC`. So:
   The updater and `rpc flash` refuse another board's image: a Pico 2 and a Pico 2 W
   are the same chip, and the wrong one boots, counts as started, then dies, which
   the recovery ladder never sees.
+- **Every package is checked when it is built** (`tools/pkgcheck.py`, in
+  rpc_add_app; the package index runs it too): no symbol outside
+  os/abi_symbols.txt, no relocation the loader does not apply, no cpsid/msr/svc/bkpt,
+  no fixed peripheral/flash/RAM/ROM address used as an address. It follows constants
+  through registers, skips constant pools, and resets at branch targets; float
+  constants are not addresses. `DELIBERATE` names the one exception (havoc). It is a
+  lint, not a proof: tools/test_pkgcheck.py keeps a computed address that gets past.
 - **The package ABI is append-only.** A new `fw_*` call goes at the end of the
   table with an ABI minor bump; changing an existing one breaks every installed
   package (that is a new MAJOR). See PACKAGES.md.

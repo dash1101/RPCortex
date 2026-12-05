@@ -623,13 +623,18 @@ static int cmd_update(int argc, char **argv) {
     if (!strcmp(sub, "install") || !strcmp(sub, "online")) {
         // v1's spellings: --force/-f and --yes/-y, in either order.
         bool force = false, yes = false, unsigned_ok = false;
+        const char *variant = "";
         for (int i = 2; i < argc; i++) {
             if (!strcmp(argv[i], "--force") || !strcmp(argv[i], "-f")) force = true;
             else if (!strcmp(argv[i], "--yes") || !strcmp(argv[i], "-y")) yes = true;
             else if (!strcmp(argv[i], "--unsigned")) unsigned_ok = true;
+            else if (!strcmp(argv[i], "--variant") && i + 1 < argc) variant = argv[++i];
             else { out_err("Unknown option: %s", argv[i]); return 1; }
         }
-        return update_online(force, yes, unsigned_ok);
+        update_set_variant(variant);
+        int rc = update_online(force, yes, unsigned_ok);
+        update_set_variant("");
+        return rc;
     }
     if (!strcmp(sub, "rollback") || !strcmp(sub, "revert"))
         return rollback_command(argc, argv);
@@ -658,6 +663,7 @@ static int cmd_update(int argc, char **argv) {
     out_multi("  update install            fetch, verify and apply it");
     out_multi("  update install --force    reinstall the current version");
     out_multi("  update install --unsigned take a release list that is not signed");
+    out_multi("  update install --variant <name>  move to another published image ('features')");
     out_multi("  update from-file <path> [--yes]   apply an image already on the device");
     out_multi("  update rollback           go back to the previous firmware");
     return 1;

@@ -14,6 +14,9 @@ Summary:
 
 ### Improved
 
+- **`features`** says what this image was built with, what the board could have and how to change it. Releases publish named variants beside the standard images (the first: a Pico W with Bluetooth Classic beside SSH, `btc`); `features available` lists what the current release offers this board and `sudo update install --variant <name>` moves to one (`standard` goes back). A board running a variant is updated to the same variant instead of quietly losing what it was built with.
+- **Every package is checked before it exists.** The build refuses a package that calls outside the ABI, carries a relocation the loader does not apply, turns interrupts off, writes core registers, makes its own supervisor calls, or uses a fixed address in the peripherals, flash, the OS's RAM or the boot ROM (`tools/pkgcheck.py`); the package index refuses one too. On an RP2040 a package runs with the OS's privileges, so this is the check that comes before a board stops. It is a lint, not a proof, and PACKAGES.md says so and why.
+
 - **A Pico W can have Bluetooth Classic and SSH together.** Classic and the speaker audio on top of it are separate features now (`btclassic`, `btaudio`): most of Classic's 45 KB was the audio. `./build.sh pico_w --with btclassic` keeps SSH and the microSD driver with 27 KB of the slot to spare, and `bt scan classic` on it found two Classic devices, the first time Classic discovery ran on a board. The audio fits too, without the microSD driver (`--with btaudio --without sd`). Asking for a feature now brings what it needs.
 
 - **SSH clients are told before the board restarts.** `reboot`, `update` and a rollback end each SSH session with a reason ("the board is restarting") and a proper close, so `ssh` returns at once instead of holding a connection to a board that has gone until its own timeout, a minute or more. The SSH server comes back with the board, a few seconds after Wi-Fi does. RPC Studio's `rpc ssh` logs back in by itself after such a restart.
@@ -27,6 +30,8 @@ Summary:
 - `which` knows a package's command that loads when it is used (it said "not found").
 
 ### Fixed
+
+- `RPC_TEST_MANIFEST_URL=... ./build.sh` named the image once per argument (`pico_w-btc-testlist-testlist-testlist`).
 
 - **The recovery ladder no longer formats a filesystem that mounts.** With no saved firmware to fall back to (the usual case on an RP2040), its last rung erased every file. On a Pico W whose warm restarts were looping, that took every account, setting and saved network, and the loop went on: a cold start then came straight up on the same firmware. Now it keeps starting with nothing loaded, deletes nothing, and says to unplug the board and plug it back in. A filesystem that does not mount is still rebuilt, as before.
 - A boot that hangs is now reported at the next start with the step it reached ("Reached: boot: starting USB  <- it stopped here", and in `logdump`). Until now a hang during boot left nothing behind, because the black box only named tasks, and there were none yet.

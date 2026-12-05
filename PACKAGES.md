@@ -192,6 +192,50 @@ On **RP2040** boards (Pico, Pico W) the memory protection unit is too coarse for
 that layout, so packages run privileged with stack guards only. The same `.app`
 runs on both; it simply has no fence on an RP2040.
 
+## Checked when it is built
+
+Because an RP2040 has no fence, the build checks every package before it exists
+(`tools/pkgcheck.py`, run by `rpc_add_app`), and the package index refuses one that
+fails. A package is refused when it:
+
+- calls anything that is not in the ABI (`os/abi_symbols.txt`);
+- carries a relocation the loader does not apply;
+- contains `cpsid`/`cpsie` (interrupts for the whole board), `msr` (core registers),
+  `svc` (the loader builds the supervisor calls a package needs) or `bkpt`;
+- uses a fixed address as an address: a constant loaded or built into a register
+  and then read, written or called through, when it points into the peripherals,
+  the SIO block, the core's private registers, the flash or its controller, the
+  OS's RAM or the boot ROM.
+
+It warns about reads of peripheral registers and flash, `udf`, and `wfi`/`wfe`.
+Float constants and ordinary pointer arithmetic are not mistaken for addresses
+(`tools/test_pkgcheck.py` compiles one package per case, including those).
+
+The guidelines that follow from it:
+
+- **Every piece of hardware through `fw_*`.** GPIO, I2C, SPI, PWM, timers, flash and
+  the radio all have calls. A register address in a package is refused even when
+  it would have worked, because the next board may have something else there.
+- **No interrupts, no core registers.** A package that needs something to happen
+  on time uses a task (`fw_task_spawn`) and `fw_task_sleep_ms`.
+- **No function pointers made from numbers.** Calls go through the ABI or the
+  package's own functions.
+- `./build.sh`, or `tools/pkgcheck.py build/apps/<name>.app` on its own, says what it
+  found and where (`function+offset`, for `arm-none-eabi-objdump -d`).
+
+**What it cannot do.** No check of native code can prove it never writes outside its
+own memory: an address can be computed at run time from anything, and
+`test_pkgcheck.py` keeps a case that shows exactly that getting through. This
+catches mistakes and the plain kind of malice. On an RP2350 the hardware enforces
+the rest. On an RP2040, the complete answer to a package nobody vouches for is
+not to run it natively. A WebAssembly interpreter is the route planned for that:
+an untrusted package would run checked by construction, slower, and on any chip,
+including the ESP32 port, which cannot run ARM code at all.
+
+`havoc`, the fault-injection package, writes to flash on purpose and is the one
+package let through by name (`DELIBERATE` in `tools/pkgcheck.py`), with its
+findings still printed.
+
 ## Size
 
 By default a package is copied whole into RAM when it loads. A large package can

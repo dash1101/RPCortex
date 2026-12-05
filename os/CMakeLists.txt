@@ -170,6 +170,7 @@ add_executable(rpcortex_v2
     ${OS_ROOT}/shell/bridge.cpp
     ${OS_ROOT}/shell/pkgfetch.cpp
     ${OS_ROOT}/shell/update_net.cpp
+    ${OS_ROOT}/shell/featurescmd.cpp
     ${OS_ROOT}/core/httpfetch.cpp
     ${OS_ROOT}/core/httpparse.cpp
     ${OS_ROOT}/shell/ps.cpp
@@ -1284,6 +1285,13 @@ function(rpc_add_app name)
         # discovered as a wall of template errors in a harness nobody had run
         # yet. Refused here instead, naming both files.
         COMMAND ${CMAKE_COMMAND} -E env python3 ${OS_ROOT}/tools_checkuniq.py
+        # And that it reaches the hardware only through the ABI (tools/pkgcheck.py):
+        # no fixed peripheral, flash-controller or RAM addresses, no interrupt
+        # switching, nothing outside the symbol table. On an RP2040 a package runs
+        # with the OS's privileges, so this is the check that comes before a board
+        # stops; on the RP2350 the sandbox enforces it as well.
+        COMMAND ${CMAKE_COMMAND} -E env OBJDUMP=${CMAKE_OBJDUMP} python3
+                ${OS_ROOT}/../tools/pkgcheck.py --quiet ${CMAKE_BINARY_DIR}/apps/${name}.app
         # Then make it smaller (tools_packapp.py has the detail): names the
         # loader never reads are dropped, 18% of Nova D1. The full object stays
         # beside it as <name>.dbg, for objdump and addr2line.
@@ -1296,6 +1304,7 @@ function(rpc_add_app name)
         DEPENDS ${app_srcs} ${OS_ROOT}/include/rpc_app.h
                 ${OS_ROOT}/api.cpp ${OS_ROOT}/tools_checkapp.py
                 ${OS_ROOT}/tools_checkuniq.py ${OS_ROOT}/tools_packapp.py
+                ${OS_ROOT}/../tools/pkgcheck.py ${OS_ROOT}/abi_symbols.txt
         VERBATIM)
     add_custom_target(app_${name} ALL DEPENDS ${CMAKE_BINARY_DIR}/apps/${name}.app)
 endfunction()

@@ -74,13 +74,7 @@ CONSOLE_UART=OFF
 SUFFIX=""
 want=""                   # the option whose value is the next argument
 for arg in "$@"; do
-    # A test image that reads its release list from somewhere else (signed-release
-# tests). Named and marked as its own variant, so release.py refuses it.
-if [ -n "${RPC_TEST_MANIFEST_URL:-}" ]; then
-    [ "$RELEASE" -eq 1 ] && { echo "RPC_TEST_MANIFEST_URL cannot be set for --release" >&2; exit 1; }
-    SUFFIX="${SUFFIX}-testlist"
-fi
-if [ -n "$want" ]; then
+    if [ -n "$want" ]; then
         case "$want" in
             with)    WITH="$WITH,$arg" ;;
             without) WITHOUT="$WITHOUT,$arg" ;;
@@ -113,6 +107,13 @@ if [ -n "$want" ]; then
         *)       BOARDS+=("$arg") ;;
     esac
 done
+# A test image that reads its release list from somewhere else (signed-release
+# tests). Named and marked as its own variant, so release.py refuses it. After the
+# loop: inside it, the suffix was added once per argument (-testlist-testlist-...).
+if [ -n "${RPC_TEST_MANIFEST_URL:-}" ]; then
+    [ "$RELEASE" -eq 1 ] && { echo "RPC_TEST_MANIFEST_URL cannot be set for --release" >&2; exit 1; }
+    SUFFIX="${SUFFIX}-testlist"
+fi
 if [ -n "$want" ]; then
     echo "--$want needs a list of features, like --$want sd,peripherals (./build.sh --features)" >&2
     exit 1

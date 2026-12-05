@@ -145,6 +145,23 @@ static RelSig check_signature(const char *manifest, uint32_t len) {
     return r;
 }
 
+// Which image to look for. A release lists each board's standard image under the
+// board's name and its published variants as "<board>-<variant>" (tools/release.py,
+// VARIANTS). A board stays on the variant it runs when the release has one (a Pico W
+// built with Bluetooth Classic is not quietly updated to an image without it), and
+// `update install --variant <name>` moves it to another, `standard` included.
+static char g_variant[24];          // asked for with --variant; "" = whatever runs now
+
+void update_set_variant(const char *v) {
+    snprintf(g_variant, sizeof(g_variant), "%s", v ? v : "");
+}
+
+// The variant this update should install: what was asked for, else what is running.
+static const char *wanted_variant(void) {
+    if (g_variant[0]) return g_variant;
+    return features_standard() ? "standard" : features_variant();
+}
+
 static bool fetch_manifest(RepoEntry *out, bool unsigned_ok, bool *was_signed) {
     out_info("Checking for an update...");
     char hex[65]; uint64_t n = 0;
@@ -178,7 +195,22 @@ static bool fetch_manifest(RepoEntry *out, bool unsigned_ok, bool *was_signed) {
         }
     }
 
-    bool hit = repo_find(buf, len, MY_BOARD, out);
+    const char *want = wanted_variant();
+    bool hit = false;
+    if (strcmp(want, "standard") != 0) {
+        char name[48];
+        snprintf(name, sizeof(name), "%s-%s", MY_BOARD, want);
+        hit = repo_find(buf, len, name, out);
+        if (!hit && g_variant[0]) {
+            // Asked for by name: say so, rather than install something else.
+            free(buf);
+            out_err("This release has no '%s' image for %s.", want, MY_BOARD);
+            out_multi("  'features' lists what this image has; 'update install --variant standard'");
+            out_multi("  goes back to the standard one.");
+            return false;
+        }
+    }
+    if (!hit) hit = repo_find(buf, len, MY_BOARD, out);
     free(buf);
 
     if (!hit) {
@@ -186,6 +218,40 @@ static bool fetch_manifest(RepoEntry *out, bool unsigned_ok, bool *was_signed) {
         return false;
     }
     return true;
+}
+
+// --- the images offered to this board -----------------------------------------
+
+struct VariantList { int n; };
+
+static bool list_one(void *ctx, const RepoEntry *e) {
+    size_t bl = strlen(MY_BOARD);
+    const char *v = nullptr;
+    if (!strcmp(e->name, MY_BOARD)) v = "standard";
+    else if (!strncmp(e->name, MY_BOARD, bl) && e->name[bl] == '-') v = e->name + bl + 1;
+    if (!v) return true;
+    const char *running = features_standard() ? "standard" : features_variant();
+    out_multi("  %-10s %-12s %s%s", v, e->ver, e->desc, !strcmp(v, running) ? "  (running)" : "");
+    ((VariantList *)ctx)->n++;
+    return true;
+}
+
+int update_variants(void) {
+    char hex[65]; uint64_t n = 0;
+    if (!download(MANIFEST_URL, MANIFEST_PATH, hex, &n)) return 1;
+    if (n >= MANIFEST_MAX) { out_err("The release list is larger than this firmware reads."); return 1; }
+    char *buf = (char *)malloc(MANIFEST_MAX);
+    if (!buf) { out_err("Not enough memory."); return 1; }
+    uint32_t len = storage_read_file(MANIFEST_PATH, (uint8_t *)buf, MANIFEST_MAX - 1);
+    buf[len] = 0;
+    VariantList vl{0};
+    out_multi("  Images for %s in the current release:", MY_BOARD);
+    repo_walk(buf, len, list_one, &vl);
+    free(buf);
+    if (!vl.n) out_multi("  (none listed for this board)");
+    else out_multi("  'sudo update install --variant <name>' moves to one. The list is checked");
+    if (vl.n) out_multi("  against its signature when an image is installed.");
+    return 0;
 }
 
 // --- the command ------------------------------------------------------------
@@ -231,7 +297,13 @@ int update_online(bool force, bool yes, bool unsigned_ok) {
     if (!fetch_manifest(&e, unsigned_ok, &was_signed)) return 1;
     if (was_signed) out_ok("Release list signed by an RPCortex release key.");
 
-    if (!force && repo_version_cmp(e.ver, RPC_OS_BUILDVER) <= 0) {
+    // Moving to another variant installs even at the same version: it is a
+    // different image, not a reinstall.
+    const char *running = features_standard() ? "standard" : features_variant();
+    bool switching = g_variant[0] && strcmp(g_variant, running) != 0;
+    if (switching)
+        out_info("Moving from the %s image to the %s one.", running, g_variant);
+    if (!force && !switching && repo_version_cmp(e.ver, RPC_OS_BUILDVER) <= 0) {
         out_ok("Already running %s. 'sudo update install --force' to reinstall.", RPC_OS_VERSION);
         return 0;
     }
@@ -293,10 +365,11 @@ int update_online(bool force, bool yes, bool unsigned_ok) {
         }
     }
 
-    // A custom image is replaced by the standard one: a release publishes one
-    // image per board, with that board's standard features. Said before the
-    // download rather than discovered after the reboot.
-    if (!features_standard()) {
+    // A custom image the release has no variant for is replaced by the standard
+    // one. Said before the download rather than discovered after the reboot.
+    char mine[48];
+    snprintf(mine, sizeof(mine), "%s-%s", MY_BOARD, features_variant());
+    if (!features_standard() && !switching && strcmp(e.name, mine) != 0) {
         out_warn("This is a custom image (%s). The update is the standard %s image,",
                  features_variant(), MY_BOARD);
         out_multi("  so what this image was built without comes back.");

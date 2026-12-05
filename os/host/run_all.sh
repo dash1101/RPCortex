@@ -431,6 +431,17 @@ else
     fail=$((fail+1))
 fi
 
+# The package checker (tools/pkgcheck.py), against packages compiled to do one
+# forbidden thing each, and the float constants and array loops that must pass.
+printf '  %-16s ' "pkgcheck_py"
+if python3 ../../tools/test_pkgcheck.py > "$OUT/pkgcheck_py.out" 2>&1; then
+    echo "ok  $(grep -o 'Ran [0-9]* tests' "$OUT/pkgcheck_py.out")"
+    pass=$((pass+1))
+else
+    echo "FAILED"; sed 's/^/      /' "$OUT/pkgcheck_py.out" | tail -8
+    fail=$((fail+1))
+fi
+
 # Feature selection: what each board's standard image has, what --with and
 # --without turn into for CMake, what a custom image is called, and the marker
 # a release reads back out of an image. build.sh, os/CMakeLists.txt,

@@ -63,6 +63,27 @@ KERNEL_H = os.path.join(ROOT, "os", "kernel", "kernel.h")
 CHANGELOG = os.path.join(ROOT, "CHANGELOG.md")
 RELEASES = os.path.join(ROOT, "releases")
 BOARDS = ("pico2_w", "pico_w", "pico2", "pico")
+
+# The custom images a release publishes beside the standard ones, by board: the
+# variant's name (what the image carries inside it, tools/features.py) and the
+# build.sh arguments that make it. A board running one is offered the same variant
+# by `update`, and `update --variant <name>` moves a board onto one or back
+# (`standard`). Each is another image to build, check and publish per release, so
+# the list is kept short. Listed after the standard images everywhere, so anything
+# that takes the first image for a board (the site's flasher) still gets the
+# standard one.
+VARIANTS = {
+    "pico_w": {"btc": ["--with", "btclassic"]},      # Bluetooth Classic beside SSH
+}
+
+
+def targets():
+    """(board, variant) for everything a release publishes; "" is the standard image."""
+    return [(b, "") for b in BOARDS] + [(b, v) for b in BOARDS for v in VARIANTS.get(b, {})]
+
+
+def image_stem(board, variant):
+    return "rpcortex-v2-%s%s" % (board, "-" + variant if variant else "")
 RAW = "https://raw.githubusercontent.com/dash1101/RPCortex/main/releases/"
 REPO_URL = "https://github.com/dash1101/RPCortex"
 # The release-note categories, in the order a release shows them. RELEASING.md
@@ -255,19 +276,22 @@ def build_number():
     return out(["git", "rev-list", "--count", "HEAD"])
 
 
-def not_standard(board, path):
-    """Why the image at `path` cannot be published for `board`, or None when it is the
-    standard image. The variant is read out of the image itself (tools/features.py),
-    so renaming a custom build does not get it through."""
+def not_standard(board, path, expect="standard"):
+    """Why the image at `path` cannot be published as `expect` for `board`, or None when it
+    is. The variant is read out of the image itself (tools/features.py), so renaming a
+    custom build does not get it through."""
     import features
     v = features.image_variant(features.image_bytes(path))
     shown = os.path.relpath(path, ROOT)
+    how = " ".join(["./build.sh", board] + (VARIANTS.get(board, {}).get(expect, []) if expect != "standard" else []))
     if v is None:
         return ("%s carries no feature marker, so it was not built by this tree's build.sh; "
-                "rebuild it with ./build.sh %s" % (shown, board))
-    if v != "standard":
-        return ("%s is a custom image (%s). A release publishes only the standard image for each "
-                "board; rebuild it with ./build.sh %s" % (shown, v, board))
+                "rebuild it with %s" % (shown, how))
+    if v != expect:
+        if expect == "standard":
+            return ("%s is a custom image (%s). A release publishes the standard image for each "
+                    "board and the variants VARIANTS lists; rebuild it with %s" % (shown, v, how))
+        return "%s is the %s image, not %s; rebuild it with %s" % (shown, v, expect, how)
     return None
 
 
@@ -418,48 +442,55 @@ def cmd_cut(a):
     if a.skip_build:
         plan("use the images already in out/ (they must be for build %s)" % build, dry)
     else:
-        for b in BOARDS:
-            plan("./build.sh %s   (image checks and the host suites)" % b, dry)
+        for b, var in targets():
+            cmd = ["./build.sh", b] + (VARIANTS[b][var] if var else [])
+            plan("%s   (image checks and the host suites)" % " ".join(cmd), dry)
             if not dry:
-                sh(["./build.sh", b])
+                sh(cmd)
 
     # 2. the images must be this version and build
     want = comparable(v, build).encode()
     assets, ota = [], []
     outdir = os.path.join(ROOT, "out", "release-" + tag)
-    for b in BOARDS:
-        binp = os.path.join(ROOT, "out", "rpcortex-v2-%s.bin" % b)
-        uf2p = os.path.join(ROOT, "out", "rpcortex-v2-%s.uf2" % b)
+    for b, var in targets():
+        stem = image_stem(b, var)
+        binp = os.path.join(ROOT, "out", stem + ".bin")
+        uf2p = os.path.join(ROOT, "out", stem + ".uf2")
         if not os.path.exists(binp) or not os.path.exists(uf2p):
             if dry and not a.skip_build:
                 continue
-            raise SystemExit("out/ has no image for %s" % b)
+            raise SystemExit("out/ has no image %s" % stem)
         data = open(binp, "rb").read()
         if want not in data:
             if dry and not a.skip_build:
                 continue
-            raise SystemExit("out/rpcortex-v2-%s.bin was not built as %s; rebuild it" % (b, want.decode()))
+            raise SystemExit("out/%s.bin was not built as %s; rebuild it" % (stem, want.decode()))
         # And the image must be the STANDARD one, whatever its file is called: a
         # custom build (built without Bluetooth, with the development packages,
         # for the emulator) carries its variant inside it, and a release publishes
         # one image per board for everybody.
         for path in (binp, uf2p):
-            problem = not_standard(b, path)
+            problem = not_standard(b, path, var or "standard")
             if problem:
                 if dry and not a.skip_build:
                     break
                 raise SystemExit(problem)
         for kind, path in (("bin", binp), ("uf2", uf2p)):
-            name = "rpcortex-%s-%s.%s" % (tag, b, kind)
-            assets.append({"board": b, "kind": kind, "file": name,
-                           "size": os.path.getsize(path), "sha256": sha256(path),
-                           "url": "%s/releases/download/%s/%s" % (REPO_URL, tag, name), "_src": path})
-        ota.append({"name": b, "ver": comparable(v, build),
-                    "desc": "%s %s for %s" % (title, v["codename"], b),
+            name = "rpcortex-%s-%s%s.%s" % (tag, b, "-" + var if var else "", kind)
+            asset = {"board": b, "kind": kind, "file": name,
+                     "size": os.path.getsize(path), "sha256": sha256(path),
+                     "url": "%s/releases/download/%s/%s" % (REPO_URL, tag, name), "_src": path}
+            if var:
+                asset["variant"] = var
+            assets.append(asset)
+        # A variant's entry is "<board>-<variant>": what `update` looks for on a board
+        # running that variant, and never what a standard board's lookup matches.
+        ota.append({"name": b + ("-" + var if var else ""), "ver": comparable(v, build),
+                    "desc": "%s %s for %s%s" % (title, v["codename"], b, " (%s)" % var if var else ""),
                     "author": "dash1101", "arch": "armv6m" if b in ("pico", "pico_w") else "armv8m",
                     "size": len(data), "sha256": hashlib.sha256(data).hexdigest(),
-                    "url": RAW + "rpcortex-v2-%s.bin" % b})
-    plan("write releases/latest.json and the images it points at (%d boards)" % len(ota), dry)
+                    "url": RAW + stem + ".bin"})
+    plan("write releases/latest.json and the %d images it points at" % len(ota), dry)
     plan("sign releases/latest.json (key %s)" % SIGNING_KEY, dry)
     plan("write out/release-%s/ with versioned names and SHA256SUMS" % tag, dry)
 
@@ -503,11 +534,11 @@ def cmd_cut(a):
         open(dst, "wb").write(open(x["_src"], "rb").read())
         sums.append("%s  %s" % (x["sha256"], x["file"]))
     open(os.path.join(outdir, "SHA256SUMS"), "w").write("\n".join(sums) + "\n")
-    for b in BOARDS:
+    for b, var in targets():
         for kind in ("bin", "uf2"):
-            src = os.path.join(ROOT, "out", "rpcortex-v2-%s.%s" % (b, kind))
+            src = os.path.join(ROOT, "out", "%s.%s" % (image_stem(b, var), kind))
             if os.path.exists(src):
-                open(os.path.join(RELEASES, "rpcortex-v2-%s.%s" % (b, kind)), "wb").write(open(src, "rb").read())
+                open(os.path.join(RELEASES, "%s.%s" % (image_stem(b, var), kind)), "wb").write(open(src, "rb").read())
     latest = os.path.join(RELEASES, "latest.json")
     json.dump({"name": "RPCortex releases", "format": 2, "maintainer": "dash1101", "packages": ota},
               open(latest, "w"), indent=2)

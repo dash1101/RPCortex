@@ -46,6 +46,7 @@ void fs_register(void);
 const char *fs_cwd(void);
 void text_register(void);
 void sys_register(void);
+void features_register(void);
 void user_register(void);
 void help_register(void);
 void net_register(void);
@@ -742,6 +743,7 @@ void shell_register_builtins(void) {
     fs_register();          // ls / cd / cat / df / du / tree ...
     text_register();        // grep / wc / sort / uniq / hex ...
     sys_register();         // sysinfo / meminfo / date / pulse ...
+    features_register();    // what this image was built with, and other images
     user_register();        // whoami / users / passwd / logout ...
     net_register();         // wifi, net, radio
     session_register();     // autonomy
