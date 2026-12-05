@@ -23,8 +23,13 @@
 #include "httpparse.h"
 
 // What a platform must provide. Byte streams only — no framing, no parsing.
+// What open() returns when the board had no memory for the connection (a TLS
+// session needs tens of KB), so it is not reported as the server refusing.
+#define HTTP_OPEN_NOMEM (-2)
+
 struct HttpTransport {
-    // Open a connection. Returns 0 on success, negative on failure. `tls` is
+    // Open a connection. Returns 0 on success, HTTP_OPEN_NOMEM when the
+    // connection could not be allocated, other negatives on failure. `tls` is
     // passed through rather than decided here: whether a transport can honour
     // it is the transport's business to report.
     int  (*open)(void *ctx, const char *host, uint16_t port, bool tls);

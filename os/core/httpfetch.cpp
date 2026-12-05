@@ -175,9 +175,10 @@ static int guarded_sink(void *ctx, const uint8_t *data, uint32_t len) {
 static int one_hop(const HttpTransport *t, const HttpUrl *u, const FetchOpts *o,
                    SinkGuard *guard, HttpParser *p, FetchResult *res,
                    char *req, uint32_t req_cap) {
-    if (t->open(t->ctx, u->host, u->port, u->tls) != 0) {
+    int opened = t->open(t->ctx, u->host, u->port, u->tls);
+    if (opened != 0) {
         snprintf(res->detail, sizeof(res->detail), "%s:%u", u->host, u->port);
-        return FETCH_ERR_CONNECT;
+        return opened == HTTP_OPEN_NOMEM ? FETCH_ERR_MEMORY : FETCH_ERR_CONNECT;
     }
 
     int n = http_build_request_ex(req, req_cap, u, o);

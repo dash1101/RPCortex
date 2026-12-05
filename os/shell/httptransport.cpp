@@ -553,7 +553,12 @@ static int lw_open_once(void *ctx, const char *host, uint16_t port, bool tls, bo
     // simply return: the connection has to be taken apart first. lw_close is not
     // called for an open that failed (the driver only closes what it opened),
     // which is why these say so themselves.
-    if (!c->pcb || e != ERR_OK) { conn_release(c); return -1; }
+    if (!c->pcb || e != ERR_OK) {
+        // No pcb, or lwIP had no memory to start the connection: say so, not "could not connect".
+        bool nomem = !c->pcb || e == ERR_MEM;
+        conn_release(c);
+        return nomem ? HTTP_OPEN_NOMEM : -1;
+    }
     bb_note_phase(tls ? "http: handshaking" : "http: connecting");
     // The handshake happens in lwIP's callbacks; nothing is held while it does.
     if (!wait_flag(c->connected, g_connect_ms, &c->failed) || c->gen != net_radio_gen()) {

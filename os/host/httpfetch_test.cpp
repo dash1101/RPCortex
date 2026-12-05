@@ -53,6 +53,7 @@ struct Fake {
     int   at;             // offset within the current response
     uint32_t step;
     bool  fail_open;
+    bool  nomem_open;     // open() reports no memory for the connection
     bool  fail_send;
     bool  cut_short;      // close mid-body rather than finishing
     char  last_request[512];
@@ -65,6 +66,7 @@ struct Fake {
 static int fk_open(void *c, const char *host, uint16_t, bool) {
     Fake *f = (Fake *)c;
     if (f->fail_open) return -1;
+    if (f->nomem_open) return HTTP_OPEN_NOMEM;
     if (f->conn < 8) snprintf(f->hosts[f->conn], 64, "%s", host);
     f->at = 0;
     return 0;
@@ -192,6 +194,18 @@ int main(void) {
         ok(!strcmp(f.hosts[0], "a.test") && !strcmp(f.hosts[1], "b.test"),
            "redirect: second connection goes to the new host");
         ok(r.bytes == 11, "redirect: byte count excludes the redirect body");
+    }
+    {
+        // No memory for the connection is said as that, not as the server refusing.
+        Fake f{}; f.nomem_open = true;
+        HttpTransport t = fake_transport(&f);
+        Buf b{}; b.refuse_after = -1; FetchResult r;
+        ok(!http_fetch(&t, "https://a.test/x", sink, &b, nullptr, &r) && r.error == FETCH_ERR_MEMORY,
+           "no memory to connect: reported as memory");
+        Fake g{}; g.fail_open = true;
+        HttpTransport t2 = fake_transport(&g);
+        ok(!http_fetch(&t2, "https://a.test/x", sink, &b, nullptr, &r) && r.error == FETCH_ERR_CONNECT,
+           "a refused connection: still 'could not connect'");
     }
     {
         // A relative Location keeps the host.

@@ -8,7 +8,7 @@ good notes is in `RELEASING.md`.
 
 ## Unreleased
 
-Summary: 
+Summary: Swap on a microSD card now survives the card being pulled out, and knows its own card when it comes back.
 
 ### New
 
@@ -18,11 +18,15 @@ Summary:
 
 ### Fixed
 
+- An HTTPS request the board had no memory for (a TLS connection needs tens of KB) was reported as "could not connect", as if the server had refused. It says "not enough memory" now.
+
 ### Security
 
 ### Changed
 
 ### Known issues
+
+- On a Pico W joined to Wi-Fi, an HTTPS request from inside a package (selftest's https check, for one) can fail for memory: with Wi-Fi up the Pico W has about 43 KB free, a TLS connection needs about 45 KB, and a running package holds some of what is left. `wget` from the shell works, and so does any request through RPC Studio's network bridge. The Pico 2 W is not affected.
 
 ## v2.0.785-beta, 2026-12-05
 
