@@ -10,6 +10,8 @@
 
 #include "storage.h"
 #include "lock.h"
+#include "iostat.h"
+#include "task.h"
 
 // --- a second volume ----------------------------------------------------------
 //
@@ -270,13 +272,17 @@ static int fs_read(const struct lfs_config *c, lfs_block_t block,
 #if defined(ESP_PLATFORM)
     // Through the flash driver: the partition is not mapped into memory here
     // (storage_flash_ptr above).
-    return rpc_flash_read(FS_OFFSET + block * FS_BLOCK_SIZE + off, buffer, size)
-           ? 0 : LFS_ERR_IO;
+    uint32_t t = iostat_start();
+    bool ok = rpc_flash_read(FS_OFFSET + block * FS_BLOCK_SIZE + off, buffer, size);
+    iostat_done(IO_FLASH, IO_READ, size, t);
+    return ok ? 0 : LFS_ERR_IO;
 #else
     // XIP: flash is memory-mapped for reading, so this is a memcpy.
     const uint8_t *src = (const uint8_t *)storage_flash_ptr(FS_OFFSET +
                                                             block * FS_BLOCK_SIZE + off);
+    uint32_t t = iostat_start();
     memcpy(buffer, src, size);
+    iostat_done(IO_FLASH, IO_READ, size, t);
     return 0;
 #endif
 }
@@ -315,17 +321,34 @@ static int guarded(void (*fn)(void *), void *args) {
     return -1;
 }
 
+// Every flash write and erase goes through one of these two, so they are where
+// the disk activity is measured (core/iostat.h): the time includes parking the
+// other core, which is time the flash is unavailable to everyone. Counted after
+// flash_safe_execute has let the other core go, never inside it.
+static int guarded_prog(ProgArgs *a) {
+    uint32_t t = iostat_start();
+    int rc = guarded(do_prog, a);
+    iostat_done(IO_FLASH, IO_WRITE, a->len, t);
+    return rc;
+}
+static int guarded_erase(EraseArgs *a) {
+    uint32_t t = iostat_start();
+    int rc = guarded(do_erase, a);
+    iostat_done(IO_FLASH, IO_ERASE, a->len, t);
+    return rc;
+}
+
 static int fs_prog(const struct lfs_config *c, lfs_block_t block,
                    lfs_off_t off, const void *buffer, lfs_size_t size) {
     (void)c;
     ProgArgs a{FS_OFFSET + block * FS_BLOCK_SIZE + off, (const uint8_t *)buffer, size};
-    return guarded(do_prog, &a) == 0 ? 0 : LFS_ERR_IO;
+    return guarded_prog(&a) == 0 ? 0 : LFS_ERR_IO;
 }
 
 static int fs_erase(const struct lfs_config *c, lfs_block_t block) {
     (void)c;
     EraseArgs a{FS_OFFSET + block * FS_BLOCK_SIZE, FS_BLOCK_SIZE};
-    return guarded(do_erase, &a) == 0 ? 0 : LFS_ERR_IO;
+    return guarded_erase(&a) == 0 ? 0 : LFS_ERR_IO;
 }
 
 static int fs_sync(const struct lfs_config *c) { (void)c; return 0; }
@@ -1022,7 +1045,7 @@ uint32_t storage_stage_file_ex(const char *path, const uint8_t *prefix, uint32_t
     bool ok = true;
     if (last_first) {
         EraseArgs ea{stage, FLASH_SECTOR_SIZE};
-        ok = guarded(do_erase, &ea) == 0;
+        ok = guarded_erase(&ea) == 0;
     }
     // Sector `s` of the staged data: the prefix, then the file.
     auto fill = [&](uint32_t s) -> bool {
@@ -1036,9 +1059,9 @@ uint32_t storage_stage_file_ex(const char *path, const uint8_t *prefix, uint32_t
     };
     auto put = [&](uint32_t s) -> bool {
         EraseArgs ea{stage + s * FLASH_SECTOR_SIZE, FLASH_SECTOR_SIZE};
-        if (guarded(do_erase, &ea) != 0) return false;
+        if (guarded_erase(&ea) != 0) return false;
         ProgArgs pa{stage + s * FLASH_SECTOR_SIZE, buf, FLASH_SECTOR_SIZE};
-        return guarded(do_prog, &pa) == 0;
+        return guarded_prog(&pa) == 0;
     };
     uint32_t sectors = (total + FLASH_SECTOR_SIZE - 1) / FLASH_SECTOR_SIZE;
     uint32_t done = 0;
@@ -1063,7 +1086,7 @@ uint32_t storage_reserve_bytes(void) { return RPC_FW_RESERVE; }
 bool storage_ab_invalidate_idle(void) {
     if (g_ab_part < 0) return false;
     EraseArgs ea{storage_ab_part_offset(1 - g_ab_part), FLASH_SECTOR_SIZE};
-    return guarded(do_erase, &ea) == 0;
+    return guarded_erase(&ea) == 0;
 }
 
 // --- the USB transfer area --------------------------------------------------
@@ -1098,9 +1121,9 @@ bool storage_usb_write_block(uint32_t off, const uint8_t *block4k) {
     // through littlefs. Nothing shares this region, so there is nothing to
     // serialise against.
     EraseArgs ea{storage_usb_offset() + off, STORAGE_USB_BLOCK};
-    if (guarded(do_erase, &ea) != 0) return false;
+    if (guarded_erase(&ea) != 0) return false;
     ProgArgs pa{storage_usb_offset() + off, block4k, STORAGE_USB_BLOCK};
-    return guarded(do_prog, &pa) == 0;
+    return guarded_prog(&pa) == 0;
 }
 
 // --- the slots packages RUN from ---------------------------------------------
@@ -1129,7 +1152,7 @@ static bool pkg_erase(void *, uint32_t off, uint32_t len) {
     if (off % FLASH_SECTOR_SIZE || len % FLASH_SECTOR_SIZE) return false;
     if ((uint64_t)off + len > RPC_PKG_REGION) return false;
     EraseArgs a{RPC_PKG_OFF + off, len};
-    return guarded(do_erase, &a) == 0;
+    return guarded_erase(&a) == 0;
 }
 
 static bool pkg_program(void *, uint32_t off, const void *data, uint32_t len) {
@@ -1141,7 +1164,7 @@ static bool pkg_program(void *, uint32_t off, const void *data, uint32_t len) {
     // read — the writer's page buffer lives in its struct for exactly this
     // reason, and this is where that requirement is written down.
     ProgArgs a{RPC_PKG_OFF + off, (const uint8_t *)data, len};
-    return guarded(do_prog, &a) == 0;
+    return guarded_prog(&a) == 0;
 }
 
 void storage_pkg_slot_flash(SlotFlash *out) {
@@ -1160,6 +1183,27 @@ uint32_t storage_free_bytes(void) {
     // nearly 4 GB free, which every caller would believe.
     uint32_t used_bytes = (uint32_t)used * FS_BLOCK_SIZE;
     return used_bytes >= FS_SIZE ? 0u : FS_SIZE - used_bytes;
+}
+
+// The same figure for a display that asks every second or so (the tab bar,
+// htop and sysmon through fw_storage_roots). lfs_fs_size walks every file's
+// blocks, which is real flash reading: asked each second it showed up in the
+// disk activity it sits next to. Measured again only when the filesystem has
+// changed (storage_generation) or five seconds have passed; a write still in
+// progress moves the generation only when it closes, which the age covers.
+// Decisions about room (an update, a download) use storage_free_bytes.
+uint32_t storage_free_bytes_display(void) {
+    static uint32_t s_gen, s_at, s_free;
+    static bool     s_have;
+    uint32_t now = task_now_ms();
+    {
+        LockGuard _fs(&g_fs_lock);
+        if (s_have && s_gen == g_generation && (uint32_t)(now - s_at) < 5000) return s_free;
+    }
+    uint32_t f = storage_free_bytes();
+    LockGuard _fs(&g_fs_lock);
+    s_gen = g_generation; s_at = now; s_free = f; s_have = true;
+    return f;
 }
 
 int storage_fs_error(void) {

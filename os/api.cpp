@@ -61,6 +61,7 @@
 #include "sha256.h"
 #include "framebuf.h"
 #include "arena.h"
+#include "iostat.h"     // fw_storage_io
 #include "i2clock.h"
 #include <time.h>
 #include "hardware/clocks.h"
@@ -1527,7 +1528,9 @@ extern "C" int fw_storage_roots(FwStorageRoot *out, int max) {
     out[0].kind = FW_ROOT_FLASH;
     out[0].present = 1;
     out[0].total_kb = (uint32_t)(storage_total_bytes() / 1024);
-    out[0].free_kb  = (uint32_t)(storage_free_bytes() / 1024);
+    // The cached figure: htop and sysmon ask every second or so, and measuring
+    // it walks the filesystem (storage_free_bytes_display).
+    out[0].free_kb  = (uint32_t)(storage_free_bytes_display() / 1024);
     int n = 1;
 
 #if defined(RPC_HAS_SD) && RPC_HAS_SD
@@ -1549,6 +1552,36 @@ extern "C" int fw_storage_roots(FwStorageRoot *out, int max) {
     }
 #endif
     return n;
+}
+
+// How busy each device has been over the last second (core/iostat.h): the
+// figure `iostat` shows. Flash first; the card second on an image that can
+// have one, whether or not one is in.
+extern "C" int fw_storage_io(FwStorageIo *out, int max) {
+    if (max < 1) return -1;
+#if defined(RPC_HAS_SD) && RPC_HAS_SD
+    int want = max >= 2 ? 2 : 1;
+#else
+    int want = 1;
+#endif
+    if (!ok_w(out, sizeof(*out) * (unsigned)want)) return -1;
+    task_alive();
+    memset(out, 0, sizeof(*out) * (unsigned)want);
+    for (int i = 0; i < want; i++) {
+        IoDev dev = i == 0 ? IO_FLASH : IO_SD;
+        IoRates r;
+        iostat_rates(dev, &r);
+        IoAcct t;
+        iostat_totals(dev, &t);
+        out[i].kind = i == 0 ? FW_ROOT_FLASH : FW_ROOT_SD;
+        out[i].busy_permille = r.busy_permille;
+        out[i].read_bps = r.read_bps;
+        out[i].write_bps = r.write_bps;
+        out[i].ops_ps = r.ops_ps;
+        out[i].read_kb_total = t.rd_kb_total;
+        out[i].write_kb_total = t.wr_kb_total;
+    }
+    return want;
 }
 
 extern "C" int fw_tcp_listen(unsigned port) {
@@ -2224,6 +2257,9 @@ static const ApiSymbol kSymbols[] = {
     SYM(fw_vm_free),
     SYM(fw_vm_read),
     SYM(fw_vm_write),
+
+    // API 1.32 — how busy the storage is (`iostat`).
+    SYM(fw_storage_io),
 };
 static const uint32_t kSymbolCount = sizeof(kSymbols) / sizeof(kSymbols[0]);
 

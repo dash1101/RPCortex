@@ -23,7 +23,7 @@ extern "C" {
 // MINOR: a symbol added — older-minor apps still run (everything they want is
 //        present); newer-minor apps refused (they may want something absent).
 #define RPC_API_MAJOR 1
-#define RPC_API_MINOR 31
+#define RPC_API_MINOR 32
 
 typedef struct {
     uint32_t magic;          // RPC_APP_MAGIC
@@ -869,6 +869,27 @@ typedef struct {
 // briefly after removal so a browser can show "card removed" rather than having
 // the row vanish under the cursor.
 int fw_storage_roots(FwStorageRoot *out, int max);
+
+// --- disk activity (API 1.32) ------------------------------------------------
+//
+// Not how full a device is but how busy: of the last second, how much of it the
+// device spent working, and how much was read and written. The figure `iostat`
+// shows, and the one a disk activity light would. Every reader gets the same
+// window; asking does not reset anything.
+typedef struct FwStorageIo {
+    uint8_t  kind;              // FW_ROOT_FLASH or FW_ROOT_SD
+    uint8_t  pad[3];
+    uint32_t busy_permille;     // 0..1000: share of the last second spent working
+    uint32_t read_bps;          // bytes per second, over the same second
+    uint32_t write_bps;
+    uint32_t ops_ps;            // operations per second (reads, writes, erases)
+    uint32_t read_kb_total;     // since boot
+    uint32_t write_kb_total;
+} FwStorageIo;
+
+// Fill up to `max` entries: flash first, then the SD card on an image that can
+// have one (present or not). Returns the count written, or negative on error.
+int fw_storage_io(FwStorageIo *out, int max);
 
 // --- TCP (API 1.14) ---------------------------------------------------------
 //

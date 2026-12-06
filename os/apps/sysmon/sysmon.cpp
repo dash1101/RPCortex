@@ -23,7 +23,7 @@
 #include <stdio.h>
 #include <string.h>
 
-RPC_APP_VER_FLAGS("sysmon", "2.3", RPC_APP_F_ON_DEMAND);
+RPC_APP_VER_FLAGS("sysmon", "2.4", RPC_APP_F_ON_DEMAND);
 
 #define SM_REG_REFRESH "Apps.SysMon_Refresh"
 #define SM_DEFAULT_MS  750
@@ -315,6 +315,24 @@ static void sm_draw(void) {
             snprintf(line, sizeof(line), "%s of %s", a, b);
             sm_meter(y++, roots[i].kind == FW_ROOT_SD ? "Card" : "Flash",
                      sm_pct(fu, ft), SM_BAR_W, line);
+        }
+
+        // And how busy each one has been over the last second: the disk
+        // activity light, which a full flash and an idle one share nothing of.
+        FwStorageIo io[2];
+        int nio = fw_storage_io(io, 2);
+        for (int i = 0; i < nio && i < 2; i++) {
+            bool sd = io[i].kind == FW_ROOT_SD;
+            bool shown = !sd;
+            for (int r = 0; r < nroots && r < 2 && sd; r++)
+                if (roots[r].kind == FW_ROOT_SD && roots[r].present) shown = true;
+            if (!shown) continue;
+            sm_fmt_kb(a, sizeof(a), io[i].read_bps / 1024);
+            sm_fmt_kb(b, sizeof(b), io[i].write_bps / 1024);
+            snprintf(line, sizeof(line), "read %s/s  write %s/s  %lu ops/s", a, b,
+                     (unsigned long)io[i].ops_ps);
+            sm_meter(y++, sd ? "Card IO" : "Disk IO", (int)((io[i].busy_permille + 5) / 10),
+                     SM_BAR_W, line);
         }
     }
 

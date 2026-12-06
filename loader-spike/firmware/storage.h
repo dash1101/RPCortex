@@ -52,6 +52,9 @@ bool     storage_copy(const char *from, const char *to);  // streamed, no whole-
 typedef void (*StorageWalkFn)(void *ctx, const char *name, bool is_dir, uint32_t size);
 bool     storage_walk(const char *path, StorageWalkFn cb, void *ctx);
 uint32_t storage_free_bytes(void);
+// The same, measured at most once per filesystem change or five seconds: for
+// a display that asks every second. Not for deciding whether something fits.
+uint32_t storage_free_bytes_display(void);
 
 // The error littlefs gave when asked how full the filesystem is, or 0 when it
 // answered. While non-zero, storage_free_bytes() reads 0 and storage_used_percent()

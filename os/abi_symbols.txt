@@ -204,3 +204,4 @@ fw_vm_alloc
 fw_vm_free
 fw_vm_read
 fw_vm_write
+fw_storage_io

@@ -7,8 +7,8 @@
 //   F9 or k  stop the selected task (asks first)   + -  refresh faster or slower
 //   F1 or h  help     F10, q or Esc  quit          Ctrl+L  redraw
 //
-// The meters at the top are each core's share of the last interval, then memory
-// and flash. The list is every task (fw_task_list): its CPU share over the same
+// The meters at the top are each core's share of the last interval, then memory,
+// flash space and flash activity (how busy it was over the last second). The list is every task (fw_task_list): its CPU share over the same
 // interval, the stack it has reached, its run time and where it came from.
 // Stopping a task follows `kill`'s rule, so it stops only what the person
 // running htop could stop.
@@ -17,7 +17,7 @@
 #include <stdio.h>
 #include <string.h>
 
-RPC_APP_VER_FLAGS("htop", "1.2", RPC_APP_F_ON_DEMAND);
+RPC_APP_VER_FLAGS("htop", "1.3", RPC_APP_F_ON_DEMAND);
 
 #define MAXT    32
 #define C_RED   1
@@ -116,6 +116,14 @@ static void fmt_kb(char *out, unsigned cap, uint32_t bytes) {
     else snprintf(out, cap, "%lu.%luK", (unsigned long)(bytes / 1024), (unsigned long)(bytes % 1024 * 10 / 1024));
 }
 
+// A rate in as few characters as will do: "980", "12K", "1.4M" (per second).
+static void rate(char *out, unsigned cap, uint32_t bps) {
+    if (bps < 1000) snprintf(out, cap, "%lu", (unsigned long)bps);
+    else if (bps < 1000u * 1024u) snprintf(out, cap, "%luK", (unsigned long)((bps + 512) / 1024));
+    else snprintf(out, cap, "%lu.%luM", (unsigned long)(bps / (1024u * 1024u)),
+                  (unsigned long)(bps % (1024u * 1024u) * 10 / (1024u * 1024u)));
+}
+
 // An htop meter: "label[|||||      text]" with the bars coloured by level.
 static void meter(int x, int y, int w, const char *label, unsigned permille, const char *text) {
     fw_tui_text(x, y, label, FW_ATTR_BOLD, C_CYN);
@@ -197,6 +205,16 @@ static void draw(void) {
         snprintf(text, sizeof(text), "%luK/%luK", u, t);
         meter(1, y++, half - 2, i == 0 ? "Dsk" : "SD ", (unsigned)(u * 1000 / t), text);
         break;                                 // the internal one; sysmon shows both
+    }
+    // How busy the flash has been over the last second (not how full it is):
+    // the disk activity light, with what was read and written beside it.
+    FwStorageIo io[1];
+    if (fw_storage_io(io, 1) >= 1) {
+        char r[12], w[12];
+        rate(r, sizeof(r), io[0].read_bps);
+        rate(w, sizeof(w), io[0].write_bps);
+        snprintf(text, sizeof(text), "%u%% r%s w%s", (unsigned)((io[0].busy_permille + 5) / 10), r, w);
+        meter(1, y++, half - 2, "IO ", io[0].busy_permille, text);
     }
 
     // Right column: the summary htop puts beside its meters.

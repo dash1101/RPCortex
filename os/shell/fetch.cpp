@@ -23,6 +23,7 @@
 #include "fmt.h"
 #include "task.h"
 #include "interrupt.h"
+#include "iostat.h"
 
 #include <stdio.h>
 #include <stdarg.h>
@@ -189,10 +190,19 @@ static void draw_fetch(const Accent *ac, uint32_t every) {
     add("Memory", "%u / %u KB  %s", (unsigned)((total - free) / 1024),
         (unsigned)(total / 1024), b);
 
-    uint32_t dtotal = storage_total_bytes(), dfree = storage_free_bytes();
+    uint32_t dtotal = storage_total_bytes(), dfree = storage_free_bytes_display();
     bar(b, sizeof(b), dtotal - dfree, dtotal);
     add("Disk",   "%u / %u KB  %s", (unsigned)((dtotal - dfree) / 1024),
         (unsigned)(dtotal / 1024), b);
+    // And how busy the flash has been over the last second (`iostat`). A row of
+    // its own: at the end of the Disk line it pushed an 80-column screen over.
+    {
+        IoRates io;
+        iostat_rates(IO_FLASH, &io);
+        // Whole KB/s, so the row stays inside 80 columns beside the logo.
+        add("Disk IO", "%u%%  read %u KB/s  write %u KB/s", (unsigned)((io.busy_permille + 5) / 10),
+            (unsigned)((io.read_bps + 512) / 1024), (unsigned)((io.write_bps + 512) / 1024));
+    }
 
     {
         int src = power_source();

@@ -47,6 +47,7 @@
 #include "persist.h"
 #include "lock.h"
 #include "task.h"
+#include "iostat.h"
 
 #include <string.h>
 #include <stdio.h>
@@ -203,9 +204,18 @@ static bool     g_no_filesystem;
 // contract in rpc_app.h asks for exactly this.
 #define STICKY_MS 8000
 
+// Every block to or from the card goes through these three, so they are where
+// its activity is measured (core/iostat.h).
+static bool timed_read(uint32_t lba, void *buf) {
+    uint32_t t = iostat_start();
+    bool ok = sd_read_block(&g_card, lba, buf);
+    iostat_done(IO_SD, IO_READ, ok ? 512u : 0u, t);
+    return ok;
+}
+
 static bool fs_read(void *, uint32_t lba, void *buf) {
     if (!g_mounted && !g_card.ready) return false;
-    if (!sd_read_block(&g_card, lba, buf)) return false;
+    if (!timed_read(lba, buf)) return false;
     g_blocks_read++;
     return true;
 }
@@ -508,7 +518,7 @@ uint32_t sd_extents(const char *path, FatRoExtent *out, uint32_t max, uint32_t *
 bool sd_sector_read(uint32_t gen, uint32_t lba, void *buf) {
     LockGuard _sd(&g_sd_lock);
     if (!ready_locked() || gen != g_mount_gen) return false;
-    if (!sd_read_block(&g_card, lba, buf)) return false;
+    if (!timed_read(lba, buf)) return false;
     g_blocks_read++;
     return true;
 }
@@ -516,5 +526,8 @@ bool sd_sector_read(uint32_t gen, uint32_t lba, void *buf) {
 bool sd_sector_write(uint32_t gen, uint32_t lba, const void *buf) {
     LockGuard _sd(&g_sd_lock);
     if (!ready_locked() || gen != g_mount_gen) return false;
-    return sd_write_block(&g_card, lba, buf);
+    uint32_t t = iostat_start();
+    bool ok = sd_write_block(&g_card, lba, buf);
+    iostat_done(IO_SD, IO_WRITE, ok ? 512u : 0u, t);
+    return ok;
 }

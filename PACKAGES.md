@@ -120,6 +120,7 @@ anything but an append would point existing packages at the wrong function.
 | Tasks | `fw_task_spawn`, `fw_task_sleep_ms`, `fw_task_yield`, `fw_task_should_stop`, `fw_task_kill`, `fw_cores`, `fw_core_id` | a task may run on either core |
 | Files | `fw_file_read`/`write`/`append`/`read_at`/`size`/`copy`/`rename`/`remove`/`exists`, `fw_mkdir`, `fw_dir_count`, `fw_dir_entry`, `fw_storage_roots` | paths are absolute; the SD card is read-only |
 | Registry | `fw_reg_get`, `fw_reg_set`, `fw_reg_get_int`, `fw_reg_has`, `fw_reg_save` | the persistent key-value store |
+| Disk activity (1.32) | `fw_storage_io` | how busy the flash and the card were over the last second, and how much was read and written: what `iostat` shows |
 | Swap memory (1.31) | `fw_vm_alloc`, `fw_vm_read`, `fw_vm_write`, `fw_vm_free` | a block in the swap file, read and written through an 8 KB cache; for data too big for RAM. Needs `swap on`; freed when the package unloads |
 | Terminal UI | `fw_tui_begin` … `fw_tui_present`, `fw_tui_poll` | a full-screen grid; only changes reach the wire |
 | Framebuffer | `fw_fb_*` | drawing for a small display the package pushes itself |

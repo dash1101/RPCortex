@@ -77,6 +77,7 @@ void log_register(void);
 void usbdrive_register(void);
 void ssh_register(void);           // sshc.cpp, or ssh_off.cpp
 void swap_register(void);          // swap.cpp
+void iostat_register(void);        // iostatcmd.cpp
 void hid_register(void);
 void stock_register(void);
 void stock_install_once(void);
@@ -761,6 +762,7 @@ void shell_register_builtins(void) {
     netapps_register();     // ping / nslookup / ntp
     http_register();        // wget
     fetch_register();       // fetch / neofetch
+    iostat_register();      // iostat — how busy the storage is
     ps_register();          // ps / kill — the task manager
     log_register();         // logdump
     usbdrive_register();    // usbdrive — offer the filesystem over USB, or do not

@@ -16,6 +16,9 @@ Summary: Free memory stays in one piece. The Pico boards have a new memory alloc
 - A measuring build that records every memory allocation for a computer to replay (`cmake -DRPC_HEAPTRACE=ON` and `tools/heaptrace.py`), for finding what breaks memory into pieces.
 - `help` is rebuilt so things can be found. On its own it shows eleven topics (files, memory, system, tasks, network, packages, users, devices, recovery, shell, apps) with a few key commands each, on one 80x24 screen. `help <topic>` lists a topic's commands; `help <command>` shows every form, who may run it (from the command's own sudo rules), its other names, related commands and examples. Anything else is a search: `help paging`, `help page` and `help memory` all lead to `swap`, `help delete` to `rm`. `help -s <word>` and `apropos <word>` search on purpose, `help -a` lists everything, and a typo gets "Did you mean swap?", at the prompt too.
 - Installed packages' commands and WebAssembly apps are listed under `help apps`, each with its help line, and `help <command>` answers for them without loading the package.
+- `iostat` says how busy the storage is, the way a disk activity light or Windows' "active time" does: of the last second, how much the flash (and the SD card, on an image with one) spent working, how much was read and written, and how many operations that took. `iostat 1` repeats every second until Ctrl+C; `iostat -t` adds the totals since boot. Every read, program and erase is timed where it reaches the device, so littlefs's own housekeeping, package slot and update writes and the swap file all count.
+- htop has an `IO` meter under `Mem` and `Dsk`, sysmon a `Disk IO` row (and `Card IO` with a card in), and `fetch` a `Disk IO` line.
+- Packages can read the same figures with `fw_storage_io` (ABI 1.32). htop 1.3 and sysmon 2.4 use it.
 
 ### Improved
 
@@ -24,6 +27,7 @@ Summary: Free memory stays in one piece. The Pico boards have a new memory alloc
 - The terminal's copy of a full-screen app's screen can be moved to join free space together while the app runs.
 - `meminfo`'s largest block is exact and instant; it no longer asks for memory it expects to be refused.
 - Commands that print their usage (`wifi`, `pkg`, `update`, `swap`, `grep`, `task` and about forty more) print it from help's table, so a command and its help page cannot disagree. Help lines that only repeated the usage (`kill <pid>`, `grep <pattern> <file>`...) now say what the command does.
+- The free space htop, sysmon and `fetch` show is measured again only when the filesystem has changed or five seconds have passed. Measuring it walks every file, and asked every second it was most of the reading an idle board did.
 
 ### Fixed
 

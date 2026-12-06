@@ -154,6 +154,18 @@ int fw_storage_roots(FwStorageRoot *out, int max) {
     return 1;
 }
 
+// The disk activity: the flash 37% busy, writing 20 KB/s; the card idle.
+int fw_storage_io(FwStorageIo *out, int max) {
+    if (max < 1) return -1;
+    memset(out, 0, sizeof(*out) * (unsigned)max);
+    out[0].kind = FW_ROOT_FLASH;
+    out[0].busy_permille = 372;
+    out[0].write_bps = 20 * 1024;
+    out[0].ops_ps = 31;
+    if (max >= 2) { out[1].kind = FW_ROOT_SD; return 2; }
+    return 1;
+}
+
 int fw_shell_run(const char *line, char *out, uint32_t cap) {
     if (out && cap) snprintf(out, cap, "%s", strcmp(line, "logdump") ? "" : g_log_reply.c_str());
     return 0;
@@ -416,6 +428,10 @@ int main(void) {
         ck(screen_has("largest free block 84 KB"),
            "and the largest free block, which is the number that predicts a failure");
         ck(screen_has("Flash"), "the flash bar");
+        ck(screen_has("Disk IO"), "how busy the flash is, beside how full");
+        ck(screen_has(" 37%") && screen_has("write 20 KB/s") && screen_has("31 ops/s"),
+           "with the figures fw_storage_io gave");
+        ck(!screen_has("Card IO"), "and no card activity row without a card");
         ck(screen_has("Attic-5G"), "the network");
         ck(screen_has("192.168.1.44"), "its address");
         ck(screen_has("-52 dBm"), "and the signal");
@@ -495,6 +511,7 @@ int main(void) {
         run();
         ck(screen_has("Card"), "a mounted card gets a bar of its own");
         ck(screen_has("3.0 MB of 4.0 MB"), "with its own usage");
+        ck(screen_has("Card IO"), "and its own activity row");
 
         device_reset();
         key('q');

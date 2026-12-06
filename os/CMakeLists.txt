@@ -94,6 +94,7 @@ add_executable(rpcortex_v2
     ${OS_ROOT}/core/excframe.cpp
     ${OS_ROOT}/core/tui.cpp
     ${OS_ROOT}/core/tuikey.cpp
+    ${OS_ROOT}/core/iostat.cpp
     ${OS_ROOT}/core/tuilist.cpp
     ${OS_ROOT}/core/rps.cpp
     ${OS_ROOT}/core/cmdline.cpp
@@ -163,6 +164,7 @@ add_executable(rpcortex_v2
     ${OS_ROOT}/shell/help.cpp
     ${OS_ROOT}/shell/imagefeatures.cpp
     ${OS_ROOT}/shell/fetch.cpp
+    ${OS_ROOT}/shell/iostatcmd.cpp
     # The HTTP client and everything on top of it, in every image: without Wi-Fi
     # a request goes through the bridge (shell/bridge.cpp) instead of lwIP.
     ${OS_ROOT}/shell/httpclient.cpp
@@ -356,7 +358,7 @@ if(RPC_COLD_SIZE AND CMAKE_BUILD_TYPE STREQUAL "Release")
     set(RPC_COLD_CORE
         ${OS_ROOT}/core/fat12.cpp ${OS_ROOT}/core/fatview.cpp ${OS_ROOT}/core/fatro.cpp
         ${OS_ROOT}/core/rps.cpp ${OS_ROOT}/core/repoindex.cpp ${OS_ROOT}/core/pkgindex.cpp
-        ${OS_ROOT}/core/wasmcheck.cpp
+        ${OS_ROOT}/core/wasmcheck.cpp ${OS_ROOT}/core/iostat.cpp
         ${OS_ROOT}/core/ducky.cpp ${OS_ROOT}/core/users.cpp
         ${OS_ROOT}/core/sudo.cpp ${OS_ROOT}/core/perms.cpp
         ${OS_ROOT}/core/httpfetch.cpp ${OS_ROOT}/core/httpparse.cpp ${OS_ROOT}/core/bridge.cpp
