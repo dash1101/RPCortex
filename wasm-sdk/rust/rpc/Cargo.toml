@@ -3,7 +3,8 @@ name = "rpc"
 version = "1.0.0"
 edition = "2021"
 description = "Bindings for writing RPCortex WebAssembly apps (the rpc import module, API 1.0)"
-license = "MIT"
+license-file = "../../../LICENSE"
+publish = false
 
 [features]
 default = ["panic-handler"]

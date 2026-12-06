@@ -1068,7 +1068,7 @@ int fw_vm_free(int h);
 int fw_vm_read(int h, uint32_t off, void *buf, uint32_t n);
 int fw_vm_write(int h, uint32_t off, const void *buf, uint32_t n);
 
-// --- a larger heap (firmware v2.0.8xx; a header flag, not a call) -------------
+// --- a larger heap (firmware after v2.0.789; a header flag, not a call) -------
 //
 // On an RP2350 a sandboxed package's fw_malloc hands out a 12 KB arena of its
 // own. A package that needs more for the length of a command asks for it in its

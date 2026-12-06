@@ -13,7 +13,7 @@ Summary:
 ### New
 
 - **Widgets for full-screen packages** (`include/rpc_tui.h`): a scrolling list, a line of text to type into, a menu, a yes/no box, a prompt, a message, a progress bar and a key-hint bar, drawn from the screen's size every frame so a resized window just works. A header a package includes; no new firmware call, so it works with the firmware already out. tuidemo 1.2 is rewritten on it as the example to start from.
-- **WebAssembly apps.** One `.wasm`, written in C or Rust, runs on a Pico and a Pico 2 W alike, and cannot reach the OS's memory even on an RP2040, where native packages run with the OS's own privileges: every call it makes to the outside world goes through checks against its own memory. `pkg install hello.wasm` installs one and `hello` runs it; `pkg list` marks them, `pkg remove` removes them, and Ctrl+C stops one that loops for ever. They run on the `wasm` package (WAMR's interpreter), installed from the repository with `pkg install wasm` and in memory only while an app runs; the image itself gains about 4 KB for `pkg` to handle them. An app has up to 64 KB, about 30 to 40 KB in practice on a Pico or Pico 2 W at the console, and an interpreted loop is 50 to 90 times slower than native code. `wasm-sdk/` has the C header, the Rust crate, build scripts and examples; PACKAGES.md, "WebAssembly apps", is the reference. Not on the Pico W (too little memory) or the ESP32-S3 yet.
+- **WebAssembly apps.** One `.wasm`, written in C or Rust, runs on a Pico and a Pico 2 W alike, and cannot reach the OS's memory even on an RP2040, where native packages run with the OS's own privileges: every call it makes to the outside world goes through checks against its own memory. `pkg install hello.wasm` installs one and `hello` runs it; `pkg list` marks them, `pkg remove` removes them, and Ctrl+C stops one that loops for ever. They run on the `wasm` package (WAMR's interpreter), installed from the repository with `pkg install wasm` and in memory only while an app runs; the image itself gains about 4 KB for `pkg` to handle them. An app has up to 64 KB, 40 KB on a Pico at the console, and integer work runs about 50 times slower than native code. `wasm-sdk/` has the C header, the Rust crate, build scripts and examples; PACKAGES.md, "WebAssembly apps", is the reference. Not on the Pico W (too little memory) or the ESP32-S3 yet.
 - **A package can ask for a larger heap** (`RPC_APP_HEAP_KB` beside its flags). On a Pico 2 or Pico 2 W a sandboxed package's heap was always 12 KB; it now gets what it asks for, as far as the board can spare it, for the length of each call. No new call: older firmware ignores it.
 
 ### Improved
@@ -28,7 +28,7 @@ Summary:
 
 ### Known issues
 
-- **WebAssembly apps do not start through `rpc exec` on a Pico or Pico 2 W.** EXEC keeps a quarter of the free memory for its output while the command runs, and what is left does not hold the runtime and an app. At the console and over SSH they run. `rpc install` of a `.wasm` works, but cannot have the runtime check it first; running it does.
+- **WebAssembly apps do not start through `rpc exec` on a Pico or Pico 2 W.** EXEC keeps a quarter of the free memory for its output while the command runs, and what is left does not hold the runtime and an app. At the console they run. `rpc install` of a `.wasm` works, but cannot have the runtime check it first; running it does.
 
 ## v2.0.789-beta, 2026-12-05
 

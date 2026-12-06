@@ -351,7 +351,7 @@ default to make easy, not a rule to enforce.
 `.wasm` app carries none: the `wasm` package interprets it, so the one file runs
 on every board that has the runtime, and on an RP2040 it is the way to run a
 program nobody vouches for, since every call it makes is checked against its own
-memory. It is 50 to 90 times slower than native code and has tens of kilobytes,
+memory. Integer work runs about 50 times slower than native code and an app has tens of kilobytes,
 so it suits tools and small apps rather than drivers; native packages stay for
 what needs speed or the whole ABI. The runtime is WAMR's classic interpreter,
 measured against wasm3 before it was chosen (smaller code, whole-module

@@ -295,9 +295,11 @@ interprets it, and everything it can do outside its own memory is one of the
 calls of the `rpc` import module, each of which checks the app's pointers
 against that memory. So an app cannot corrupt the OS by any instruction it can
 contain, on an RP2040 as on an RP2350, and the author builds once for every
-board. The price is speed and room: an interpreted loop is 50 to 90 times slower
-than the same native code, and an app has tens of kilobytes rather than
-hundreds.
+board. The price is speed and room. Integer work runs about 50 times slower
+than the same C compiled natively (a sieve: 52 times on a Pico, 46 on a Pico 2
+W), float-heavy work 1.3 to 2.3 times slower (native code pays for software
+floating point too, and on an RP2350 a supervisor call for every operation),
+and an app has tens of kilobytes rather than hundreds.
 
 `wasm-sdk/` has the header, the Rust crate, the build scripts and the examples.
 
@@ -373,7 +375,12 @@ validate every function in it, and lists it; `pkg list` marks it
 `WebAssembly`, `pkg remove` takes it out, and a repository entry with `"arch":
 "wasm"` installs one by name. The `wasm` package must be installed first (`pkg
 install wasm`); it is an on-demand package, in memory only while one of its apps
-runs.
+runs. It registers at most 16 apps, and each takes one of the 32 entries the OS
+keeps for commands of on-demand packages (a Pico 2 W with twenty packages and
+six apps used 28). When that table is full the runtime stays loaded, holding
+its 75 KB, and the log says so. Installing an app from a repository by name,
+`pkg upgrade` of one, `wasm info` and `wasm list` have not been run on a board
+yet (DEVICE-UNCONFIRMED).
 
 ### What an app can call (API 1.0)
 
@@ -412,8 +419,8 @@ on a Pico and a Pico 2 W alike; the full-screen Rust example needs about 26 KB.
 - **Pico (RP2040)**: the package's 75 KB of code is copied into RAM while an app
   runs. At the console a Pico had room for it and 40 KB for the app.
 - **Pico 2, Pico 2 W (RP2350)**: the package runs sandboxed, and its heap is the
-  arena its header asks for (`RPC_APP_HEAP_KB(72)`, below). A Pico 2 has room to
-  spare. A Pico 2 W with Wi-Fi, Bluetooth, Nova D1 and twenty packages ran every
+  arena its header asks for (`RPC_APP_HEAP_KB(72)`, below). A Pico 2 has over
+  300 KB free (`meminfo`; no app has been run on one yet). A Pico 2 W with Wi-Fi, Bluetooth, Nova D1 and twenty packages ran every
   example at the console, the full-screen one included, with little to spare:
   an app much bigger than those may not start there.
 - **Pico W**: not enough. Its heap is 93 KB; with nothing running, 43 KB of it was
@@ -421,9 +428,9 @@ on a Pico and a Pico 2 W alike; the full-screen Rust example needs about 26 KB.
   alone is 75 KB.
 - **Through `rpc exec`** (and so `rpc install`'s check) neither Pico has the
   room: EXEC holds a quarter of the free heap for its output while the command
-  runs. Run apps at the console or over SSH.
+  runs. Run apps at the console (over SSH should do too, DEVICE-UNCONFIRMED).
 
-**`RPC_APP_HEAP_KB(kb)`** (firmware v2.0.8xx) is how any sandboxed package asks
+**`RPC_APP_HEAP_KB(kb)`** (firmware after v2.0.789) is how any sandboxed package asks
 for more than the 12 KB arena: put it beside the other flags in
 `RPC_APP_VER_FLAGS`. Each call into the package then gets as much of that as the
 board can spare, leaving 24 KB of the heap free and two 8 KB blocks to be had
