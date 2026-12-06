@@ -857,8 +857,12 @@ void http_net_last_detail(char *out, unsigned cap) {
         default:   why = "lwIP error"; break;
     }
     if (g_conn.tls && (g_conn.verify_flags & MBEDTLS_X509_BADCERT_NOT_TRUSTED) && !g_ca_oom && g_ca_found) {
-        snprintf(out, cap, "refused the server: the board has the root its chain names, but the "
-                 "signature check failed (%u KB free; usually too little memory for it). Nothing was sent",
+        // Both causes look the same from here: the check ran out of memory, or the
+        // chain was not really signed by that root (forged or broken). Neither is
+        // claimed; the free memory is given so the first can be judged.
+        snprintf(out, cap, "refused the server: its chain names a root the board has, but the "
+                 "signature did not check out. Either the check ran short of memory (%u KB free) "
+                 "or the certificate was not signed by that root. Nothing was sent",
                  (unsigned)(heap_free() / 1024));
         return;
     }
