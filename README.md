@@ -38,6 +38,11 @@ unchanged. It's in beta and still changing from one release to the next.
   flash to save RAM.
 - **Both cores.** Background jobs, supervised services, a scheduler, `ps` and
   `kill`. A runaway task gets preempted after 250 ms.
+- **Tabs.** `tabs` puts several shells in one terminal, the USB console or an SSH
+  login, with a bar along the top: the tabs, and the time, CPU, memory, free space
+  and disk activity. Ctrl+B c opens one, Alt+1..9 switches, Ctrl+B ? lists the rest.
+  `iostat` shows the disk activity on its own: how busy the flash and the card
+  were over the last second, and how much was read and written.
 - **Networking on the W boards.** Wi-Fi, HTTPS with verified certificates, `curl`,
   NTP, Bluetooth LE, and on the Pico 2 W Bluetooth Classic too (it can play a WAV to a
   Bluetooth speaker).
@@ -89,13 +94,15 @@ Pico W since December 2026.
 | Bluetooth Classic: `bt scan classic` | | build it in | | yes |
 | Bluetooth audio: `btaudio` to a speaker | | build it in, without microSD | | yes |
 | Add-on drivers: NFC, iButton, sub-GHz, LoRa | build it in | build it in | yes | yes |
+| `tabs`: several shells in one terminal | build it in | build it in, without microSD | yes | yes |
 | Swap: memory in a file on flash or a card (`swap`) | yes | yes | yes | yes |
 | Packages sandboxed by the memory protection unit | | | yes | yes |
 | Packages run from flash (large ones, Nova D1) | | | yes | yes |
 | A/B firmware slots, try before you keep | | | yes | yes |
 
 "Build it in" is a custom image (`./build.sh pico_w --with btclassic`, which keeps SSH
-and microSD with 18 KB to spare; `--with btaudio --without sd`; `--with peripherals`;
+and microSD with 18 KB to spare; `--with btaudio --without sd`; `--with peripherals`; `--with tabs`, about 15 KB, which
+leaves the Pico 2 KB and needs `--without sd` beside it on the Pico W;
 "Choosing features" below): the RP2040 boards' firmware slots
 are too small to carry everything at once. The last three rows are hardware the
 RP2040 does not have. On the RP2040 a package runs with the OS's own privileges, so a

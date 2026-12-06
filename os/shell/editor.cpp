@@ -277,6 +277,10 @@ static int cmd_edit(int argc, char **argv) {
     bool last_was_cr = false;      // for collapsing CR LF from a paste
     bool running = true, dirty_screen = true;
     while (running) {
+        // Asked to stop (`kill`, a tab of `tabs` closed, an SSH login gone): the
+        // editor leaves like Ctrl+X would, without the question. It used to wait
+        // for keys that were never coming, and kept a closed tab alive.
+        if (task_should_stop()) break;
         ed_clamp(e, rows, cols);
 
         if (dirty_screen) {

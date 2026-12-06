@@ -116,6 +116,7 @@ bool path_resolve(const char *, const char *in, char *out, size_t cap) {
 }
 bool cmd_register(const Command *) { return true; }
 void task_sleep_ms(uint32_t) {}
+bool task_should_stop(void) { return false; }
 extern "C" const char *fs_cwd(void) { return "/"; }
 
 // The editor itself. Its static ed_* functions become visible to the tests, and

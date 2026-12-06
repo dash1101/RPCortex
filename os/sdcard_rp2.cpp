@@ -205,7 +205,8 @@ static bool     g_no_filesystem;
 #define STICKY_MS 8000
 
 // Every block to or from the card goes through these three, so they are where
-// its activity is measured (core/iostat.h).
+// its activity is measured (core/iostat.h). DEVICE-UNCONFIRMED: no board has had
+// a card in while iostat ran; the flash side has been seen on all four.
 static bool timed_read(uint32_t lba, void *buf) {
     uint32_t t = iostat_start();
     bool ok = sd_read_block(&g_card, lba, buf);

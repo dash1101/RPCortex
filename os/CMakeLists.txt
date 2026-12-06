@@ -245,7 +245,7 @@ target_include_directories(rpcortex_v2 PRIVATE
 set(RPC_FEATURE_OPTIONS
     RPC_FEATURE_WIFI RPC_FEATURE_BLUETOOTH RPC_FEATURE_BT_CLASSIC RPC_FEATURE_BT_AUDIO
     RPC_SSH RPC_FEATURE_SD
-    RPC_FEATURE_PERIPHERALS RPC_DEV_PACKAGES)
+    RPC_FEATURE_PERIPHERALS RPC_FEATURE_TABS RPC_DEV_PACKAGES)
 set(_rpc_given "")
 foreach(_opt ${RPC_FEATURE_OPTIONS})
     if(DEFINED ${_opt})
@@ -320,6 +320,18 @@ set(RPC_PERIPHERALS_SOURCES
     ${OS_ROOT}/shell/sx1276.cpp
     ${OS_ROOT}/core/nfcframe.cpp
     ${OS_ROOT}/core/onewire.cpp)
+# Tabs (shell/tabs.cpp): the multiplexer and the terminal each tab keeps in
+# memory. Without them tabs_off.cpp keeps the command, saying why it cannot run.
+set(RPC_TABS_SOURCES
+    ${OS_ROOT}/shell/tabs.cpp
+    ${OS_ROOT}/core/vterm.cpp
+    ${OS_ROOT}/core/tabbar.cpp)
+if(RPC_FEATURE_TABS)
+    target_sources(rpcortex_v2 PRIVATE ${RPC_TABS_SOURCES})
+else()
+    target_sources(rpcortex_v2 PRIVATE ${OS_ROOT}/shell/tabs_off.cpp)
+endif()
+
 if(RPC_FEATURE_PERIPHERALS)
     target_sources(rpcortex_v2 PRIVATE ${RPC_PERIPHERALS_SOURCES})
 else()
@@ -359,6 +371,7 @@ if(RPC_COLD_SIZE AND CMAKE_BUILD_TYPE STREQUAL "Release")
         ${OS_ROOT}/core/fat12.cpp ${OS_ROOT}/core/fatview.cpp ${OS_ROOT}/core/fatro.cpp
         ${OS_ROOT}/core/rps.cpp ${OS_ROOT}/core/repoindex.cpp ${OS_ROOT}/core/pkgindex.cpp
         ${OS_ROOT}/core/wasmcheck.cpp ${OS_ROOT}/core/iostat.cpp
+        ${OS_ROOT}/core/vterm.cpp ${OS_ROOT}/core/tabbar.cpp
         ${OS_ROOT}/core/ducky.cpp ${OS_ROOT}/core/users.cpp
         ${OS_ROOT}/core/sudo.cpp ${OS_ROOT}/core/perms.cpp
         ${OS_ROOT}/core/httpfetch.cpp ${OS_ROOT}/core/httpparse.cpp ${OS_ROOT}/core/bridge.cpp
@@ -785,7 +798,7 @@ if(RPC_SSH)
 else()
     set(_rpc_has_SSH 0)
 endif()
-foreach(_f WIFI BLUETOOTH BT_CLASSIC BT_AUDIO SD PERIPHERALS)
+foreach(_f WIFI BLUETOOTH BT_CLASSIC BT_AUDIO SD PERIPHERALS TABS)
     if(RPC_FEATURE_${_f})
         set(_rpc_has_${_f} 1)
     else()
@@ -823,6 +836,7 @@ target_compile_definitions(rpcortex_v2 PRIVATE
     RPC_HAS_SSH=${_rpc_has_SSH}
     RPC_HAS_SD=${_rpc_has_SD}
     RPC_HAS_PERIPHERALS=${_rpc_has_PERIPHERALS}
+    RPC_HAS_TABS=${_rpc_has_TABS}
     RPC_CAN_WIFI=${RPC_CAN_WIFI}
     RPC_CAN_BLUETOOTH=${RPC_CAN_BLUETOOTH}
     RPC_CAN_BT_CLASSIC=${RPC_CAN_BT_CLASSIC}
@@ -830,6 +844,7 @@ target_compile_definitions(rpcortex_v2 PRIVATE
     RPC_CAN_SSH=${RPC_CAN_SSH}
     RPC_CAN_SD=${RPC_CAN_SD}
     RPC_CAN_PERIPHERALS=${RPC_CAN_PERIPHERALS}
+    RPC_CAN_TABS=${RPC_CAN_TABS}
     RPC_STD_SSH=${RPC_STD_SSH}
     RPC_FEATURES="${_rpc_list}"
     RPC_IMAGE_VARIANT="${_rpc_variant}")

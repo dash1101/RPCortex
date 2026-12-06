@@ -73,6 +73,7 @@ bool feature_board_can(Feature f) {
 #else
     case FEAT_PERIPHERALS: return true;
 #endif
+    case FEAT_TABS:        return true;
     }
     return false;
 }
@@ -126,6 +127,11 @@ int feature_missing(Feature f) {
         break;
     case FEAT_PERIPHERALS:
         why = "This image was built without the add-on drivers (nfc, ibutton, subghz, lora).";
+        break;
+    case FEAT_TABS:
+        why = "This image was built without tabs. The Pico and Pico W leave them out to keep "
+              "room in their firmware; ./build.sh pico --with tabs builds them in (a Pico W "
+              "needs another feature out as well: --with tabs --without sd).";
         break;
     }
     out_err("%s", why);

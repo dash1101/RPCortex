@@ -202,6 +202,13 @@ int  fw_task_spawn(const char *, int (*)(void *), void *, uint32_t) { return -1;
 uint32_t fw_heap_free(void)    { return 300000; }
 uint32_t fw_heap_total(void)   { return 360000; }
 uint32_t fw_heap_largest(void) { return 290000; }
+// An idle flash, and on a card image an idle card.
+int fw_storage_io(FwStorageIo *out, int max) {
+    if (!out || max < 1) return -1;
+    memset(out, 0, sizeof(*out));
+    out[0].kind = FW_ROOT_FLASH;
+    return 1;
+}
 void     fw_progress(const char *) {}
 
 int rpc_register_command(const char *, const char *, int (*)(int, char **)) { return 0; }

@@ -400,8 +400,17 @@ H("echo", "h", "say text", "echo <text>", "", "", "")
 // apps
 H("fetch", "a", "screenfetch", "", "", "", "sysinfo")
 // Work in progress elsewhere, so their pages are ready when the commands land.
-H("tabs", "t", "multiplexer terminal screen tmux windows sessions", "", "", "", "ps")
-H("iostat", "s", "io disk flash reads writes throughput", "", "", "", "df")
+H("tabs", "t", "multiplexer terminal screen tmux windows sessions",
+  "tabs\tthen Ctrl+B ? lists the keys",
+  "Several shells in this terminal (the console or an SSH login), each with its own "
+  "screen, and a bar of tabs with the time, CPU, memory, free space and disk activity. "
+  "Ctrl+B c opens a tab, Ctrl+B x closes one, Alt+1..9 or Ctrl+B n and p switch, "
+  "Ctrl+B d leaves.", "", "ps")
+H("iostat", "s", "io disk flash reads writes throughput busy activity",
+  "iostat\tthe last second\niostat <secs>\tagain every secs, until Ctrl+C\n"
+  "iostat -t [secs]\tand the totals since boot",
+  "How busy the flash and the SD card were over the last second, and how much was "
+  "read and written: the disk activity light. df says how full they are.", "iostat 1", "df")
 ;
 
 #undef H

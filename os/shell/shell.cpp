@@ -78,6 +78,7 @@ void usbdrive_register(void);
 void ssh_register(void);           // sshc.cpp, or ssh_off.cpp
 void swap_register(void);          // swap.cpp
 void iostat_register(void);        // iostatcmd.cpp
+void tabs_register(void);          // tabs.cpp
 void hid_register(void);
 void stock_register(void);
 void stock_install_once(void);
@@ -763,6 +764,7 @@ void shell_register_builtins(void) {
     http_register();        // wget
     fetch_register();       // fetch / neofetch
     iostat_register();      // iostat — how busy the storage is
+    tabs_register();        // tabs — several shells in one terminal
     ps_register();          // ps / kill — the task manager
     log_register();         // logdump
     usbdrive_register();    // usbdrive — offer the filesystem over USB, or do not

@@ -295,7 +295,7 @@ int main(int argc, char **argv) {
        std::to_string(g_src.size()) + ")");
 
     // --- every command has a record, a topic and a description --------------------
-    const char *pending[] = {"tabs", "iostat"};   // recorded ahead of their commands
+    const char *pending[] = {""};                  // recorded ahead of their commands
     for (uint32_t i = 0; i < cmd_count(); i++) {
         const Command *c = cmd_at(i);
         if (hidden(c)) continue;

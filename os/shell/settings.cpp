@@ -62,6 +62,11 @@ static const Row kRows[] = {
     {ROW_BOOL, "Colour",        "Shell.Color",         "true",   "ANSI colour in output"},
     {ROW_INT,  "History size",  "Shell.History",       "50",     "Lines of command history"},
     {ROW_INT,  "Idle logout",   "Shell.Idle_Logout",   "0",      "Minutes without typing; 0 is off"},
+
+    {ROW_HEAD, "TABS",          nullptr,               nullptr,  nullptr},
+    {ROW_TEXT, "Bar widgets",   "Tabs.Widgets", "clock,cpu,mem,free,io", "Right of the tabs, in order; the last go first"},
+    {ROW_TEXT, "Prefix key",    "Tabs.Prefix",         "b",      "Ctrl+this letter, then a command"},
+    {ROW_BOOL, "Mouse",         "Tabs.Mouse",          "true",   "Clicks pick tabs; Shift+drag selects text"},
 };
 #define N_ROWS ((int)(sizeof(kRows) / sizeof(kRows[0])))
 

@@ -126,6 +126,15 @@ FEATURES = (
             # RP2350 ones. Either can still have them: ./build.sh pico_w --with peripherals.
             BOARDS, aliases=("periph", "drivers", "addons"),
             default=lambda board: CHIP[board] == "RP2350"),
+    # The terminal multiplexer. Its own feature because of the two RP2040 slots: about
+    # 15 KB there, which leaves a Pico 2 KB and does not fit a Pico W beside microSD
+    # (--with tabs --without sd). Everywhere else it is standard.
+    Feature("tabs", "tabs", "RPC_FEATURE_TABS", "RPC_HAS_TABS", "Tabs",
+            "The tabs command: several shells in one terminal (the USB console or an SSH "
+            "login), each with its own screen, and a bar along the top with the tabs and the "
+            "time, CPU, memory, free space and disk activity.",
+            BOARDS + ESP32_BOARDS, aliases=("multiplexer",),
+            default=lambda board: CHIP[board] != "RP2040"),
     Feature("devpkgs", "dev", "RPC_DEV_PACKAGES", "RPC_DEV_PACKAGES", "Development packages",
             "bench, probe, stress and havoc, baked into the image so a board can be tested "
             "before it has a network. For working on the OS; a release never has them.",

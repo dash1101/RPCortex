@@ -43,6 +43,27 @@ static volatile uint32_t g_out_depth;    // nested out_* calls on that core
 static volatile bool g_out_panic;
 void out_panic_mode(void) { g_out_panic = true; }
 
+// Output for the console from anybody but its owner, while `tabs` runs there
+// (out_console_divert). Read without a lock: the pointer is set before the
+// owner starts drawing and cleared after it stops, and a print racing the
+// clear goes to the console, which is where it would have gone anyway.
+static OutSinkFn     g_div_fn;
+static void         *g_div_ctx;
+static volatile int  g_div_owner;
+
+void out_console_divert(OutSinkFn fn, void *ctx) {
+    g_div_ctx = ctx;
+    g_div_owner = task_self();
+    g_div_fn = fn;
+}
+
+// Is this console write to go to the divert instead?
+static OutSinkFn diverted(void) {
+    OutSinkFn fn = g_div_fn;
+    if (!fn || g_out_panic || task_self() == g_div_owner) return nullptr;
+    return fn;
+}
+
 struct OutGuard {
     bool held;
     OutGuard() {
@@ -136,6 +157,14 @@ static void emit(const char *colour, const char *symbol, const char *p,
         cap_append(msg, (uint32_t)strlen(msg), &st);
         st = 0;
         cap_append("\n", 1, &st);
+    } else if (OutSinkFn dv = diverted()) {
+        char line[LOG_LINE_MAX + 64];
+        int n;
+        if (p) n = snprintf(line, sizeof(line), "%s[%s%s%s] %s[%s%s%s] %s%s\n", colour, C_WHITE,
+                            symbol, colour, colour, C_WHITE, p, colour, C_RESET, msg);
+        else   n = snprintf(line, sizeof(line), "%s[%s%s%s] %s%s\n", colour, C_WHITE, symbol,
+                            colour, C_RESET, msg);
+        if (n > 0) dv(g_div_ctx, line, (uint32_t)(n < (int)sizeof(line) ? n : (int)sizeof(line) - 1));
     } else {
         OutGuard _o;
         printf("%s[%s%s%s]", colour, C_WHITE, symbol, colour);
@@ -421,6 +450,7 @@ __attribute__((noinline)) static void cap_append(const char *src, uint32_t len, 
 // through this path.
 void out_write(const char *data, uint32_t len) {
     if (!capturing_here()) {
+        if (OutSinkFn dv = diverted()) { dv(g_div_ctx, data, len); return; }
         OutGuard _o;
         fwrite(data, 1, len, stdout);
         fflush(stdout);
@@ -439,6 +469,16 @@ void out_console(const char *data, uint32_t len) {
 void out_multi(const char *fmt, ...) {
     va_list ap; va_start(ap, fmt);
     if (!capturing_here()) {
+        if (OutSinkFn dv = diverted()) {
+            char line[256];
+            int n = vsnprintf(line, sizeof(line) - 1, fmt, ap);
+            va_end(ap);
+            if (n < 0) return;
+            if (n > (int)sizeof(line) - 2) n = (int)sizeof(line) - 2;
+            line[n++] = '\n';
+            dv(g_div_ctx, line, (uint32_t)n);
+            return;
+        }
         { OutGuard _o; vprintf(fmt, ap); printf("\n"); }
         va_end(ap);
         return;
@@ -491,6 +531,7 @@ void out_multi(const char *fmt, ...) {
 // to be there.
 void out_blank(void) {
     if (capturing_here()) { uint8_t st = 0; cap_append("\n", 1, &st); return; }
+    if (OutSinkFn dv = diverted()) { dv(g_div_ctx, "\n", 1); return; }
     OutGuard _o;
     putchar('\n');
 }
@@ -503,6 +544,12 @@ void out_prompt(const char *msg) {
         char line[160];
         int n = snprintf(line, sizeof(line), "%s%s %s••>  %s", C_RESET, msg, C_CYAN, C_RESET);
         if (n > 0) term_put(tf, line, (uint32_t)(n < (int)sizeof(line) ? n : (int)sizeof(line) - 1));
+        return;
+    }
+    if (OutSinkFn dv = diverted()) {
+        char line[160];
+        int n = snprintf(line, sizeof(line), "%s%s %s••>  %s", C_RESET, msg, C_CYAN, C_RESET);
+        if (n > 0) dv(g_div_ctx, line, (uint32_t)(n < (int)sizeof(line) ? n : (int)sizeof(line) - 1));
         return;
     }
     OutGuard _o;

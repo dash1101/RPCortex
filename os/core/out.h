@@ -87,6 +87,15 @@ void out_write(const char *data, uint32_t len);
 // but never in the middle of one.
 void out_console(const char *data, uint32_t len);
 
+// Send what OTHER tasks print to the console to `fn` instead, until called
+// again with null. For `tabs` running at the console: it owns the screen, and
+// a background job's line printed straight onto it would land in the middle of
+// whatever the tab shows. The caller's own output still goes to the console.
+// `fn` is called from any task on either core, with the output lock not held,
+// and must not wait: it takes what it can and drops the rest.
+typedef void (*OutSinkFn)(void *ctx, const char *data, uint32_t len);
+void out_console_divert(OutSinkFn fn, void *ctx);
+
 // --- capture ----------------------------------------------------------------
 //
 // Redirect the DATA channel into a buffer, leaving the status channel on the
@@ -113,7 +122,6 @@ bool     out_capture_begin_all(char *buf, uint32_t cap);
 // full-screen app draws properly — and nothing is ever truncated. `buf` is
 // only where a line is formatted on its way through. Pipes and redirects
 // inside the session still capture over the top of it as usual.
-typedef void (*OutSinkFn)(void *ctx, const char *data, uint32_t len);
 bool     out_capture_begin_term(char *buf, uint32_t cap, OutSinkFn sink, void *ctx);
 uint32_t out_capture_end(void);       // bytes captured; ends the capture
 // Give back every frame a finished task left open. A task ended by the

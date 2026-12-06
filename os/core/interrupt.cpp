@@ -5,9 +5,10 @@
 static volatile bool g_pending;          // domain 0: the console
 static IntrPollFn    g_poll;
 
-// The other domains. Four: two remote logins at most, plus room for a login
-// that has ended while a job it started is still running.
-#define INTR_DOMAINS 4
+// The other domains. Four for two remote logins at most, plus room for a login
+// that has ended while a job it started is still running; and eight more for
+// the tabs of `tabs`, each of which has a Ctrl+C of its own (3 bytes each).
+#define INTR_DOMAINS 12
 static struct {
     volatile bool pending;
     bool          used;

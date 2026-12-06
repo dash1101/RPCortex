@@ -31,7 +31,7 @@ BOARD_WORDS = {
 
 # How each feature reads in a question: "Keep the add-on drivers?"
 NOUN = {"wifi": "Wi-Fi", "bluetooth": "Bluetooth", "ssh": "SSH", "sd": "the microSD driver",
-        "peripherals": "the add-on drivers", "devpkgs": "the development packages"}
+        "peripherals": "the add-on drivers", "tabs": "tabs", "devpkgs": "the development packages"}
 
 
 def ask(prompt, default):

@@ -16,14 +16,24 @@ def run(*args):
 
 class Standard(unittest.TestCase):
     def test_every_board_gets_what_it_can_have(self):
-        self.assertEqual(F.standard("pico2_w"), ["wifi", "bluetooth", "btclassic", "btaudio", "ssh", "sd", "peripherals"])
+        self.assertEqual(F.standard("pico2_w"), ["wifi", "bluetooth", "btclassic", "btaudio", "ssh", "sd", "peripherals", "tabs"])
         # The Pico W has SSH and Bluetooth LE, and leaves Bluetooth Classic out to make room.
         self.assertEqual(F.standard("pico_w"), ["wifi", "bluetooth", "ssh", "sd"])
-        self.assertEqual(F.standard("pico2"), ["sd", "peripherals"])
+        self.assertEqual(F.standard("pico2"), ["sd", "peripherals", "tabs"])
         # microSD on every board; the Pico leaves the add-on drivers out (the smallest slot).
         self.assertEqual(F.standard("pico"), ["sd"])
         chosen, _ = F.resolve("pico", with_="peripherals")
         self.assertEqual(chosen, ["sd", "peripherals"])
+
+    def test_tabs_are_left_out_only_where_the_slot_is_small(self):
+        # About 15 KB: the two RP2040 boards leave them out, and can add them.
+        for b in ("pico_w", "pico"):
+            self.assertNotIn("tabs", F.standard(b))
+            chosen, _ = F.resolve(b, with_="tabs")
+            self.assertEqual(F.variant(b, chosen), "tabs")
+        for b in ("pico2_w", "pico2"):
+            chosen, _ = F.resolve(b, without="tabs")
+            self.assertEqual(F.variant(b, chosen), "notabs")
 
     def test_the_standard_image_has_no_name_of_its_own(self):
         for b in F.BOARDS:
@@ -49,7 +59,7 @@ class Standard(unittest.TestCase):
 class Esp32(unittest.TestCase):
     # The port so far: Wi-Fi and SSH, nothing else (ESP32.md).
     def test_standard_image(self):
-        self.assertEqual(F.standard("esp32s3"), ["wifi", "ssh"])
+        self.assertEqual(F.standard("esp32s3"), ["wifi", "ssh", "tabs"])
         self.assertEqual(F.variant("esp32s3", F.standard("esp32s3")), "")
 
     def test_what_is_not_ported_cannot_be_asked_for(self):
@@ -59,10 +69,10 @@ class Esp32(unittest.TestCase):
 
     def test_without_wifi(self):
         chosen, _ = F.resolve("esp32s3", without="wifi")
-        self.assertEqual(chosen, [])
+        self.assertEqual(chosen, ["tabs"])
         self.assertEqual(F.variant("esp32s3", chosen), "nowifi")
         chosen, _ = F.resolve("esp32s3", without="ssh")
-        self.assertEqual((chosen, F.variant("esp32s3", chosen)), (["wifi"], "nossh"))
+        self.assertEqual((chosen, F.variant("esp32s3", chosen)), (["wifi", "tabs"], "nossh"))
 
     def test_not_in_the_released_boards(self):
         self.assertNotIn("esp32s3", F.BOARDS)
@@ -71,13 +81,13 @@ class Esp32(unittest.TestCase):
 class Resolve(unittest.TestCase):
     def test_leaving_out_bluetooth(self):
         chosen, notes = F.resolve("pico2_w", without="bluetooth")
-        self.assertEqual(chosen, ["wifi", "ssh", "sd", "peripherals"])
+        self.assertEqual(chosen, ["wifi", "ssh", "sd", "peripherals", "tabs"])
         self.assertEqual(F.variant("pico2_w", chosen), "nobt")
         self.assertEqual(notes, [])
 
     def test_leaving_out_wifi_takes_bluetooth_and_ssh_with_it(self):
         chosen, _ = F.resolve("pico2_w", without="wifi")
-        self.assertEqual(chosen, ["sd", "peripherals"])
+        self.assertEqual(chosen, ["sd", "peripherals", "tabs"])
         # -nowifi already says there is no Bluetooth or SSH; they are not named twice.
         self.assertEqual(F.variant("pico2_w", chosen), "nowifi")
 
@@ -296,7 +306,7 @@ class BuildConf(unittest.TestCase):
 
     def test_adding_on_a_pico(self):
         # Keep microSD; peripherals are off on the Pico by default, so declining them adds nothing.
-        cmd, _ = self.answers("4\n\nn\ny\nn\n")
+        cmd, _ = self.answers("4\n\nn\nn\ny\nn\n")
         self.assertEqual(cmd, "./build.sh pico --with devpkgs")
 
 

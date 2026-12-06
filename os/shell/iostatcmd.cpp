@@ -15,6 +15,7 @@
 #include "iostat.h"
 #include "interrupt.h"
 #include "task.h"
+#include "help.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -77,7 +78,7 @@ static int cmd_iostat(int argc, char **argv) {
         char *end = nullptr;
         long v = strtol(argv[i], &end, 10);
         if (end && !*end && v >= 1 && v <= 3600) { every = (unsigned)v; continue; }
-        out_warn("Usage: iostat [-t] [seconds]");
+        help_usage("iostat");
         return 1;
     }
     report(with_totals);
@@ -95,6 +96,6 @@ static int cmd_iostat(int argc, char **argv) {
 }
 
 void iostat_register(void) {
-    static const Command c{"iostat", "iostat [-t] [secs]  -- how busy the flash and SD card are", cmd_iostat, nullptr};
+    static const Command c{"iostat", "How busy the flash and SD card are", cmd_iostat, nullptr};
     cmd_register(&c);
 }
