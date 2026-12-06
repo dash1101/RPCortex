@@ -1886,19 +1886,9 @@ extern "C" uint32_t fw_heap_total(void) { return heap_total(); }
 extern "C" void fw_progress(const char *what) {
     if (!ok_s(what)) return; task_alive(); bb_note_phase(what); }
 
-// The biggest single allocation available right now, found by probing. Free
-// bytes do not predict whether the next allocation succeeds; this does.
-extern "C" uint32_t fw_heap_largest(void) {
-    uint32_t lo = 0, hi = heap_free(), best = 0;
-    while (lo <= hi) {
-        uint32_t mid = lo + (hi - lo) / 2;
-        if (mid == 0) break;
-        void *p = malloc(mid);
-        if (p) { free(p); best = mid; lo = mid + 1024; }
-        else   { if (mid < 1024) break; hi = mid - 1024; }
-    }
-    return best;
-}
+// The biggest single allocation available right now (kernel.h, heap_largest).
+// Free bytes do not predict whether the next allocation succeeds; this does.
+extern "C" uint32_t fw_heap_largest(void) { return heap_largest(); }
 
 #if !defined(ESP_PLATFORM)  // the compiler runtime
 // --- the compiler's runtime -------------------------------------------------

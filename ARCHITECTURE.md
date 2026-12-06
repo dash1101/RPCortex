@@ -197,6 +197,103 @@ progress.
 - **Pure core, hardware at the edges.** Everything in `os/core/` compiles on the
   host with sanitizers. Every scheduler bug above was found or confirmed there.
 
+## The heap
+
+**What was wrong.** A Pico 2 W an hour into ordinary use had 145 KB free and 86 KB
+in one piece; a TLS connection needs about 38 KB in one piece, a sandboxed package
+two blocks of 12, and the next large allocation failed with half the memory free.
+There is no MMU on these chips, so pages cannot be remapped to make scattered free
+space look contiguous the way a desktop OS does. The free space has to be kept in
+one piece in the first place.
+
+**What the trace found** (tools/heaptrace.py on a Pico 2 W running newlib's
+allocator, through the user's stress: two SSH sessions, htop, bench three times,
+`pkg update`, HTTPS, browse and a WebAssembly app, then sixty fresh logins):
+
+- The blocks that split the free space were small ones that live for the whole
+  boot (22 command records of 40 to 85 bytes per demand-loaded package, made at
+  boot between the package loader's temporary buffers) and medium ones that live
+  as long as a session (the sandbox's stack and heap, 11 to 12 KB; htop's screen
+  and the terminal's last frame, 5.7 KB each; SSH and TLS buffers, 4 to 10 KB;
+  task stacks, 8 KB). Long lifetimes, landing wherever newlib's best fit put them.
+- newlib's allocator also splits the top of the heap itself. It takes its arena
+  from `sbrk`, gives the top back when a free leaves 128 KB there, and later asks
+  `sbrk` for a whole request again rather than for what the top block lacks. Free
+  space either side of the program break cannot be had as one block: `meminfo`'s
+  own probe saw a 94 KB request refused, then a 121 KB one succeed.
+- Allocation sizes are spread from 4 bytes to 120 KB; nearly all of the traffic
+  by count is mbedTLS's bignum temporaries, which live for under a millisecond.
+
+**What replaced it** (core/rheap.cpp, heap_rp2.cpp). The whole arena is taken at
+the first allocation, so there is no break. Its free middle is one block, the
+wilderness. Blocks under 2 KB are placed from the bottom, holes first and then
+the wilderness's lower edge; blocks of 2 KB and over from the top, holes first and
+then its upper edge. The long-lived small records and the session-length large
+buffers therefore never interleave, and a block freed next to the middle gives its
+space straight back to the one piece that matters. 2 KB was chosen by replaying
+the trace at 512, 1024, 2048, 3072, 4096 and 8192 and with everything from the
+bottom: 2048 kept the largest block at 91% of free or better at every mark, the
+others between 75 and 87%.
+
+Holes on each side are kept in two-level segregated lists (TLSF's layout), so
+finding one is a few bit operations however much the heap holds, and neighbours
+are merged on every free. The header is newlib's size (4 bytes, rounded to 8,
+16 at least), so the same allocations take the same space.
+
+A heap that was once full (a Pico W near its limit, or `memfrag`) has used its
+wilderness up, and the space freed since may never touch the point where it ran
+out. Whenever a free leaves a block bigger than the wilderness, that block becomes
+the wilderness and the holes are sorted onto their sides again (a walk of the
+heap, only then).
+
+**Measured** (v2.0.838-beta, newlib, against this heap; largest block over free):
+
+| Board | The stress | An hour of fresh logins (or console commands) |
+|---|---|---|
+| Pico 2 W | htop open 51% -> 96%; after bench 59% -> 94%; after `pkg update` 87% -> 95%; after HTTPS, browse and WebAssembly 52% -> 96% | 52% median, 114-174 of 217 KB -> 98% median, 214 of 217 KB |
+| Pico 2 | 91-94% -> 99-100% | 92% -> 97% |
+| Pico | 83-97% -> 100% | 74% -> 100% |
+| Pico W | idle in SSH 83-92% -> 95% | 92% -> 95% |
+
+The Pico W's limit is not the arrangement but the amount: with htop over SSH and
+a command over the link it has 10 KB free on either heap, and a second SSH login
+beside htop is refused on both. Taking everything from the bottom instead of using
+both ends gave 92-94% on the Pico 2 W's stress and 86% at worst on the replayed
+trace, against 94-96% and 91%: most of the gain is in leaving newlib, the rest in
+the two ends. Speed (medians of seven): a small HTTPS fetch 0.294 -> 0.300 s
+(a handshake makes thousands of bignum allocations, and each now takes the heap's
+lock inside pico_malloc's mutex), a 365 KB one 6.56 -> 6.45 s, `rpc put` 40.5 ->
+41.0 KB/s, bench the same. The heap's own
+RAM: 1,400 bytes of state against newlib's 1,032 bytes of bins and about 60 of
+globals; the same 4-byte header per block.
+
+**What was not done, and why.** No slab pages for small blocks: at the replay's
+worst point, all the free space outside the middle was 4.1 KB below it and 2.9 KB
+above, of 85 KB free, and slab pages would have cost about what they saved. No
+general compaction: nothing in C can find and rewrite every pointer to a block,
+so only blocks reached through a handle can move.
+
+**Movable blocks** (`heap_mh_*`, kernel.h). A handle, locked while it is being
+used; while it is unlocked the heap may move it into a hole further from the
+middle, which only ever happens when the space it leaves joins free space. The
+governor's 250 ms tick runs one step, and so does an allocation about to fail
+(and `apps_make_room_step`, before it unloads anything). The terminal's last
+frame is movable. TLS buffers are not (mbedTLS keeps raw pointers into them), nor
+are stacks, package code, sandbox arenas or network buffers. On the traced
+workload the frame never once had a move worth making: the blocks that split
+free space are package images, sandboxes and stacks, which cannot move, and the
+placement keeps them out of the middle instead. A look that finds nothing costs
+10 to 26 us on the governor's tick, and nothing at all while no movable block
+exists.
+
+**What is left.** On the RP2040 boards a package is loaded into RAM, and the
+loader's working buffers (the section table, 5 KB, and its relocation windows) are
+taken before the package's own blocks, so they sit above it and leave a hole of
+about 13 KB there while it runs (seen on a Pico W in `pretest`'s selftest).
+Taking them from the bottom instead made the Pico 2 W's replay worse (79% at
+worst): the loader would have to take the package's blocks before its larger
+working buffers, which means reading the section table in pieces.
+
 ## What other systems do, and what applies here
 
 Not everything worth copying is worth copying at this size.

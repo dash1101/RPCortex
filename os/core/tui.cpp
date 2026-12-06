@@ -22,11 +22,20 @@ uint32_t tui_capacity(const TuiScreen *s) {
     return s->cap ? s->cap : (uint32_t)TUI_MAX_W * TUI_MAX_H;
 }
 
+uint32_t tui_bytes(uint16_t w, uint16_t h) {
+    tui_clamp(&w, &h);
+    return (uint32_t)(offsetof(TuiScreen, cells) + (uint32_t)w * h * sizeof(TuiCell));
+}
+
 TuiScreen *tui_alloc(uint16_t w, uint16_t h) {
+    void *m = malloc(tui_bytes(w, h));
+    return m ? tui_init(m, w, h) : nullptr;
+}
+
+TuiScreen *tui_init(void *mem, uint16_t w, uint16_t h) {
     tui_clamp(&w, &h);
     uint32_t cells = (uint32_t)w * h;
-    TuiScreen *s = (TuiScreen *)malloc(offsetof(TuiScreen, cells) + cells * sizeof(TuiCell));
-    if (!s) return nullptr;
+    TuiScreen *s = (TuiScreen *)mem;
     s->cap = (uint16_t)cells;
     s->_pad = 0;
     s->w = w;

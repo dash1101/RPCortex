@@ -51,33 +51,12 @@ const char *fs_cwd(void);
 
 // --- helpers ----------------------------------------------------------------
 
-// The largest block malloc can actually hand out right now, found by probing.
-//
-// This is v1's _largest_block, and it matters here for the same reason: free
-// bytes are not the number that predicts whether the next allocation succeeds.
-// A C++ heap fragments too — newlib's malloc coalesces adjacent free chunks but
-// cannot move a live one — so a device can hold 60 KB free with no single run
-// big enough for a TLS record. Reporting only "free" is what made "plenty of
-// memory" and "allocation failed" look like a contradiction on v1.
-//
-// v1's cap had to sit above any plausible answer or the probe reported its own
-// ceiling as catastrophic fragmentation; the same trap applies, so the cap is
-// the whole arena.
-static uint32_t largest_block(void) {
-    // Cap at what is actually free: a probe above that can never succeed, and
-    // asking newlib for 400 KB only to be refused is wasted work. The cap must
-    // still sit ABOVE any plausible answer or the probe reports its own ceiling
-    // as catastrophic fragmentation, which is the trap v1 fell into.
-    uint32_t lo = 0, hi = heap_free(), best = 0;
-    while (lo <= hi) {
-        uint32_t mid = lo + (hi - lo) / 2;
-        if (mid == 0) break;
-        void *p = malloc(mid);
-        if (p) { free(p); best = mid; lo = mid + 1024; }
-        else   { if (mid < 1024) break; hi = mid - 1024; }
-    }
-    return best;
-}
+// The largest block malloc can actually hand out right now (kernel.h,
+// heap_largest). This is v1's _largest_block, and it matters here for the same
+// reason: free bytes are not the number that predicts whether the next
+// allocation succeeds, and reporting only "free" is what made "plenty of memory"
+// and "allocation failed" look like a contradiction on v1.
+static uint32_t largest_block(void) { return heap_largest(); }
 
 static unsigned cpu_mhz(void) { return clock_get_hz(clk_sys) / 1000000u; }
 
@@ -276,10 +255,30 @@ static int cmd_meminfo(int argc, char **argv) {
     // that is the number, and the warning fires on an absolute floor rather
     // than on a ratio that is alarming by construction.
     out_multi("  Largest block : %u KB", (unsigned)(big / 1024));
-    if (verbose) free_blocks();
-#ifdef RPC_HEAPTRACE
-    heap_trace_mark(free, big, 0);
-#endif
+    if (verbose) {
+        free_blocks();
+        // The heap's own account (heap_rp2.cpp): where the free space is. Small
+        // blocks are placed from the bottom and large ones from the top, so free
+        // space in "holes" on either side is the part that is in pieces.
+        HeapInfo hi;
+        if (heap_info(&hi)) {
+            out_multi("  Free middle   : %u KB   holes below %u KB, above %u KB",
+                      (unsigned)(hi.middle / 1024), (unsigned)(hi.low_holes / 1024),
+                      (unsigned)(hi.high_holes / 1024));
+            out_multi("  Blocks        : %u in use, %u free; from %u B up they come from the top",
+                      (unsigned)hi.used_blocks, (unsigned)hi.free_blocks, (unsigned)hi.large_min);
+            if (hi.movable || hi.moved_blocks)
+                out_multi("  Movable       : %u (%u in use now); moved %u times, %u KB, since boot; "
+                          "longest move %u us, all moves %u us",
+                          (unsigned)hi.movable, (unsigned)hi.movable_locked,
+                          (unsigned)hi.moved_blocks, (unsigned)(hi.moved_bytes / 1024),
+                          (unsigned)hi.compact_worst_us, (unsigned)hi.compact_total_us);
+            out_multi("  Compaction    : %u looks found nothing to move (longest %u us)",
+                      (unsigned)hi.compact_idle_steps, (unsigned)hi.compact_idle_worst_us);
+            out_multi("  Heap's own use: %u KB (its tables and a 4-byte header per block)",
+                      (unsigned)((hi.overhead + 1023) / 1024));
+        }
+    }
     if (big < 32 * 1024)
         out_warn("The largest single block is under 32 KB. A large allocation "
                  "will fail even though there is free memory.");
@@ -727,8 +726,9 @@ static int cmd_memfrag(int argc, char **argv) {
     }
     uint32_t moved = 0;
     for (uint32_t i = 0; i < g_frag_n; i++) {
-        // Shrinking never moves a block in newlib's allocator; if it ever did,
-        // the old pointer is no longer ours, so keep whichever it returned.
+        // Shrinking never moves a block, in newlib's allocator or in core/rheap
+        // (rheap_test checks it); if it ever did, the old pointer is no longer
+        // ours, so keep whichever it returned.
         void *p = realloc(g_frag_pins[i], 32);
         if (p && p != g_frag_pins[i]) moved++;
         if (p) g_frag_pins[i] = p;

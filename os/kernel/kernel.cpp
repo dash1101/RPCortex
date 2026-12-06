@@ -8,10 +8,12 @@
 #include "hardware/watchdog.h"
 #include "task.h"
 #include "blackbox.h"
+#include "lock.h"
 #include "../shell/rollback.h"
 #include "registry.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <stdarg.h>
 #include <malloc.h>
 #include "pico/stdlib.h"
@@ -69,7 +71,9 @@ static void kstep(const char *fmt, ...) {
 #include "esp_heap_caps.h"
 uint32_t heap_total(void) { return (uint32_t)heap_caps_get_total_size(MALLOC_CAP_8BIT); }
 uint32_t heap_free(void)  { return (uint32_t)heap_caps_get_free_size(MALLOC_CAP_8BIT); }
-#else
+#elif defined(RPC_HEAP_NEWLIB)
+// newlib's own allocator (cmake -DRPC_HEAP_NEWLIB=ON), kept for comparing
+// against heap_rp2.cpp on the same image.
 uint32_t heap_total(void) {
     return (uint32_t)(&__StackLimit - &__bss_end__);
 }
@@ -78,6 +82,52 @@ uint32_t heap_free(void) {
     struct mallinfo mi = mallinfo();
     return heap_total() - (uint32_t)mi.uordblks;
 }
+#endif
+// Otherwise heap_rp2.cpp has heap_total, heap_free and the rest.
+
+#if defined(ESP_PLATFORM) || defined(RPC_HEAP_NEWLIB)
+// An allocator that cannot say how big its largest free block is: ask it,
+// halving, to the kilobyte. Free bytes do not predict whether the next
+// allocation succeeds; this does.
+uint32_t heap_largest(void) {
+    uint32_t lo = 0, hi = heap_free(), best = 0;
+    while (lo <= hi) {
+        uint32_t mid = lo + (hi - lo) / 2;
+        if (mid == 0) break;
+        void *p = malloc(mid);
+        if (p) { free(p); best = mid; lo = mid + 1024; }
+        else   { if (mid < 1024) break; hi = mid - 1024; }
+    }
+#ifdef RPC_HEAPTRACE
+    heap_trace_mark(heap_free(), best, 0);  // every question about it is a point to check
+#endif
+    return best;
+}
+
+bool heap_info(HeapInfo *) { return false; }
+const char *heap_check(void) { return nullptr; }
+
+// Movable blocks that never move: a handle is an index into a small table.
+#define MH_N 24
+static void *g_mh[MH_N];
+static RpcLock g_mh_lock;
+int heap_mh_alloc(uint32_t n) {
+    void *p = malloc(n);
+    if (!p) return 0;
+    LockGuard held(&g_mh_lock);
+    for (int i = 0; i < MH_N; i++) if (!g_mh[i]) { g_mh[i] = p; return i + 1; }
+    free(p);
+    return 0;
+}
+void *heap_mh_lock(int id) { return (id >= 1 && id <= MH_N) ? g_mh[id - 1] : nullptr; }
+void  heap_mh_unlock(int) {}
+void  heap_mh_free(int id) {
+    if (id < 1 || id > MH_N) return;
+    void *p;
+    { LockGuard held(&g_mh_lock); p = g_mh[id - 1]; g_mh[id - 1] = nullptr; }
+    free(p);
+}
+uint32_t heap_compact_step(void) { return 0; }
 #endif
 
 // WHERE THE BOOT-STRIKE COUNT LIVES, and why it is not scratch[4].

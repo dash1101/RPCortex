@@ -18,6 +18,7 @@
 // and so is the battery reading itself: both bench boards are always on USB.
 #include "clockuse.h"
 #include "governor.h"
+#include "kernel.h"
 #include "lock.h"
 #include "task.h"
 #include "registry.h"
@@ -182,6 +183,10 @@ static int gov_task(void *) {
         task_sleep_ms(GOV_STEP_MS);
         gov_step();
         net_watch_tick();
+        // The heap's compaction service (kernel.h): at most one movable block
+        // moved per tick, and only a move that joins free space. With nothing
+        // movable and unlocked it looks at a table of 24 slots and returns.
+        heap_compact_step();
     }
 }
 

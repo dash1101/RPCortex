@@ -30,7 +30,32 @@
 // one and the one apps draw into — which is 23 KB permanently unavailable for a
 // feature most sessions never use. They live only while a full-screen app is
 // running, which is also the only time anything can afford them.
-static TuiScreen *g_shown;
+//
+// AND MOVABLE (kernel.h, heap_mh_*). It lives as long as the app, often for an
+// hour, and the heap trace found it among the blocks splitting the free space.
+// So it is a handle, locked only inside the calls below that read or write it,
+// and the heap may move it in between. Never keep the pointer past the unlock.
+static int g_shown;
+
+static TuiScreen *shown_lock(void) { return g_shown ? (TuiScreen *)heap_mh_lock(g_shown) : nullptr; }
+static void shown_unlock(void) { if (g_shown) heap_mh_unlock(g_shown); }
+
+// A frame sized for w x h, empty, so the first present sends everything.
+// DEVICE-UNCONFIRMED: the frame being moved while an app runs. Locking and
+// unlocking it ran on every board (htop, pretest); a move did not happen there.
+static int shown_alloc(uint16_t w, uint16_t h) {
+    int id = heap_mh_alloc(tui_bytes(w, h));
+    if (!id) return 0;
+    TuiScreen *s = tui_init(heap_mh_lock(id), w, h);
+    s->w = 0; s->h = 0;
+    heap_mh_unlock(id);
+    return id;
+}
+
+// Force the next present to send everything.
+static void shown_forget(void) {
+    if (TuiScreen *s = shown_lock()) { s->w = 0; s->h = 0; shown_unlock(); }
+}
 static bool      g_active;
 static uint16_t  g_term_w = 80, g_term_h = 24;
 static TuiKeyParser g_keys;
@@ -189,7 +214,7 @@ bool tuiterm_refresh(void) {
     g_term_w = w; g_term_h = h;
     // Force the next present to send everything: after a resize the terminal's
     // contents bear no relation to what was drawn.
-    if (g_shown) { g_shown->w = 0; g_shown->h = 0; }
+    shown_forget();
     esc("\033[2J");
     return changed;
 }
@@ -220,7 +245,7 @@ void tuiterm_begin(void) {
 
     // The last frame sent, sized to this terminal (tui.h, tui_alloc): 5.8 KB for
     // 80x24 where a fixed grid was 12 KB whatever the terminal.
-    g_shown = tui_alloc(g_term_w, g_term_h);
+    g_shown = shown_alloc(g_term_w, g_term_h);
     if (!g_shown) {
         // Refuse rather than half-start. A TUI with no previous frame to diff
         // against would repaint everything every time, which at 115200 baud is
@@ -243,16 +268,15 @@ void tuiterm_begin(void) {
                     (unsigned)((need + 1023) / 1024));
         return;
     }
-    // Force the first frame to send everything, by making the remembered screen
-    // impossible to match.
-    g_shown->w = 0; g_shown->h = 0;
+    // The first frame sends everything: shown_alloc left the remembered screen
+    // empty, which nothing matches.
 }
 
 void tuiterm_end(void) {
     if (!mine()) return;
     g_active = false;
-    free(g_shown);
-    g_shown = nullptr;
+    heap_mh_free(g_shown);
+    g_shown = 0;
     // Order matters on the way out. Leaving mouse reporting on means the
     // terminal sends escape sequences to the SHELL for every click afterwards,
     // which looks like the device has started typing by itself.
@@ -268,21 +292,27 @@ void tuiterm_present(const TuiScreen *s) {
     // screen may have grown first: grow this too, and when there is no memory for
     // it, skip the frame rather than write past the end.
     uint32_t area = (uint32_t)s->w * s->h;
-    if (area > tui_capacity(g_shown)) {
-        TuiScreen *bigger = tui_alloc(s->w, s->h);
-        if (!bigger || tui_capacity(bigger) < area) { free(bigger); return; }
-        free(g_shown);
+    TuiScreen *shown = shown_lock();
+    if (!shown) return;
+    if (area > tui_capacity(shown)) {
+        shown_unlock();
+        int bigger = shown_alloc(s->w, s->h);
+        TuiScreen *b = bigger ? (TuiScreen *)heap_mh_lock(bigger) : nullptr;
+        if (!b || tui_capacity(b) < area) { if (bigger) heap_mh_free(bigger); return; }
+        heap_mh_free(g_shown);
         g_shown = bigger;
-        g_shown->w = 0; g_shown->h = 0;
+        shown = b;                       // locked, as the rest of this needs
     }
+    // Locked from here to the end: the frame is compared and written cell by
+    // cell while the bytes go out, and the output can wait for the terminal.
 
-    bool full = (g_shown->w != s->w || g_shown->h != s->h);
+    bool full = (shown->w != s->w || shown->h != s->h);
     if (full) {
         tx("\033[2J", 4);
-        g_shown->w = s->w;
-        g_shown->h = s->h;
+        shown->w = s->w;
+        shown->h = s->h;
         for (uint32_t i = 0; i < (uint32_t)s->w * s->h; i++) {
-            g_shown->cells[i].ch = 0;      // nothing can match, so everything sends
+            shown->cells[i].ch = 0;      // nothing can match, so everything sends
         }
     }
 
@@ -293,7 +323,7 @@ void tuiterm_present(const TuiScreen *s) {
         for (int x = 0; x < (int)s->w; x++) {
             uint32_t i = (uint32_t)y * s->w + x;
             const TuiCell &now = s->cells[i];
-            TuiCell &was = g_shown->cells[i];
+            TuiCell &was = shown->cells[i];
             if (now.ch == was.ch && now.attr == was.attr && now.fg == was.fg) continue;
 
             // Only move when the cursor is not already where it needs to be:
@@ -308,6 +338,7 @@ void tuiterm_present(const TuiScreen *s) {
     // One write for the whole frame. Nothing above reached the wire until here.
     tx("\033[0m", 4);
     tx_flush();
+    shown_unlock();
 }
 
 void tuiterm_cursor(int x, int y, bool visible) {
@@ -333,7 +364,7 @@ bool tuiterm_poll(TuiEvent *out) {
                 // The next frame sends everything (and clears first, since the
                 // remembered size no longer matches). Not cleared here: a package
                 // that does not know the event would be left looking at nothing.
-                if (g_shown) { g_shown->w = 0; g_shown->h = 0; }
+                shown_forget();
                 TuiEvent e;
                 memset(&e, 0, sizeof(e));
                 e.kind = TUI_EV_RESIZE;

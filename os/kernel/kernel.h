@@ -101,6 +101,43 @@ uint32_t heap_free(void);
 // Total heap arena, for reporting a used/total figure.
 uint32_t heap_total(void);
 
+// The largest single allocation that would succeed right now. Free bytes do not
+// predict whether the next allocation works; this does. Exact on the RP2 heap
+// (heap_rp2.cpp); found by probing where the platform's allocator cannot say.
+uint32_t heap_largest(void);
+
+// The heap's own account of itself (heap_rp2.cpp; core/rheap.h). False where the
+// platform's allocator is not that one.
+struct HeapInfo {
+    uint32_t total, free, largest;
+    uint32_t middle;                    // the free middle (the wilderness)
+    uint32_t low_holes, high_holes;     // free bytes in holes below / above it
+    uint32_t used_blocks, free_blocks;
+    uint32_t movable, movable_locked;
+    uint32_t moved_blocks, moved_bytes; // by compaction, since boot
+    uint32_t compact_worst_us;          // the longest one move held the heap's lock
+    uint32_t compact_total_us;          // all moves together
+    uint32_t compact_idle_steps;        // steps that found nothing to move
+    uint32_t compact_idle_worst_us;     // and the longest of those
+    uint32_t large_min;                 // from this size up, blocks come from the top
+    uint32_t overhead;                  // the allocator's own bytes: its state and headers
+};
+bool heap_info(HeapInfo *out);
+// Null when every invariant of the heap holds, else what failed.
+const char *heap_check(void);
+
+// Movable blocks: for a large buffer the OS owns and can find again through a
+// handle. Lock it to use it; the pointer is good until the unlock and no longer,
+// because an unlocked block may be moved to join free space together. 0 is no
+// handle. Where the heap cannot move blocks these are plain allocations.
+int   heap_mh_alloc(uint32_t n);
+void *heap_mh_lock(int id);
+void  heap_mh_unlock(int id);
+void  heap_mh_free(int id);
+// One step of compaction (at most one block moved); the bytes moved, 0 when
+// there is nothing worth moving.
+uint32_t heap_compact_step(void);
+
 #ifdef RPC_HEAPTRACE
 // A labelled point in the heap trace (core/heaptrace.h): what meminfo saw, so
 // the computer replaying the trace can check its picture of the heap against it.

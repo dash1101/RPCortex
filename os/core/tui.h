@@ -74,6 +74,11 @@ void tui_clamp(uint16_t *w, uint16_t *h);
 // cleared and ready. Null when there is no block that big. Free with free().
 TuiScreen *tui_alloc(uint16_t w, uint16_t h);
 
+// The same, in memory the caller has: the bytes a screen of w x h needs (after
+// clamping), and a screen made in `mem`, which must hold that many.
+uint32_t   tui_bytes(uint16_t w, uint16_t h);
+TuiScreen *tui_init(void *mem, uint16_t w, uint16_t h);
+
 // The cells a screen has room for.
 uint32_t tui_capacity(const TuiScreen *s);
 

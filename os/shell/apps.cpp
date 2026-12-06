@@ -1430,6 +1430,9 @@ uint32_t apps_evict_one(void) {
 // kept for packages first, then one idle package. False when there was nothing
 // left to give back. Callers retry their allocation after each step.
 bool apps_make_room_step(void) {
+    // Cheapest first: move a movable block so free space joins up (kernel.h).
+    // Nothing is given up by it, so it comes before the pool and the packages.
+    if (heap_compact_step()) return true;
     if (apps_pool_reclaim()) return true;
     return apps_evict_one() != 0;
 }

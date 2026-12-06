@@ -498,6 +498,35 @@ D1's workers do this, on either core), and `link`'s `EXEC`. So:
 - **The Wi-Fi link watch is `net_watch_tick`, on the governor's tick**, not a
   task. A task with a lifetime stack for a few lines every five seconds was 8 KB
   of a Pico W's heap.
+- **The heap is core/rheap, not newlib's** (heap_rp2.cpp on the RP2 boards;
+  ARCHITECTURE.md, "The heap"). Blocks of RHEAP_LARGE_MIN_DEFAULT (2 KB) and over
+  come from the top, smaller ones from the bottom, so the free middle stays one
+  block. It defines newlib's `_malloc_r`, `_free_r`, `_realloc_r` and
+  `_calloc_r`; anything that pulls newlib's allocator back in (memalign,
+  mallinfo, malloc_stats) fails the link on a duplicate `_malloc_r`. Do not
+  "fix" that by wrapping: write the function in heap_rp2.cpp. Its lock is the
+  SDK's PICO_SPINLOCK_ID_OS1, held with interrupts off; nothing inside it may
+  allocate, log or take another lock. The ESP32-S3 keeps ESP-IDF's heap.
+- **A movable block (`heap_mh_*`, kernel.h) is reached only between lock and
+  unlock.** Unlocked, it can move at any allocation, from either core. Keep the
+  pointer in a local, never in a static or across an unlock; lock around the
+  whole of anything that reads it, including output that may wait, and handle a
+  null from `heap_mh_lock` (an unlocked block may one day be paged out to swap and
+  need memory to come back: core/rheap.h, "PAGING"). Only buffers
+  the OS owns and finds again through one variable are movable (today: the
+  terminal's last frame in tuiterm.cpp). TLS buffers are not (mbedTLS keeps raw
+  pointers into them), and neither are stacks, package code or network buffers.
+- **`heap_largest()` is exact; do not probe with malloc.** The old probe asked
+  for blocks it expected to be refused, and on this heap a refusal runs a
+  compaction step first.
+- **To see what breaks the heap up, trace it**: `cmake -DRPC_HEAPTRACE=ON`
+  (with `-DRPC_HEAP_NEWLIB=ON` to trace newlib's allocator instead), then
+  `tools/heaptrace.py capture <the board's network port> trace.bin` while it
+  runs, `meminfo` on the board to place marks, and `tools/heaptrace.py report
+  trace.bin <the build's .elf>`. The report names the live blocks that sit between
+  the large free gaps, by caller. `replay` turns a trace into a script for
+  os/host/heapsim, which plays it through core/rheap. The network port carries
+  the trace instead of the bridge in that build.
 - `sudo memfrag <KB>` breaks the heap into holes of that size on purpose and
   `memfrag off` undoes it: the way to see what a fragmented heap does without
   an hour of use. `apps -v` says what each loaded package holds and why it is

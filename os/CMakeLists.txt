@@ -1085,6 +1085,23 @@ target_compile_definitions(rpcortex_v2 PRIVATE
 # The consequence is the one that matters: the image under the emulator differs
 # from the image on the bench by ONE enabled output, not by a different console
 # stack. That is what makes what happens here worth believing about there.
+# The heap (core/rheap.h, heap_rp2.cpp): small blocks from the bottom, large ones
+# from the top, so the free middle stays in one piece. It replaces newlib's
+# allocator; -DRPC_HEAP_NEWLIB=ON builds with newlib's instead, for comparing the
+# two on the same image.
+option(RPC_HEAP_NEWLIB "Use newlib's allocator instead of core/rheap" OFF)
+if(RPC_HEAP_NEWLIB)
+    target_compile_definitions(rpcortex_v2 PRIVATE RPC_HEAP_NEWLIB=1)
+else()
+    target_sources(rpcortex_v2 PRIVATE ${OS_ROOT}/core/rheap.cpp ${OS_ROOT}/heap_rp2.cpp)
+    # From this size up, blocks come from the top (rheap.h). For comparing
+    # placements on a board; leave it empty for the default.
+    set(RPC_HEAP_LARGE_MIN "" CACHE STRING "Blocks this size and over come from the top of the heap")
+    if(RPC_HEAP_LARGE_MIN)
+        target_compile_definitions(rpcortex_v2 PRIVATE RPC_HEAP_LARGE_MIN=${RPC_HEAP_LARGE_MIN})
+    endif()
+endif()
+
 # The heap trace (core/heaptrace.h): every allocation recorded and drained to a
 # computer through the USB network port, which then carries nothing else. A
 # measuring build only, never a release: the ring costs 8 KB (RP2040) or 64 KB
@@ -1094,8 +1111,10 @@ if(RPC_HEAPTRACE)
     target_sources(rpcortex_v2 PRIVATE ${OS_ROOT}/core/heaptrace.cpp ${OS_ROOT}/heaptrace_rp2.cpp)
     target_compile_definitions(rpcortex_v2 PRIVATE RPC_HEAPTRACE=1)
     target_link_options(rpcortex_v2 PRIVATE
-        -Wl,--wrap=_malloc_r -Wl,--wrap=_free_r -Wl,--wrap=_realloc_r -Wl,--wrap=_calloc_r
-        -Wl,--wrap=_sbrk)
+        -Wl,--wrap=_malloc_r -Wl,--wrap=_free_r -Wl,--wrap=_realloc_r -Wl,--wrap=_calloc_r)
+    if(RPC_HEAP_NEWLIB)
+        target_link_options(rpcortex_v2 PRIVATE -Wl,--wrap=_sbrk)
+    endif()
     message(WARNING "RPC_HEAPTRACE: a measuring build; the network port carries the heap trace")
 endif()
 

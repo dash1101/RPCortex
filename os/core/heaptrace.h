@@ -31,7 +31,8 @@
 //
 // TICK carries the time (w1 = ms since boot), the allocation-and-free pairs
 // elided so far (w2) and the events dropped so far (w3). HELLO starts every connection: w1 is
-// the start of the heap, w2 its end, w3 the events dropped so far. MARK is a
+// the start of the heap, w2 its end, w3 the events dropped so far, and w0's size
+// field which allocator it is (0 newlib, 1 core/rheap). MARK is a
 // point the device chose to label (meminfo): w0's size is the mark number, w1
 // the free bytes, w2 the largest block, w3 the allocator's own count of blocks.
 struct HtEvent {

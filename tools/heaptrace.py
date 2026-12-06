@@ -63,10 +63,14 @@ def events(path):
         yield w0 & 0xFF, w0 >> 8, w1, w2, w3
 
 
+WHOSE = [0]       # 0 newlib, 1 core/rheap: from the HELLO
+
+
 def chunk(ptr, size):
-    """newlib's chunk for a block: 8 bytes before it, request + 4 rounded to 8, at least 16."""
-    c = (size + 4 + 7) & ~7
-    return ptr - 8, max(16, c)
+    """The block holding an allocation. newlib's chunk starts 8 bytes before the
+    pointer, core/rheap's block 4; both are the request + 4 rounded to 8, at least 16."""
+    c = max(16, (size + 4 + 7) & ~7)
+    return (ptr - 4, c) if WHOSE[0] == 1 else (ptr - 8, c)
 
 
 class Heap:
@@ -126,11 +130,8 @@ class Heap:
     def feed(self, ev):
         op, size, w1, w2, w3 = ev
         if op == HELLO:
-            if self.lo and (w1, w2) != (self.lo, self.hi):
-                pass
-            if w3 == 0 and self.seq > 0 and self.dropped == 0 and not self.live:
-                pass
             self.lo, self.hi = w1, w2
+            WHOSE[0] = size
             self.boots += 1
         elif op == TICK:
             if w1 < self.t:          # time went backwards: the board restarted

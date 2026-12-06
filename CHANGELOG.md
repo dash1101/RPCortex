@@ -8,11 +8,19 @@ good notes is in `RELEASING.md`.
 
 ## Unreleased
 
-Summary: 
+Summary: Free memory stays in one piece. The Pico boards have a new memory allocator that keeps small, long-lived blocks at one end and large ones at the other, so the free space between them is one block a TLS connection, a package or a full-screen app can use.
 
 ### New
 
+- `meminfo -v` says where the free memory is: the free middle, and how much sits in holes below and above it.
+- A measuring build that records every memory allocation for a computer to replay (`cmake -DRPC_HEAPTRACE=ON` and `tools/heaptrace.py`), for finding what breaks memory into pieces.
+
 ### Improved
+
+- Memory no longer breaks into pieces with use. On a Pico 2 W running htop in one SSH session while another runs three benches, a package update, HTTPS, browse and two WebAssembly apps, the largest free block was as little as half of what was free and is now 94 to 96% of it (with htop open: 87 of 170 KB before, 161 of 168 KB now). The Pico 2 and the Pico keep 97 to 100% through an hour of use.
+- The top of the heap is no longer split in two. newlib's allocator gave memory back to the system and asked for it again in a way that left free space either side of a line it could not use as one block; a 94 KB request could fail with 131 KB free there.
+- The terminal's copy of a full-screen app's screen can be moved to join free space together while the app runs.
+- `meminfo`'s largest block is exact and instant; it no longer asks for memory it expects to be refused.
 
 ### Fixed
 
@@ -21,6 +29,8 @@ Summary:
 ### Changed
 
 ### Known issues
+
+- On a Pico or Pico W, a package running from RAM leaves a hole of about 13 KB above itself while it runs (the loader's working buffers were taken before it), so an HTTPS connection beside a running package can still find no block big enough.
 
 ## v2.0.838-beta, 2026-12-06
 

@@ -60,6 +60,9 @@ extern "C" {
 void *__wrap_malloc(size_t); void *__wrap_calloc(size_t, size_t);
 void *__wrap_realloc(void *, size_t);
 void *malloc(size_t); void *calloc(size_t, size_t); void *realloc(void *, size_t);
+// Under the SDK's --wrap=malloc, &malloc in this file IS __wrap_malloc; newlib's
+// own malloc, which calls _malloc_r, is reached as __real_malloc.
+void *__real_malloc(size_t); void *__real_calloc(size_t, size_t); void *__real_realloc(void *, size_t);
 char *strdup(const char *); char *_strdup_r(struct _reent *, const char *);
 char *strndup(const char *, size_t); char *_strndup_r(struct _reent *, const char *, size_t);
 }
@@ -77,13 +80,14 @@ void  __wrap__free_r(struct _reent *, void *);
 // layer, not a caller. (tools/heaptrace.py checks the window against the real
 // function sizes in the .elf.)
 #define FRONT_WINDOW 160
-static uintptr_t g_front[17];
+static uintptr_t g_front[20];
 
 static void front_init(void) {
     void *(*nw)(size_t) = &operator new;
     void *(*nwa)(size_t) = &operator new[];
     const uintptr_t f[] = {
         (uintptr_t)&__wrap_malloc, (uintptr_t)&__wrap_calloc, (uintptr_t)&__wrap_realloc,
+        (uintptr_t)&__real_malloc, (uintptr_t)&__real_calloc, (uintptr_t)&__real_realloc,
         (uintptr_t)&malloc, (uintptr_t)&calloc, (uintptr_t)&realloc,
         (uintptr_t)&strdup, (uintptr_t)&_strdup_r, (uintptr_t)&strndup, (uintptr_t)&_strndup_r,
         (uintptr_t)nw, (uintptr_t)nwa,
@@ -213,7 +217,14 @@ void heap_trace_pump(void) {
     uint8_t junk[64];
     while (tud_cdc_n_available(NET_ITF)) if (!tud_cdc_n_read(NET_ITF, junk, sizeof(junk))) break;
     if (!open) {
-        HtEvent h = {HT_HELLO, (uint32_t)(uintptr_t)&end, (uint32_t)(uintptr_t)&__StackLimit, g_ring.dropped};
+        // The size field says whose blocks these are: their headers differ, and
+        // the reader works out each block's extent from its pointer.
+#ifdef RPC_HEAP_NEWLIB
+        const uint32_t whose = 0;         // newlib: 8 bytes before the pointer
+#else
+        const uint32_t whose = 1;         // core/rheap: 4 bytes before it
+#endif
+        HtEvent h = {HT_HELLO | (whose << 8), (uint32_t)(uintptr_t)&end, (uint32_t)(uintptr_t)&__StackLimit, g_ring.dropped};
         if (tud_cdc_n_write_available(NET_ITF) < sizeof(h)) return;
         tud_cdc_n_write(NET_ITF, &h, sizeof(h));
         open = true;

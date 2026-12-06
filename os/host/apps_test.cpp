@@ -24,6 +24,7 @@ uint32_t api_addr_at(uint32_t) { return 0; }
 // apps_launch, so these stubs exist purely to satisfy the linker.
 uint32_t heap_free(void)  { return 1000; }
 uint32_t heap_total(void) { return 2000; }
+uint32_t heap_compact_step(void) { return 0; }
 bool storage_open_source(const char *, AppSource *, void **) { return false; }
 void storage_close_source(void *) {}
 bool pkg_load_one(const char *) { return false; }   // pkg.cpp; the demand path is board-tested
