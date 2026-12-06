@@ -8,6 +8,22 @@ good notes is in `RELEASING.md`.
 
 ## Unreleased
 
+Summary: 
+
+### New
+
+### Improved
+
+### Fixed
+
+### Security
+
+### Changed
+
+### Known issues
+
+## v2.0.822-beta, 2026-12-06
+
 Summary: Installing a WebAssembly app from the repository brings the runtime it needs along with it.
 
 ### New

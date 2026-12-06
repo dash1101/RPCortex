@@ -5,52 +5,52 @@
   "packages": [
     {
       "name": "pico2_w",
-      "ver": "2.0.815",
-      "desc": "RPCortex v2.0.815-beta Vela II for pico2_w",
+      "ver": "2.0.822",
+      "desc": "RPCortex v2.0.822-beta Vela II for pico2_w",
       "author": "dash1101",
       "arch": "armv8m",
-      "size": 973160,
-      "sha256": "2cc5550058ee4fb37be7d50ac89ffafa49713cb8f839099e9e742cbf659f6542",
+      "size": 974432,
+      "sha256": "d85cc449df87d809624f995a8543a66d08deb30aac0af0a780e06ea26295813b",
       "url": "https://raw.githubusercontent.com/dash1101/RPCortex/main/releases/rpcortex-v2-pico2_w.bin"
     },
     {
       "name": "pico_w",
-      "ver": "2.0.815",
-      "desc": "RPCortex v2.0.815-beta Vela II for pico_w",
+      "ver": "2.0.822",
+      "desc": "RPCortex v2.0.822-beta Vela II for pico_w",
       "author": "dash1101",
       "arch": "armv6m",
-      "size": 825392,
-      "sha256": "9ae6f06a6060c97c8909bd8ee8f83c54fe0e13d4408b25e5ddd501e35d548b47",
+      "size": 825600,
+      "sha256": "044451e501c6ea9503809d9d34b47d23341a6c6233be987848a2dff2d2af6b8e",
       "url": "https://raw.githubusercontent.com/dash1101/RPCortex/main/releases/rpcortex-v2-pico_w.bin"
     },
     {
       "name": "pico2",
-      "ver": "2.0.815",
-      "desc": "RPCortex v2.0.815-beta Vela II for pico2",
+      "ver": "2.0.822",
+      "desc": "RPCortex v2.0.822-beta Vela II for pico2",
       "author": "dash1101",
       "arch": "armv8m",
-      "size": 448700,
-      "sha256": "af276ce6999a8a3f2f9a80328f870896e293d5cb30f4d5434942f7263c22d77b",
+      "size": 449980,
+      "sha256": "6edf491e2d5a226f21a8302f30e463b17d224167261606d35d9cdebaebfc398e",
       "url": "https://raw.githubusercontent.com/dash1101/RPCortex/main/releases/rpcortex-v2-pico2.bin"
     },
     {
       "name": "pico",
-      "ver": "2.0.815",
-      "desc": "RPCortex v2.0.815-beta Vela II for pico",
+      "ver": "2.0.822",
+      "desc": "RPCortex v2.0.822-beta Vela II for pico",
       "author": "dash1101",
       "arch": "armv6m",
-      "size": 363620,
-      "sha256": "51c50aac994473581e2ab05e337257fb39171636ada937f2deea71ca4497c8a8",
+      "size": 363812,
+      "sha256": "f47c838bd65cfd41d8217fabb9eac32b87bca077e4f6f1fda1ef87092572b858",
       "url": "https://raw.githubusercontent.com/dash1101/RPCortex/main/releases/rpcortex-v2-pico.bin"
     },
     {
       "name": "pico_w-btc",
-      "ver": "2.0.815",
-      "desc": "RPCortex v2.0.815-beta Vela II for pico_w (btc)",
+      "ver": "2.0.822",
+      "desc": "RPCortex v2.0.822-beta Vela II for pico_w (btc)",
       "author": "dash1101",
       "arch": "armv6m",
-      "size": 840676,
-      "sha256": "b9554dd9020a5c9d8793a3e87472b918dc2f7288c5548f20dbde6d410254a218",
+      "size": 840876,
+      "sha256": "570db5454490b70e75731570ed677b3a6b84b0681193961b04fe41e28e149662",
       "url": "https://raw.githubusercontent.com/dash1101/RPCortex/main/releases/rpcortex-v2-pico_w-btc.bin"
     }
   ]

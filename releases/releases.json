@@ -2,6 +2,113 @@
   "schema": 1,
   "releases": [
     {
+      "tag": "v2.0.822-beta",
+      "display": "v2.0.822-beta",
+      "version": "2.0",
+      "build": 822,
+      "commit": "8263064e60fe3368aec3fafd248f96aaea86ec3a",
+      "codename": "Vela II",
+      "date": "2026-12-06",
+      "prerelease": true,
+      "title": "RPCortex v2.0.822-beta",
+      "summary": "Installing a WebAssembly app from the repository brings the runtime it needs along with it.",
+      "notes": {
+        "new": [],
+        "improved": [
+          "`sudo pkg install hello` for a WebAssembly app from the repository installs the `wasm` runtime first when it is missing, instead of stopping and naming a temporary download file. Seen on a Pico 2: the runtime, then the C and Rust examples, installed and ran by name."
+        ],
+        "fixed": [],
+        "security": [],
+        "changed": [],
+        "issues": []
+      },
+      "assets": [
+        {
+          "board": "pico2_w",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.822-beta-pico2_w.bin",
+          "size": 974432,
+          "sha256": "d85cc449df87d809624f995a8543a66d08deb30aac0af0a780e06ea26295813b",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.822-beta/rpcortex-v2.0.822-beta-pico2_w.bin"
+        },
+        {
+          "board": "pico2_w",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.822-beta-pico2_w.uf2",
+          "size": 1973760,
+          "sha256": "d571ff23def3983a72f705a4ebdc90f6ab91956c11085fb4513913fbae4fbdb5",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.822-beta/rpcortex-v2.0.822-beta-pico2_w.uf2"
+        },
+        {
+          "board": "pico_w",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.822-beta-pico_w.bin",
+          "size": 825600,
+          "sha256": "044451e501c6ea9503809d9d34b47d23341a6c6233be987848a2dff2d2af6b8e",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.822-beta/rpcortex-v2.0.822-beta-pico_w.bin"
+        },
+        {
+          "board": "pico_w",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.822-beta-pico_w.uf2",
+          "size": 1651200,
+          "sha256": "b22bd6b297f38c95c217eaf1088a5e27f912fa10a7907d1760fa96e79907e1c1",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.822-beta/rpcortex-v2.0.822-beta-pico_w.uf2"
+        },
+        {
+          "board": "pico2",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.822-beta-pico2.bin",
+          "size": 449980,
+          "sha256": "6edf491e2d5a226f21a8302f30e463b17d224167261606d35d9cdebaebfc398e",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.822-beta/rpcortex-v2.0.822-beta-pico2.bin"
+        },
+        {
+          "board": "pico2",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.822-beta-pico2.uf2",
+          "size": 924672,
+          "sha256": "babf14d15588457f3d070a5cce877dc148f14b7620f65380ff662334103c4707",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.822-beta/rpcortex-v2.0.822-beta-pico2.uf2"
+        },
+        {
+          "board": "pico",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.822-beta-pico.bin",
+          "size": 363812,
+          "sha256": "f47c838bd65cfd41d8217fabb9eac32b87bca077e4f6f1fda1ef87092572b858",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.822-beta/rpcortex-v2.0.822-beta-pico.bin"
+        },
+        {
+          "board": "pico",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.822-beta-pico.uf2",
+          "size": 728064,
+          "sha256": "ee9c9eaadcf1e107e8d0a236c77027fc2b5a4008a141a42eac468c88a844d937",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.822-beta/rpcortex-v2.0.822-beta-pico.uf2"
+        },
+        {
+          "board": "pico_w",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.822-beta-pico_w-btc.bin",
+          "size": 840876,
+          "sha256": "570db5454490b70e75731570ed677b3a6b84b0681193961b04fe41e28e149662",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.822-beta/rpcortex-v2.0.822-beta-pico_w-btc.bin",
+          "variant": "btc"
+        },
+        {
+          "board": "pico_w",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.822-beta-pico_w-btc.uf2",
+          "size": 1681920,
+          "sha256": "9b0af045130fe9cbabd3295a84019baf1b24fd183fd38465e1306d9f2e59eaf1",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.822-beta/rpcortex-v2.0.822-beta-pico_w-btc.uf2",
+          "variant": "btc"
+        }
+      ],
+      "url": "https://github.com/dash1101/RPCortex/releases/tag/v2.0.822-beta"
+    },
+    {
       "tag": "v2.0.815-beta",
       "display": "v2.0.815-beta",
       "version": "2.0",
