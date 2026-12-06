@@ -7,6 +7,7 @@
 //
 // Runs on the shell's own task, as the logged-in account, so every request has
 // exactly the permissions the same thing typed at the prompt would have.
+#include "persist.h"
 #include "command.h"
 #include "out.h"
 #include "interrupt.h"
@@ -159,6 +160,9 @@ static ReadResult read_line_inner(char *buf, uint32_t cap, uint32_t timeout_ms,
             // While a computer is attached the prompt's idle wait never runs,
             // so finished background jobs give their memory back here instead.
             task_release_finished();
+            // And settings written behind (core/persist.h): the prompt that
+            // would write them is not running while a computer holds the link.
+            persist_flush_due();
             task_sleep_ms(1);
             continue;
         }

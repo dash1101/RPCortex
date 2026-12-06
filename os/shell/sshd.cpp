@@ -365,6 +365,10 @@ static int le_getch(void *ctx, uint32_t) {
         s->line_ended = true;
         return '\n';
     }
+    // Idle at an SSH prompt: settings written behind reach the flash from here
+    // too (core/persist.h). A board used only over SSH while a computer holds
+    // the console in link mode has no other idle prompt to do it.
+    persist_flush_due();
     task_sleep_ms(5);
     return LE_NO_KEY;
 }

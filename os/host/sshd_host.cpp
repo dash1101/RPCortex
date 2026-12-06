@@ -167,6 +167,7 @@ bool storage_stat(const char *path, bool *is_dir, uint32_t *size) {
     return true;
 }
 void persist_save_dirty(void) {}
+bool persist_flush_due(void) { return false; }
 
 // --- sockets ------------------------------------------------------------------------------
 
