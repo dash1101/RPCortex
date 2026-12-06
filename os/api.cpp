@@ -2348,33 +2348,35 @@ static_assert(FW_KEY_ESC    == TUI_KEY_ESCAPE, "FW_KEY_ESC drifted from TuiKey")
 // worth having back on a device with 374 KB of usable heap, and a session that
 // never opens a TUI should not pay for one.
 //
-// ONE buffer, and it belongs to whoever owns the terminal layer (tuiterm_active is
-// "this task owns it"). Every call below goes through screen(), so a second app on
-// another terminal, refused by tuiterm_begin, can neither draw into the owner's
-// buffer nor free it: an earlier version of the refusal freed it, and the app on
-// the first terminal froze mid-session (measured: its output fell from ~3.6 KB to
-// 0.4 KB in 8 s). Older packages that do not check fw_tui_size after a refusal
-// still call these; for them every call is now a no-op rather than a write into
-// somebody else's screen.
-static TuiScreen *g_app_screen;
-
-static TuiScreen *screen(void) { return tuiterm_active() ? g_app_screen : nullptr; }
+// ONE PER OPEN APP, kept with its terminal's state in tuiterm (tuiterm_app_screen),
+// and reached only by the task that opened it. It was one buffer for the device:
+// a second app on another terminal, refused by tuiterm_begin, could neither draw
+// into the owner's buffer nor free it, and an earlier version of the refusal freed
+// it and the app on the first terminal froze mid-session. Now each terminal - the
+// console, a remote login, a tab - can have its own app, and a task with none gets
+// null here, so every call below is a no-op for it rather than a write into
+// somebody else's screen. Older packages that do not check fw_tui_size after a
+// refusal still call these and still get nothing.
+static TuiScreen *screen(void) {
+    TuiScreen **slot = tuiterm_app_screen();
+    return slot ? *slot : nullptr;
+}
 
 extern "C" void fw_tui_begin(void) {
     task_alive();
     // The terminal first: it is what asks how big the screen is, and it refuses a
-    // second full-screen app (the reason is printed; the app learns it from
-    // fw_tui_size reporting 0x0). The buffer below is only ever touched by the
-    // task that owns the terminal, so a refused app never reaches the owner's.
+    // second full-screen app on the same terminal (the reason is printed; the app
+    // learns it from fw_tui_size reporting 0x0).
     tuiterm_begin();
-    if (!tuiterm_active()) return;
+    TuiScreen **slot = tuiterm_app_screen();
+    if (!slot) return;
     uint16_t tw = 80, th = 24;
     tuiterm_size(&tw, &th);
     // Sized to this terminal (tui.h, tui_alloc), not the largest grid: 5.8 KB for
     // 80x24 where a fixed grid was 12 KB.
-    free(g_app_screen);
-    g_app_screen = tui_alloc(tw, th);
-    if (!g_app_screen) {
+    free(*slot);
+    *slot = tui_alloc(tw, th);
+    if (!*slot) {
         tuiterm_end();
         uint16_t w = tw, h = th;
         tui_clamp(&w, &h);
@@ -2388,9 +2390,7 @@ extern "C" void fw_tui_begin(void) {
 extern "C" void fw_tui_end(void) {
     task_alive();
     if (!tuiterm_active()) return;          // not this task's screen: nothing of ours to end
-    tuiterm_end();
-    free(g_app_screen);
-    g_app_screen = nullptr;
+    tuiterm_end();                          // and the app screen with it
 }
 
 extern "C" void fw_tui_size(int *w, int *h) {
@@ -2438,7 +2438,7 @@ extern "C" int fw_tui_refresh(void) {
     tui_clamp(&cw, &ch);
     if ((uint32_t)cw * ch > tui_capacity(sc)) {
         TuiScreen *bigger = tui_alloc(tw, th);
-        if (bigger) { free(g_app_screen); g_app_screen = sc = bigger; }
+        if (bigger) { TuiScreen **slot = tuiterm_app_screen(); free(*slot); *slot = sc = bigger; }
     }
     tui_resize(sc, tw, th);
     return changed ? 1 : 0;
@@ -2459,14 +2459,15 @@ extern "C" int fw_tui_poll(FwTuiEvent *out) {
         // screen follows the terminal first, so fw_tui_size already says the new
         // size when it asks. An older package keeps its size, as before.
         if (apps_api_minor_of(apps_running_image()) < 31) return 0;
-        if (g_app_screen) {
+        TuiScreen **slot = tuiterm_app_screen();
+        if (slot && *slot) {
             uint16_t cw = e.x, ch = e.y;
             tui_clamp(&cw, &ch);
-            if ((uint32_t)cw * ch > tui_capacity(g_app_screen)) {
+            if ((uint32_t)cw * ch > tui_capacity(*slot)) {
                 TuiScreen *bigger = tui_alloc(cw, ch);
-                if (bigger) { free(g_app_screen); g_app_screen = bigger; }
+                if (bigger) { free(*slot); *slot = bigger; }
             }
-            tui_resize(g_app_screen, e.x, e.y);
+            tui_resize(*slot, e.x, e.y);
         }
     }
     out->kind  = e.kind;

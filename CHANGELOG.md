@@ -27,9 +27,12 @@ Summary: Free memory stays in one piece. The Pico boards have a new memory alloc
 - The terminal's copy of a full-screen app's screen can be moved to join free space together while the app runs.
 - `meminfo`'s largest block is exact and instant; it no longer asks for memory it expects to be refused.
 - Commands that print their usage (`wifi`, `pkg`, `update`, `swap`, `grep`, `task` and about forty more) print it from help's table, so a command and its help page cannot disagree. Help lines that only repeated the usage (`kill <pid>`, `grep <pattern> <file>`...) now say what the command does.
+- A full-screen app can be open on each terminal at once: htop at the console while the editor runs over SSH, or one in each tab of `tabs`. It used to be one for the whole board, and the second was turned away with "already open on another terminal". Two on the same terminal are still refused.
 - The free space htop, sysmon and `fetch` show is measured again only when the filesystem has changed or five seconds have passed. Measuring it walks every file, and asked every second it was most of the reading an idle board did.
 
 ### Fixed
+
+- Colours in full-screen apps were one step off: red came out black, green red, cyan magenta, so htop's green header was red and sysmon's warnings the wrong colour. They are the colours the apps ask for now.
 
 ### Security
 

@@ -8,8 +8,18 @@
 // Enter full-screen mode: alternate screen, cursor hidden, mouse reporting on.
 // Always pair with tuiterm_end — a terminal left reporting sends escape
 // sequences to the shell for every click afterwards.
+//
+// One app per TERMINAL, not per device: the console, each remote login and each
+// tab of `tabs` can have one open at once. A second on the same terminal is
+// refused, with the reason printed; tuiterm_active() then says false.
 void tuiterm_begin(void);
+// Also frees the app screen below, if the caller left one.
 void tuiterm_end(void);
+
+// Where a package's drawing grid is kept (api.cpp's fw_tui_*): one per open
+// app, beside the rest of its terminal's state. Null when this task has no app
+// open, which is what keeps one app's calls off another's grid.
+TuiScreen **tuiterm_app_screen(void);
 
 // Send the difference between `s` and what is already showing.
 void tuiterm_present(const TuiScreen *s);
