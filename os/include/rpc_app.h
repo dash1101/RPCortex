@@ -1068,6 +1068,22 @@ int fw_vm_free(int h);
 int fw_vm_read(int h, uint32_t off, void *buf, uint32_t n);
 int fw_vm_write(int h, uint32_t off, const void *buf, uint32_t n);
 
+// --- a larger heap (firmware v2.0.8xx; a header flag, not a call) -------------
+//
+// On an RP2350 a sandboxed package's fw_malloc hands out a 12 KB arena of its
+// own. A package that needs more for the length of a command asks for it in its
+// header, in kilobytes (1 to 255), beside its other flags:
+//
+//     RPC_APP_VER_FLAGS("wasm", "1.0", RPC_APP_F_ON_DEMAND | RPC_APP_HEAP_KB(64));
+//
+// Each call into the package then gets as much of that as the board can spare,
+// leaving 24 KB of the heap free and an 8 KB block in one piece, never less than
+// the 12 KB default, and gives it back when the call returns. It is a request, not a promise: ask
+// fw_malloc and handle null. Older firmware ignores the bits and gives 12 KB. On
+// an RP2040 a package's fw_malloc is the ordinary heap, and the flag changes
+// nothing.
+#define RPC_APP_HEAP_KB(kb) ((((uint32_t)(kb)) & 0xffu) << 8)
+
 #ifdef __cplusplus
 }
 #endif

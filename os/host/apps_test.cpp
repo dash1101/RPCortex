@@ -116,8 +116,22 @@ static void check_argv(void) {
        "no arguments at all is still a valid vector");
 }
 
+// A package's header can ask for a larger sandbox heap (RPC_APP_HEAP_KB). The
+// request is read from bits 8-15 of its flags, in kilobytes, and nothing else in
+// the flags may move it: the on-demand bit beside it is a different question.
+uint32_t apps_arena_request(uint32_t flags);
+static void check_heap_request(void) {
+    ck(apps_arena_request(0) == 0, "no request: the default arena");
+    ck(apps_arena_request(RPC_APP_F_ON_DEMAND) == 0, "the on-demand bit is not a heap request");
+    ck(apps_arena_request(RPC_APP_HEAP_KB(72)) == 72u * 1024u, "72 KB asked for is 72 KB");
+    ck(apps_arena_request(RPC_APP_F_ON_DEMAND | RPC_APP_HEAP_KB(255)) == 255u * 1024u,
+       "the largest request, beside another flag");
+    ck(apps_arena_request(RPC_APP_HEAP_KB(256)) == 0, "a request too large to encode is no request");
+}
+
 int main(void) {
     loader_set_allocator(malloc, free);
+    check_heap_request();
 
     LoadedApp a = make_app("greet");
     void *owner = a.image;

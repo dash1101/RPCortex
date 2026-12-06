@@ -326,7 +326,8 @@ static SandboxSlot g_pool[SANDBOX_POOL];
 #define POOL_LOCK   lock_hw_enter()
 #define POOL_UNLOCK lock_hw_exit()
 
-static bool sandbox_alloc(SandboxAlloc *sa, TaskAppMem *m, uint32_t stack_bytes) {
+static bool sandbox_alloc(SandboxAlloc *sa, TaskAppMem *m, uint32_t stack_bytes,
+                          uint32_t arena_bytes = PKG_ARENA_BYTES) {
     memset(sa, 0, sizeof(*sa));
     MpuBlockPlan sp, ap;
     if (stack_bytes < PKG_STACK_BYTES) stack_bytes = PKG_STACK_BYTES;
@@ -334,7 +335,7 @@ static bool sandbox_alloc(SandboxAlloc *sa, TaskAppMem *m, uint32_t stack_bytes)
     // place that knows the firmware shares this stack.
     stack_bytes += FW_CALL_RESERVE;
     if (!mpu_v8_plan_block(stack_bytes, &sp)) return false;
-    if (!mpu_v8_plan_block(PKG_ARENA_BYTES, &ap)) return false;
+    if (!mpu_v8_plan_block(arena_bytes, &ap)) return false;
 
     sa->stack_raw = malloc(sp.alloc_bytes);
     sa->arena_raw = malloc(ap.alloc_bytes);
@@ -692,6 +693,40 @@ void app_leave(const TaskAppMem *saved, bool had_saved) {
 // how a package used to escape its sandbox simply by asking for a thread.
 // Letting it run unsandboxed when the pool is empty re-opens exactly that, and
 // nobody is watching to read the warning.
+// A larger heap for one call, when the package's header asks for one
+// (RPC_APP_HEAP_KB) and the board has it: as much of the request as leaves
+// ARENA_SPARE of the heap free AND a block of ARENA_KEEP_BLOCK still in one
+// piece, in 4 KB steps, never less than the default. The second condition is
+// the one that matters on a fragmented heap: on a Pico 2 W the arena took the
+// largest block, left 24 KB free in pieces, and the full-screen app the
+// package then started could not find the 6 KB its grid needs. Its own
+// allocation, given back when the call returns, like a non-default stack; the
+// pool only ever holds default-sized blocks. False when the request cannot be
+// met at all, and the caller then uses the default arena: still sandboxed,
+// with less memory, which the package can see and report (the wasm package
+// does).
+#define ARENA_SPARE      (24u * 1024u)
+#define ARENA_KEEP_BLOCK (8u * 1024u)
+
+uint32_t apps_arena_request(uint32_t flags) {
+    uint32_t kb = (flags >> 8) & 0xffu;
+    return kb * 1024u;
+}
+
+static bool sandbox_alloc_large(SandboxAlloc *sa, TaskAppMem *m, uint32_t stack_bytes,
+                                uint32_t want) {
+    uint32_t free_now = heap_free();
+    uint32_t cap = free_now > ARENA_SPARE ? free_now - ARENA_SPARE : 0;
+    if (want > cap) want = cap & ~4095u;
+    for (; want > PKG_ARENA_BYTES; want -= 4096u) {
+        if (!sandbox_alloc(sa, m, stack_bytes, want)) continue;
+        void *probe = malloc(ARENA_KEEP_BLOCK);
+        if (probe) { free(probe); return true; }
+        sandbox_free(sa);
+    }
+    return false;
+}
+
 int app_run_stack(const LoadedApp *app, int (*fn)(int), int arg,
                   uint32_t stack_bytes, bool require_sandbox) {
     TaskAppMem saved;
@@ -701,8 +736,10 @@ int app_run_stack(const LoadedApp *app, int (*fn)(int), int arg,
 
     SandboxAlloc sa;
     bool pooled = false;
+    uint32_t large = apps_arena_request(app->header.flags);
     bool boxed = sandbox_supported() && app->veneer_gates &&
-                 sandbox_acquire(&sa, &m, &pooled, stack_bytes);
+                 ((large > PKG_ARENA_BYTES && sandbox_alloc_large(&sa, &m, stack_bytes, large)) ||
+                  sandbox_acquire(&sa, &m, &pooled, stack_bytes));
     // A board that cannot sandbox is a fact about the board. A board that can
     // and did not is an event, and a silent one would be the worst kind: the
     // package runs with the OS's own privileges and nothing anywhere says the
@@ -889,8 +926,13 @@ bool app_run_owner(const void *owner, int (*fn)(int, char **), int argc,
         describe(a, &m);
         SandboxAlloc sa;
         bool pooled = false;
+        // A package command is where a larger heap is wanted (RPC_APP_HEAP_KB):
+        // the default arena when the board cannot spare it.
+        uint32_t large = apps_arena_request(a->header.flags);
         bool boxed = sandbox_supported() && a->veneer_gates &&
-                     sandbox_acquire(&sa, &m, &pooled, PKG_STACK_BYTES);
+                     ((large > PKG_ARENA_BYTES &&
+                       sandbox_alloc_large(&sa, &m, PKG_STACK_BYTES, large)) ||
+                      sandbox_acquire(&sa, &m, &pooled, PKG_STACK_BYTES));
         if (sandbox_supported() && a->veneer_gates && !boxed)
             out_warnp("apps", "Not enough memory to sandbox '%s' — it is running "
                               "with full privileges.", a->header.name);
