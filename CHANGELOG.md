@@ -14,6 +14,8 @@ Summary:
 
 ### Improved
 
+- `fetch` says how busy the CPU is right now (sampled over a quarter of a second, as `ps` does), on the CPU line.
+
 - `pkg info` says how to run a package: a `Commands` line with every command an installed package gives the shell (browse: `browse, www, ask`), and a WebAssembly app's name. It also describes a package installed from a file that no repository lists, instead of saying there is no such package.
 
 ### Fixed

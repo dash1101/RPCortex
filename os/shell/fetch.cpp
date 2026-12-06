@@ -173,9 +173,14 @@ static void draw_fetch(const Accent *ac, uint32_t every) {
     else   add("Uptime", "%um %us", m, (unsigned)(s % 60));
 
     add("Shell",  "rpcsh  -  %u commands", (unsigned)cmd_count());
-    add("CPU",    "%s @ %u MHz  (%u core%s in use)", FETCH_CORE,
+    // How busy it is now: a quarter of a second sampled, as `ps` does (the
+    // first call starts the window, the second reads it).
+    (void)task_cpu_percent();
+    task_sleep_ms(250);
+    unsigned busy = (unsigned)task_cpu_percent();
+    add("CPU",    "%s @ %u MHz  (%u core%s in use)  %u%% busy", FETCH_CORE,
         (unsigned)(clock_get_hz(clk_sys) / 1000000),
-        (unsigned)task_core_count(), task_core_count() == 1 ? "" : "s");
+        (unsigned)task_core_count(), task_core_count() == 1 ? "" : "s", busy);
     add("Tasks",  "%u running", (unsigned)task_count());
 
     uint32_t total = heap_total(), free = heap_free();
