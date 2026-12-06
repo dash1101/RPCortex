@@ -405,15 +405,17 @@ every 4096 branches.
 
 An app's module, the runtime's structures for it, its linear memory and the
 interpreter's 6 KB stack come from one budget: what the board has free less
-16 KB for the OS, at most 64 KB. A hello in C peaks at 17 KB, the same in Rust
-at 21 KB, a full-screen Rust app at about 28 KB. `wasm run -v` prints the peak.
+16 KB for the OS, at most 64 KB. A hello peaked at 14 KB in C and 20 KB in Rust
+on a Pico and a Pico 2 W alike; the full-screen Rust example needs about 26 KB.
+`wasm run -v` prints the peak.
 
 - **Pico (RP2040)**: the package's 75 KB of code is copied into RAM while an app
-  runs. At the console a Pico has room for it and about 40 KB for the app.
+  runs. At the console a Pico had room for it and 40 KB for the app.
 - **Pico 2, Pico 2 W (RP2350)**: the package runs sandboxed, and its heap is the
   arena its header asks for (`RPC_APP_HEAP_KB(72)`, below). A Pico 2 has room to
-  spare; a Pico 2 W with Wi-Fi, Bluetooth and a dozen packages had about 30 KB for
-  an app at the console.
+  spare. A Pico 2 W with Wi-Fi, Bluetooth, Nova D1 and twenty packages ran every
+  example at the console, the full-screen one included, with little to spare:
+  an app much bigger than those may not start there.
 - **Pico W**: not enough. Its heap is 93 KB; with nothing running, 43 KB of it was
   free and 38 KB the largest piece (through `rpc exec`), and the runtime's code
   alone is 75 KB.
