@@ -495,10 +495,13 @@ static int cmd_sleep(int argc, char **argv) {
     if (argc < 2) { help_usage("sleep"); return 1; }
     uint32_t left = 0;
     if (!parse_secs_to_ms(argv[1], &left)) { out_warn("Invalid number: '%s'", argv[1]); return 1; }
-    // Sliced so Ctrl+C interrupts a long sleep instead of waiting it out.
+    // Sliced so Ctrl+C interrupts a long sleep instead of waiting it out. A
+    // task sleep, not the SDK's sleep_ms: that one waits on the core without
+    // giving it to anything else, so `sleep 10` held its core for ten seconds
+    // and every other task on it (USB, the radio, SSH) waited the same.
     while (left && !intr_check()) {
         uint32_t slice = left > 50 ? 50 : left;
-        sleep_ms(slice);
+        task_sleep_ms(slice);
         left -= slice;
     }
     return intr_pending() ? 130 : 0;
