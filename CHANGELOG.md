@@ -8,6 +8,22 @@ good notes is in `RELEASING.md`.
 
 ## Unreleased
 
+Summary: 
+
+### New
+
+### Improved
+
+### Fixed
+
+### Security
+
+### Changed
+
+### Known issues
+
+## v2.0.815-beta, 2026-12-05
+
 Summary: WebAssembly apps, written once in C or Rust and run on every Pico but the Pico W; widgets for full-screen packages; a board starts its services and SSH before the login prompt; an overlong command line is refused instead of cut short.
 
 ### New

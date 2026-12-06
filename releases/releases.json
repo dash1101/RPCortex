@@ -2,6 +2,123 @@
   "schema": 1,
   "releases": [
     {
+      "tag": "v2.0.815-beta",
+      "display": "v2.0.815-beta",
+      "version": "2.0",
+      "build": 815,
+      "commit": "9f6a1beef14609bbedb4b65cee95aeb310850aa1",
+      "codename": "Vela II",
+      "date": "2026-12-05",
+      "prerelease": true,
+      "title": "RPCortex v2.0.815-beta",
+      "summary": "WebAssembly apps, written once in C or Rust and run on every Pico but the Pico W; widgets for full-screen packages; a board starts its services and SSH before the login prompt; an overlong command line is refused instead of cut short.",
+      "notes": {
+        "new": [
+          "**Widgets for full-screen packages** (`include/rpc_tui.h`): a scrolling list, a line of text to type into, a menu, a yes/no box, a prompt, a message, a progress bar and a key-hint bar, drawn from the screen's size every frame so a resized window just works. A header a package includes; no new firmware call, so it works with the firmware already out. tuidemo 1.2 is rewritten on it as the example to start from.",
+          "**WebAssembly apps.** One `.wasm`, written in C or Rust, runs on a Pico and a Pico 2 W alike, and cannot reach the OS's memory even on an RP2040, where native packages run with the OS's own privileges: every call it makes to the outside world goes through checks against its own memory. `pkg install hello.wasm` installs one and `hello` runs it; `pkg list` marks them, `pkg remove` removes them, and Ctrl+C stops one that loops for ever. They run on the `wasm` package (WAMR's interpreter), installed from the repository with `pkg install wasm` and in memory only while an app runs; the image itself gains about 4 KB for `pkg` to handle them. An app has up to 64 KB, 40 KB on a Pico at the console, and integer work runs about 50 times slower than native code. `wasm-sdk/` has the C header, the Rust crate, build scripts and examples; PACKAGES.md, \"WebAssembly apps\", is the reference. Not on the Pico W (too little memory) or the ESP32-S3 yet.",
+          "**A package can ask for a larger heap** (`RPC_APP_HEAP_KB` beside its flags). On a Pico 2 or Pico 2 W a sandboxed package's heap was always 12 KB; it now gets what it asks for, as far as the board can spare it, for the length of each call. No new call: older firmware ignores it."
+        ],
+        "improved": [
+          "**A board starts everything before its login prompt, not after.** Installed packages, services, startup items, the SSH server and the Bluetooth link used to wait until somebody logged in at the console, so a Pico W or Pico 2 W on a charger, with nobody at a cable, could not be reached over SSH at all. Now the login prompt comes last. First-run setup still comes first, and a maintenance boot still starts nothing. Seen on a Pico 2 W: restarted with nobody at the console and its login prompt still waiting, an SSH login worked 45 seconds later."
+        ],
+        "fixed": [
+          "**A command line longer than the console takes (127 characters) ran with its end cut off.** The keys that did not fit were dropped without a word, and Enter ran what was left: a long line ending in `rm /home/...` could hand `rm` a shorter path than the one typed. The console now rings the bell at the first key that does not fit, and at Enter says the line was too long and runs none of it."
+        ],
+        "security": [],
+        "changed": [],
+        "issues": [
+          "A Pico W is short of memory for HTTPS from inside a package while its SSH server is on, even through RPC Studio's network bridge: about 38 KB is left in one piece and a TLS connection needs more. `ssh server off` gives it back. `wget` from the shell is not affected.",
+          "WebAssembly apps do not run on a Pico W: its free memory (about 43 KB) is less than the runtime (75 KB of code, loaded while an app runs).",
+          "**WebAssembly apps do not start through `rpc exec` on a Pico or Pico 2 W.** EXEC keeps a quarter of the free memory for its output while the command runs, and what is left does not hold the runtime and an app. At the console they run. `rpc install` of a `.wasm` works, but cannot have the runtime check it first; running it does."
+        ]
+      },
+      "assets": [
+        {
+          "board": "pico2_w",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.815-beta-pico2_w.bin",
+          "size": 973160,
+          "sha256": "2cc5550058ee4fb37be7d50ac89ffafa49713cb8f839099e9e742cbf659f6542",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.815-beta/rpcortex-v2.0.815-beta-pico2_w.bin"
+        },
+        {
+          "board": "pico2_w",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.815-beta-pico2_w.uf2",
+          "size": 1971200,
+          "sha256": "7590919a945213e231466d59d99a9b917e97d56324a457fecd980a927dc5816b",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.815-beta/rpcortex-v2.0.815-beta-pico2_w.uf2"
+        },
+        {
+          "board": "pico_w",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.815-beta-pico_w.bin",
+          "size": 825392,
+          "sha256": "9ae6f06a6060c97c8909bd8ee8f83c54fe0e13d4408b25e5ddd501e35d548b47",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.815-beta/rpcortex-v2.0.815-beta-pico_w.bin"
+        },
+        {
+          "board": "pico_w",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.815-beta-pico_w.uf2",
+          "size": 1651200,
+          "sha256": "f8080265e651ca19c19609c2797d408ca12c57a6b7a6aab470d6c5c593aaba84",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.815-beta/rpcortex-v2.0.815-beta-pico_w.uf2"
+        },
+        {
+          "board": "pico2",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.815-beta-pico2.bin",
+          "size": 448700,
+          "sha256": "af276ce6999a8a3f2f9a80328f870896e293d5cb30f4d5434942f7263c22d77b",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.815-beta/rpcortex-v2.0.815-beta-pico2.bin"
+        },
+        {
+          "board": "pico2",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.815-beta-pico2.uf2",
+          "size": 922112,
+          "sha256": "1bdfc852dedba6ca3bcf9a5fb81d32a4bf0c6e112192b40fd50d9e66cd9b2805",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.815-beta/rpcortex-v2.0.815-beta-pico2.uf2"
+        },
+        {
+          "board": "pico",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.815-beta-pico.bin",
+          "size": 363620,
+          "sha256": "51c50aac994473581e2ab05e337257fb39171636ada937f2deea71ca4497c8a8",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.815-beta/rpcortex-v2.0.815-beta-pico.bin"
+        },
+        {
+          "board": "pico",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.815-beta-pico.uf2",
+          "size": 727552,
+          "sha256": "6b9aec3ab390647d5d27a76114e7d718587c95d44c4f67d8b95220938f2077fb",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.815-beta/rpcortex-v2.0.815-beta-pico.uf2"
+        },
+        {
+          "board": "pico_w",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.815-beta-pico_w-btc.bin",
+          "size": 840676,
+          "sha256": "b9554dd9020a5c9d8793a3e87472b918dc2f7288c5548f20dbde6d410254a218",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.815-beta/rpcortex-v2.0.815-beta-pico_w-btc.bin",
+          "variant": "btc"
+        },
+        {
+          "board": "pico_w",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.815-beta-pico_w-btc.uf2",
+          "size": 1681408,
+          "sha256": "483b5e8204390d4b4affd2fa3f55c0a15754a0fd9f5af6db9f54953658fecbf1",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.815-beta/rpcortex-v2.0.815-beta-pico_w-btc.uf2",
+          "variant": "btc"
+        }
+      ],
+      "url": "https://github.com/dash1101/RPCortex/releases/tag/v2.0.815-beta"
+    },
+    {
       "tag": "v2.0.789-beta",
       "display": "v2.0.789-beta",
       "version": "2.0",
