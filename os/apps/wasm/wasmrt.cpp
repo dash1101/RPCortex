@@ -107,6 +107,10 @@ void wasmrt_scratch_done(uint8_t *p) {
 // interpreter, an import and the OS call under it.
 #ifdef RPCW_HOST_TEST
 #define NATIVE_STACK_BUDGET (256 * 1024)
+#elif defined(RPC_WASM_BUILTIN) && RPC_WASM_BUILTIN
+// Xtensa's register-window frames are larger than Thumb's, and every OS task on
+// the ESP32 has a 16 KB stack (os/esp32/task_esp32.cpp).
+#define NATIVE_STACK_BUDGET 8192
 #else
 #define NATIVE_STACK_BUDGET 3072
 #endif

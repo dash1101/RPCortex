@@ -175,6 +175,11 @@ int pkg_fetch_update(void) {
 enum { INSTALL_STALE = 2 };
 
 static int fetch_install_once(const char *name, bool last_try) {
+    // The repository's wasm is a package, for the boards that load one.
+    if (RPC_WASM_BUILTIN && !strcmp(name, "wasm")) {
+        out_ok("The WebAssembly runtime is built into this firmware; there is nothing to install.");
+        return 0;
+    }
     char *buf; uint32_t len;
     if (!require_index(&buf, &len)) return 1;
     free(buf);

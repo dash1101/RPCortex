@@ -69,7 +69,7 @@ static bool arch_one_runs_here(const char *a, size_t n) {
     // WebAssembly runs on every board, through the wasm package; pkg says so
     // at install if that package is missing.
     if (n == 4 && !strncmp(a, "wasm", 4)) return true;
-#if !PICO_RP2040
+#if !PICO_RP2040 && !defined(ESP_PLATFORM)
     if (n == 6 && !strncmp(a, "armv6m", 6)) return true;    // baseline runs on v8-M
 #endif
     return false;

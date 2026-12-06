@@ -4,6 +4,15 @@
 // load time, so a sorted table and a binary search would trade flash for a
 // saving nobody can measure. Every entry is a permanent commitment; adding one
 // is a MINOR bump, changing one is MAJOR.
+//
+// THE ESP32 BUILDS THIS FILE TOO, WITHOUT THE RP2'S PERIPHERALS. No package can
+// load there yet (no Xtensa loader, ESP32.md), so the symbol table and the
+// calls only a package makes to RP2 hardware (GPIO edges, ADC, I2C, PWM, UART,
+// SPI, PIO, sleep) are fenced out with `!defined(ESP_PLATFORM)`. What is left
+// is what the WebAssembly runtime built into that firmware calls (os/apps/wasm):
+// the same file, registry, console and permission code as on a Pico, one copy.
+// The plain GPIO calls are os/esp32/api_gpio_esp32.cpp's there. The fences
+// leave a Pico build's code exactly as it was.
 
 #include "api.h"
 #include <stddef.h>
@@ -32,6 +41,7 @@
 #include <stdio.h>
 #include <stdarg.h>
 #include "pico/stdlib.h"
+#if !defined(ESP_PLATFORM)
 #include "hardware/adc.h"
 #include "hardware/i2c.h"
 #include "hardware/gpio.h"
@@ -40,6 +50,7 @@
 #include "hardware/spi.h"
 #include "hardware/pwm.h"
 #include "hardware/uart.h"
+#endif  // !ESP_PLATFORM
 #include "pico/rand.h"
 #include "pico/unique_id.h"
 #if defined(RPC_HAS_WIFI) && RPC_HAS_WIFI
@@ -714,6 +725,7 @@ extern "C" int fw_shell_done(int handle, int *status) {
     return 1;
 }
 
+#if !defined(ESP_PLATFORM)
 // --- hardware ---------------------------------------------------------------
 //
 // Thin wrappers over the SDK, with the pin checked first. On RP2 an out of
@@ -736,9 +748,11 @@ static bool pin_reserved(unsigned pin) {
     return false;
 #endif
 }
+#endif  // !ESP_PLATFORM
 
 extern "C" uint32_t fw_core_id(void) { return task_this_core(); }
 
+#if !defined(ESP_PLATFORM)  // GPIO, edges, ADC, I2C: os/esp32/api_gpio_esp32.cpp has GPIO
 extern "C" unsigned fw_gpio_count(void) { return NUM_BANK0_GPIOS; }
 
 extern "C" int fw_gpio_usable(unsigned pin) {
@@ -965,6 +979,7 @@ extern "C" int fw_i2c_deinit(unsigned bus) {
     g_i2c_ready[bus] = false;
     return 0;
 }
+#endif  // !ESP_PLATFORM (GPIO, edges, ADC, I2C: os/esp32/api_gpio_esp32.cpp has GPIO)
 
 // The clock peripherals are timed from, not wherever the governor has the CPU
 // this second: a package computes a PIO or PWM divider from this before it
@@ -984,6 +999,7 @@ extern "C" void fw_busy_wait_us(uint32_t us) {
     task_alive();
 }
 
+#if !defined(ESP_PLATFORM)  // power
 // --- power ------------------------------------------------------------------
 
 int power_sleep(unsigned ms, int wake_pin, int wake_high, bool dormant);
@@ -1038,6 +1054,7 @@ extern "C" int fw_power_source(void) {
     return FW_POWER_UNKNOWN;
 #endif
 }
+#endif  // !ESP_PLATFORM (power)
 
 // --- drawing ----------------------------------------------------------------
 //
@@ -1100,6 +1117,7 @@ extern "C" void fw_fb_scroll(FwFrameBuf *f, int dx, int dy) {
     task_alive(); fb_scroll((FrameBuf *)f, dx, dy);
 }
 
+#if !defined(ESP_PLATFORM)  // PWM, UART
 // --- PWM --------------------------------------------------------------------
 
 extern "C" int fw_pwm_init(unsigned pin, unsigned freq_hz) {
@@ -1214,6 +1232,7 @@ extern "C" int fw_uart_deinit(unsigned bus) {
     g_uart_ready[bus] = false;
     return 0;
 }
+#endif  // !ESP_PLATFORM (PWM, UART)
 
 // --- system -----------------------------------------------------------------
 
@@ -1562,6 +1581,7 @@ extern "C" int fw_net_ping(const char *host, uint32_t timeout_ms) {
     return net_pkg_ping(host, timeout_ms);
 }
 
+#if !defined(ESP_PLATFORM)  // SPI, PIO
 // --- SPI --------------------------------------------------------------------
 
 static spi_inst_t *spi_of(unsigned bus) {
@@ -1854,6 +1874,7 @@ extern "C" int fw_pio_get(int h, unsigned long *out, unsigned timeout_us) {
     *out = pio_sm_get(s->pio, s->sm);
     return 1;
 }
+#endif  // !ESP_PLATFORM (SPI, PIO)
 
 extern "C" uint32_t fw_heap_free(void)  { return heap_free(); }
 extern "C" uint32_t fw_heap_total(void) { return heap_total(); }
@@ -1879,6 +1900,7 @@ extern "C" uint32_t fw_heap_largest(void) {
     return best;
 }
 
+#if !defined(ESP_PLATFORM)  // the compiler runtime
 // --- the compiler's runtime -------------------------------------------------
 //
 // Not "API" in the versioned sense — these are the helpers GCC EMITS CALLS TO
@@ -1944,6 +1966,7 @@ void __aeabi_i2f(void);
 void __aeabi_f2d(void);
 void __aeabi_d2f(void);
 }
+#endif  // !ESP_PLATFORM (the compiler runtime)
 
 // --- the table -------------------------------------------------------------
 
@@ -1986,6 +2009,7 @@ extern "C" int fw_vm_write(int h, uint32_t off, const void *buf, uint32_t n) {
     return (int)swap_io(h, vm_owner(), off, nullptr, buf, n);
 }
 
+#if !defined(ESP_PLATFORM)  // the symbol table
 static const ApiSymbol kSymbols[] = {
     SYM(fw_printf),
     SYM(fw_millis),
@@ -2259,6 +2283,7 @@ uint32_t api_addr_at(uint32_t index) {
     if (index >= kSymbolCount) return 0;
     return kSymbols[index].addr;
 }
+#endif  // !ESP_PLATFORM (the symbol table)
 
 // --- the TUI (API 1.4) ------------------------------------------------------
 //

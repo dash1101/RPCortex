@@ -937,7 +937,12 @@ static void load_cb(void *, const char *name, const char *) {
     apps_launch(path, 0, /*quiet*/true);
 }
 
-void pkg_load_installed(void) { index_walk(load_cb, nullptr); }
+void pkg_load_installed(void) {
+    index_walk(load_cb, nullptr);
+#if RPC_WASM_BUILTIN
+    wasm_builtin_load();     // the runtime in the firmware registers the apps' commands
+#endif
+}
 
 // One installed package, the way boot loads it (the flash slot, else the file).
 // For apps_demand_load. True when it is resident afterwards.

@@ -93,6 +93,14 @@ static void apps_list_set(const char *name, const char *line) {
 // (an on-demand package notes them and unloads). Not while it is running an
 // app: then the change is seen at the next boot.
 static void runtime_reload(bool quiet) {
+#if RPC_WASM_BUILTIN
+    if (wasm_builtin_busy()) {
+        if (!quiet) out_warn("A WebAssembly app is running; the change shows at the next boot.");
+        return;
+    }
+    wasm_builtin_load();
+    return;
+#endif
     if (apps_resident(WASM_PKG)) {
         if (!quiet) out_warn("The wasm package is running; the change shows at the next boot.");
         return;
@@ -101,6 +109,7 @@ static void runtime_reload(bool quiet) {
 }
 
 bool pkg_wasm_runtime_installed(void) {
+    if (RPC_WASM_BUILTIN) return true;
     bool dir = false;
     return storage_stat(PKG_DIR "/" WASM_PKG ".app", &dir, nullptr) && !dir;
 }

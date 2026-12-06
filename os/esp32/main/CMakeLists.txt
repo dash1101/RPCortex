@@ -90,8 +90,24 @@ else()
     list(APPEND RPC_SHELL ssh_off)
 endif()
 
+# The WebAssembly runtime (os/apps/wasm), built in: the same WAMR and the same
+# runtime files as the Picos' wasm package (apps/wasm/wamr.cmake), so the same
+# .wasm apps run here, through the same package ABI calls (api.cpp, with GPIO
+# from api_gpio_esp32.cpp). Not libc_shim.cpp, which stands in for the C
+# library a package has no access to (and would replace this firmware's
+# vsnprintf and abort), nor wasmcheck_pkg.cpp (core/wasmcheck.cpp is in RPC_CORE).
+set(OS_ROOT ${OS})
+include(${OS}/apps/wasm/wamr.cmake)
+set(RPC_WASM_SRCS ${OS}/apps/wasm/wasm.cpp ${OS}/apps/wasm/wasmrt.cpp
+    ${OS}/apps/wasm/imports.cpp ${OS}/apps/wasm/wamr_platform.cpp)
+
 set(srcs
     ${OS}/main.cpp
+    ${OS}/api.cpp
+    ${ESP}/api_gpio_esp32.cpp
+    ${ESP}/wasm_builtin.cpp
+    ${RPC_WASM_SRCS}
+    ${RPC_WAMR_SOURCES}
     ${OS}/kernel/kernel.cpp
     ${SPIKE}/loader.cpp
     ${SPIKE}/pkgslot.cpp
@@ -117,7 +133,8 @@ idf_component_register(
                  ${OS}/include ${SPIKE} ${LFS}
     REQUIRES esp_partition spi_flash esp_driver_uart esp_timer esp_system
              esp_hw_support esp_psram app_update bootloader_support efuse esp_rom
-             freertos heap log vfs esp_wifi esp_netif esp_event nvs_flash lwip)
+             freertos heap log vfs esp_wifi esp_netif esp_event nvs_flash lwip
+             esp_driver_gpio)
 
 # The build's identity, as os/CMakeLists.txt bakes it into a Pico image.
 execute_process(COMMAND git -C ${OS}/.. rev-parse --short=8 HEAD
@@ -174,6 +191,16 @@ target_link_options(${COMPONENT_LIB} INTERFACE
 # main.cpp's main() is the OS's boot; ESP-IDF's entry point is app_main
 # (app_main.cpp), which calls it under this name.
 set_source_files_properties(${OS}/main.cpp PROPERTIES COMPILE_DEFINITIONS main=rpc_main)
+
+# The WebAssembly runtime: WAMR's configuration and include directories on its
+# files only (WAMR has a config.h of its own), the package's app_main renamed
+# (wasm_builtin.cpp calls it), and WAMR, third-party C, built as it is.
+set_source_files_properties(${RPC_WAMR_SOURCES} ${RPC_WASM_SRCS} PROPERTIES
+    COMPILE_OPTIONS "${RPC_WAMR_FLAGS}")
+set_source_files_properties(${OS}/apps/wasm/wasm.cpp PROPERTIES
+    COMPILE_DEFINITIONS app_main=wasm_pkg_main)
+set_property(SOURCE ${RPC_WAMR_SOURCES} APPEND PROPERTY COMPILE_OPTIONS -w)
+target_compile_definitions(${COMPONENT_LIB} PRIVATE RPC_WASM_BUILTIN=1)
 
 # The shared code is warning-clean with the Pico SDK's flags (-Wall -Wextra);
 # ESP-IDF turns some of those into errors. Kept as warnings here, so a

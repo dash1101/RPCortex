@@ -7,9 +7,19 @@
 // IS A BUDGET"). As much as the board has free, less RPCW_SPARE for the OS, up
 // to RPCW_BUDGET_MAX; an app that would need less than RPCW_BUDGET_MIN is not
 // started.
+#if defined(RPC_WASM_BUILTIN) && RPC_WASM_BUILTIN
+// Built into a firmware with PSRAM (the ESP32-S3 N16R8: 8 MB): up to 4 MB,
+// leaving the OS 512 KB. malloc keeps a block under 16 KB in the chip's own RAM
+// and puts a larger one (an app's linear memory, once it is that big) in the
+// PSRAM (sdkconfig.defaults). The 32 KB limit on an installed app's module
+// stays: that is what lets the same .wasm install on every board.
+#define RPCW_BUDGET_MAX (4096u * 1024u)
+#define RPCW_SPARE      (512 * 1024)
+#else
 #define RPCW_BUDGET_MAX (64 * 1024)
-#define RPCW_BUDGET_MIN (8 * 1024)
 #define RPCW_SPARE      (16 * 1024)
+#endif
+#define RPCW_BUDGET_MIN (8 * 1024)
 // The interpreter's own stack for wasm frames and operands. Not the C stack of
 // the app (that lives in its linear memory, sized by the linker).
 #define RPCW_WASM_STACK 6144

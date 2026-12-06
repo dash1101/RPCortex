@@ -21,10 +21,17 @@
 #include <stdio.h>
 #include <string.h>
 
+#if defined(RPC_WASM_BUILTIN) && RPC_WASM_BUILTIN
+// BUILT INTO THE FIRMWARE, on a board that cannot load a package (the
+// ESP32-S3, ESP32.md): no header, app_main is renamed by the build, and its
+// commands are built-ins (os/esp32/wasm_builtin.cpp has why).
+#include "command.h"
+#else
 // On an RP2350 this package runs sandboxed and its heap is an arena: 72 KB of
 // one is the 64 KB an app may have (RPCW_BUDGET_MAX) and the bookkeeping. See
 // RPC_APP_HEAP_KB in rpc_app.h.
 RPC_APP_VER_FLAGS("wasm", "1.0", RPC_APP_F_ON_DEMAND | RPC_APP_HEAP_KB(72));
+#endif
 
 #define PKG_DIR "/os/pkg"
 // `wasm check`'s answers besides 0; shell/pkgwasm.cpp uses the same numbers.
@@ -225,6 +232,14 @@ static void register_apps(void) {
 
 extern "C" int app_main(int arg) {
     (void)arg;
+#if defined(RPC_WASM_BUILTIN) && RPC_WASM_BUILTIN
+    // Built in, this runs at boot and again after every install or removal of
+    // an app, and nothing unloads it in between: the commands it registered
+    // last time are still in the table, which points at g_apps' names, and
+    // register_apps is about to rewrite those. So they go first.
+    cmd_remove_fn(app_cmd);
+    cmd_remove_fn(wasm_cmd);
+#endif
     rpc_register_command("wasm", "run WebAssembly apps (wasm run|check|info|list)", wasm_cmd);
     register_apps();
     return 0;

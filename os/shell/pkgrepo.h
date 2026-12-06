@@ -15,6 +15,10 @@
 // The architecture this image runs.
 #if PICO_RP2040
 #define MY_ARCH "armv6m"
+#elif defined(ESP_PLATFORM)
+// No package for it yet (ESP32.md), and saying so is what refuses an ARM one
+// before it is downloaded. The same name link's HELLO gives.
+#define MY_ARCH "xtensa"
 #else
 #define MY_ARCH "armv8m"
 #endif

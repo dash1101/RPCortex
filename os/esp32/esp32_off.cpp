@@ -1,6 +1,6 @@
 // What the ESP32 port does not have yet, stated rather than faked.
 //
-// The RP2-only parts of the OS (the USB device stack, the package ABI, memory
+// The RP2-only parts of the OS (the USB device stack, native packages, memory
 // protection, updates and the recovery ladder's firmware rollback, power and
 // clock control) are not in this build. Their commands answer here with what is
 // missing, and the boot hooks main.cpp calls do nothing. ESP32.md has the order
@@ -89,9 +89,9 @@ void bridge_start(void) {}
 void netport_withdraw(void) {}
 
 // --- packages -------------------------------------------------------------------------
-// No package ABI (api.cpp is the RP2's): every symbol a package imports is
-// unknown, and apps.cpp refuses to run one before anything jumps into it.
-extern "C" void api_set_current_app(void *) {}
+// No package ABI table (api.cpp's is fenced out here: its calls are built in, for
+// the WebAssembly runtime): every symbol a package imports is unknown, and
+// apps.cpp refuses to run one before anything jumps into it.
 uint32_t api_lookup(const char *) { return 0; }
 uint32_t api_symbol_count(void) { return 0; }
 uint32_t api_abi_prefix_crc(uint32_t) { return 0; }
