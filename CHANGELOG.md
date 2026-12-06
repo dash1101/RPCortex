@@ -17,8 +17,8 @@ Summary: Packages are in memory only while something uses them, and a board shor
 - Every package is loaded only while it is used. One that sets `RPC_APP_F_ON_DEMAND` goes the moment its command returns; one with no flag (every package built before) after 20 seconds unused; one that sets the new `RPC_APP_F_RESIDENT` stays. A task it started keeps it loaded until the task ends, so `httpd bg` still serves. On a Pico 2 W just booted, Nova D1, httpd, probe, tuidemo, bench and greet held 116 KB between them and the heap had 102 KB free; now nothing is loaded and 233 KB is free.
 - greet, bench, probe, tuidemo, stress, havoc and httpd load only while their command runs (`RPC_APP_F_ON_DEMAND`).
 - When memory is short, the stacks and heaps kept for packages between runs are given back first, then idle packages one at a time, least recently used first, and whatever needed the memory (a package's sandbox, loading a package, an HTTPS connection) tries again after each. On a Pico 2 W with htop running over one SSH session and bench run three times in another, `pkg update` failed with "not enough memory" (42 KB free, 32 KB in one piece); it now works, with 144 KB free.
-- The kept stacks and heaps go back after 10 seconds unused, not when the session ends: a shell never ends, and two SSH sessions and the console had held 70 KB that way.
-- A package loaded into RAM no longer reserves call veneers for the whole ABI (206 of them, 3.3 KB) whatever it imports: probe went from 9.6 KB to 7.2 KB, bench from 2.5 KB to 1.7 KB, greet from 3.6 KB to 0.4 KB.
+- The kept stacks and heaps go back after 10 seconds unused, not when the session ends: a shell never ends, and each SSH session or console that had run a package held 23 KB that way for as long as it stayed logged in. Seen on a Pico 2 W: 25 seconds after `bench`, in the same session, the 23 KB and bench were both back (217 to 242 KB free).
+- A package loaded into RAM reserves call veneers for what it imports, not one per relocation up to the whole ABI (206 of them, 3.3 KB): probe went from 9.6 KB to 7.2 KB, calc from 10 KB to 7.1 KB, bench from 2.5 KB to 1.7 KB.
 - `apps -v` shows what each loaded package holds (its code, in RAM or in flash, its data, its veneers) and why it is still loaded. `freeup` also unloads the packages nobody is using.
 - Wi-Fi's link watch runs on the governor's tick instead of on a task of its own that slept for the whole uptime on an 8 KB stack; the stacks of finished tasks are given back at the login prompt too. A Pico W has 55 KB free at rest instead of 43, and 41 KB instead of 28 with an SSH session open.
 - 5 KB less fixed RAM on every board: the package installer's memo and the table of commands that load when used are on the heap only while needed. The table also holds 96 commands instead of 32.
@@ -37,6 +37,8 @@ Summary: Packages are in memory only while something uses them, and a board shor
 - A package no longer runs with the OS's full privileges because there was not enough memory for its sandbox ("Not enough memory to sandbox 'bench' — it is running with full privileges"). The board makes room first; if that is not enough, a person at a terminal is told what the sandbox protects and asked "Run bench without its sandbox? [y/N]", where Enter, Ctrl+C and anything but y or yes mean no. Where nobody can answer (rpc exec, a script, a service, a startup line, a background job, a package's own task) it is refused with the reason. Seen on a Pico 2 with the heap broken into 6 KB pieces.
 
 ### Changed
+
+- A package cannot replace itself from inside one of its own commands: `pkg install` run that way (`novad1 selfupdate` with the screen stopped did) is refused with a line saying to run it at the prompt. It used to unload the package under the very command that was running it.
 
 ### Known issues
 

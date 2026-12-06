@@ -997,7 +997,9 @@ static int rejoin_task(void *) {
 //
 // Called every quarter second from the governor (core 0, where the radio was
 // started); it looks every WATCH_IDLE_MS. A link found down is rejoined after a
-// backoff, on a task of its own that ends with the join.
+// backoff, on a task of its own that ends with the join. Seen on a Pico W: after
+// `wifi disconnect` the link was back within 25 seconds. DEVICE-UNCONFIRMED: an
+// access point gone for minutes, where the backoff grows to WATCH_MAX_MS.
 void net_watch_tick(void) {
     if (!g_watching || g_rejoining) return;
     uint32_t now = task_now_ms();

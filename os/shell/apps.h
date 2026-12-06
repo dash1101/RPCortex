@@ -74,6 +74,9 @@ bool apps_use_begin(const void *owner, char *pkg, uint32_t cap);
 void apps_use_end(const char *pkg);
 // A package is gone from the device: forget the commands that would load it.
 void apps_demand_forget(const char *pkg);
+// Is the calling task running inside this package right now (a line the package
+// ran through fw_shell_run)?
+bool apps_self_is(const char *name);
 // Is anything using this package (a task in it, one it spawned, a command)?
 bool apps_in_use(const char *name);
 

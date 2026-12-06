@@ -6,6 +6,7 @@
 #include "apps.h"
 #include "command.h"
 #include "loader.h"
+#include "rpc_app.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -31,6 +32,8 @@ extern "C" void api_set_current_app(void *) {}
 // The fault handler's half of the contained-fault report lives in fault.cpp,
 // which is device-only. Nothing here faults, so there is never one to read.
 extern "C" int fault_report_contained(void) { return 0; }
+
+extern "C" uint32_t g_host_now_ms;     // host_task_stub.cpp
 
 static int checks = 0, fails = 0;
 static void ck(bool c, const char *m) { checks++; if (!c) { fails++; printf("  FAIL: %s\n", m); } }
@@ -163,6 +166,53 @@ int main(void) {
     ck(apps_unload("pkg2"), "second package unloads");
     ck(cmd_find("help") != nullptr, "the built-in survived the package unload");
     ck(cmd_find("p2cmd") == nullptr, "but the package command is gone");
+
+    // --- nothing frees a package somebody is using ----------------------------
+    //
+    // The new default unloads idle packages from three places: the end of a
+    // command, the quiet-time sweep and the make-room step. Each must refuse
+    // while a command holds the package, or the code is freed under it.
+    {
+        // No commands: it is only loaded for a task, and goes once unused.
+        LoadedApp u = make_app("worker");
+        ck(apps_store(&u) != nullptr, "a package with no commands is stored");
+        char nm[24] = "";
+        ck(apps_use_begin(u.image, nm, sizeof(nm)) && !strcmp(nm, "worker"),
+           "a command takes a use of it");
+        ck(apps_in_use("worker"), "and it is in use");
+        ck(!apps_unload("worker"), "unload refuses while it is used");
+        ck(apps_evict_one() == 0, "making room refuses while it is used");
+        g_host_now_ms = 100000;
+        apps_housekeep();
+        ck(apps_resident("worker"), "the quiet-time sweep leaves it while it is used");
+        apps_use_end("worker");
+        ck(apps_resident("worker"), "a package with no flag is not unloaded the moment the use ends");
+        g_host_now_ms = 102000;
+        apps_housekeep();
+        ck(!apps_resident("worker"), "the sweep unloads it once nothing uses it");
+
+        // Commands it could not have noted for loading again: never evicted,
+        // or typing its command would find nothing.
+        LoadedApp k = make_app("keeper");
+        Command kc{"keepcmd", "k", noop, k.image};
+        cmd_register(&kc);
+        ck(apps_store(&k) != nullptr, "a package with a command is stored");
+        ck(apps_evict_one() == 0, "one whose commands are not remembered is not evicted");
+        g_host_now_ms = 200000;
+        apps_housekeep();
+        ck(apps_resident("keeper"), "nor swept");
+        ck(apps_unload("keeper"), "unloading by hand still works");
+
+        // RPC_APP_F_RESIDENT stays through everything but an explicit unload.
+        LoadedApp r = make_app("stayer");
+        r.header.flags = RPC_APP_F_RESIDENT;
+        ck(apps_store(&r) != nullptr, "a resident package is stored");
+        g_host_now_ms = 300000;
+        apps_housekeep();
+        ck(apps_evict_one() == 0 && apps_resident("stayer"), "RESIDENT is never swept or evicted");
+        ck(apps_unload("stayer"), "but can be unloaded by hand");
+        g_host_now_ms = 0;
+    }
 
     // Fill the table to its cap and confirm the next store is refused rather
     // than overrunning.

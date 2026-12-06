@@ -613,6 +613,17 @@ bool pkg_install_file(const char *file, bool quiet, bool consume) {
     // ends — so it is declared here, before the first return that could happen
     // with a service already stopped.
     ServiceHold hold{quiet};
+    // A package cannot replace itself from inside its own command: the task
+    // asking IS the one executing it, and the old copy would be freed (or, from
+    // the flash slot, erased) under the code it returns into. apps_busy_pid
+    // never sees this, because it leaves out the task asking; the use a command
+    // holds now refuses the unload below anyway, and this says why in words.
+    if (apps_self_is(name)) {
+        storage_close_source(h);
+        out_errp("pkg", "'%s' cannot replace itself from inside one of its own commands.", name);
+        out_multi("  Run 'sudo pkg install %s' at the prompt.", name);
+        return false;
+    }
     int busy = apps_busy_pid(name);
     if (busy >= 0 && !services_stand_aside(name, quiet)) {
         // Re-read it: the stop may have ended one task and been refused by

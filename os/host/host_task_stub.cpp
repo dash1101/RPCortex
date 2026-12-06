@@ -17,7 +17,10 @@ void lock_hw_exit(void)  {}
 
 void *task_ctx_init(void *stack_top, TaskEntry) { return stack_top; }
 void  task_ctx_switch(void **, void *, volatile bool *) {}
-uint32_t task_now_ms(void)     { return 0; }
+// Settable, for a test that needs time to pass (apps_test's idle sweep); 0
+// for everything else, as it always was.
+uint32_t g_host_now_ms;
+uint32_t task_now_ms(void)     { return g_host_now_ms; }
 uint32_t task_core_count(void) { return 1; }
 uint32_t task_this_core(void)  { return 0; }
 

@@ -823,6 +823,9 @@ static SbxAsk sbx_who(void *c) {
     if (x->require_sandbox || g_loading_at_boot) return SBX_ASK_NOBODY;
     return apps_person_at_terminal() ? SBX_ASK_PERSON : SBX_ASK_NOBODY;
 }
+// Seen at the console of a Pico 2 (n, Enter and Ctrl+C refused, y ran it).
+// DEVICE-UNCONFIRMED over SSH with a terminal, which takes the same path
+// through sudo_can_ask and read_field.
 static bool sbx_ask(void *c) {
     SbxCtx *x = (SbxCtx *)c;
     const char *n = x->app->header.name;
@@ -1211,6 +1214,12 @@ int apps_busy_pid(const char *name) {
     return a ? task_app_mem_holder(a->image) : -1;
 }
 
+bool apps_self_is(const char *name) {
+    const void *img = apps_owner_of(name);
+    TaskAppMem m;
+    return img && task_app_mem_get(&m) && m.text == img;
+}
+
 bool apps_in_use(const char *name) {
     TableGuard held;
     int i = index_of(name);
@@ -1575,7 +1584,9 @@ static int launch_loaded(LoadedApp *appp, int arg, bool quiet, uint32_t before) 
     DemandLoad *dl = (DemandLoad *)task_shell()->demand_load;
     bool for_use = dl && !strcmp(dl->name, app.header.name);
     // A task it started in app_main is still to run, or running: its code must
-    // stay, whatever else is decided here.
+    // stay, whatever else is decided here. (DEVICE-UNCONFIRMED for Nova D1's
+    // screen started by a service under this rule; `httpd bg` was seen staying
+    // loaded while it served and unloading after `httpd stop`.)
     bool busy = pkg_tasks_pending(app.image) || task_app_mem_holder(app.image) >= 0;
 
     // Loaded only while used: note its commands and give the memory back, unless
