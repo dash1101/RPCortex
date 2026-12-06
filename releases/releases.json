@@ -2,6 +2,117 @@
   "schema": 1,
   "releases": [
     {
+      "tag": "v2.0.789-beta",
+      "display": "v2.0.789-beta",
+      "version": "2.0",
+      "build": 789,
+      "commit": "1d7a710e34d49f2f46853e6ba127985aff9605d6",
+      "codename": "Vela II",
+      "date": "2026-12-05",
+      "prerelease": true,
+      "title": "RPCortex v2.0.789-beta",
+      "summary": "Swap on a microSD card now survives the card being pulled out, and knows its own card when it comes back.",
+      "notes": {
+        "new": [],
+        "improved": [
+          "**Swap on a microSD card survives the card being pulled out.** While it is out, reads and writes that need the card fail cleanly, and the pages changed in the cache wait in RAM. Put the same card back and swap carries on with nothing lost; `swap` says how long it was out and how many pages are waiting. Another card, or the swap file changed on a computer, is never taken for it: the first sector of the file now carries an id written when swap starts, and a mismatch means that swap is gone, said in the log, with a fresh one started once the packages holding its blocks let go. A card swap that could not start at boot because there was no card starts when the card is in. Tested on the computer against a pretend card that is pulled, put back and swapped; not yet on a real card (DEVICE-UNCONFIRMED). A swap file made before this loses its first 1 KB to the header."
+        ],
+        "fixed": [
+          "An HTTPS request the board had no memory for (a TLS connection needs tens of KB) was reported as \"could not connect\", as if the server had refused. It says \"not enough memory\" now."
+        ],
+        "security": [],
+        "changed": [],
+        "issues": [
+          "On a Pico W joined to Wi-Fi, an HTTPS request from inside a package (selftest's https check, for one) can fail for memory: with Wi-Fi up the Pico W has about 43 KB free, a TLS connection needs about 45 KB, and a running package holds some of what is left. `wget` from the shell works, and so does any request through RPC Studio's network bridge. The Pico 2 W is not affected."
+        ]
+      },
+      "assets": [
+        {
+          "board": "pico2_w",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.789-beta-pico2_w.bin",
+          "size": 968688,
+          "sha256": "98345f98fc31594c0fdaacdc0ca58c3cfde9ea9ff98c08d04e0cf9a139c354d6",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.789-beta/rpcortex-v2.0.789-beta-pico2_w.bin"
+        },
+        {
+          "board": "pico2_w",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.789-beta-pico2_w.uf2",
+          "size": 1961984,
+          "sha256": "6f6954dbda0cd20e0f692326d2043de494f7595ce832b6cc832b4815dfd289a8",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.789-beta/rpcortex-v2.0.789-beta-pico2_w.uf2"
+        },
+        {
+          "board": "pico_w",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.789-beta-pico_w.bin",
+          "size": 820912,
+          "sha256": "5e27429774977f9e4bbd9a0b8919edcd05aeca25a4fb19231eda5c3b0c2c24a3",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.789-beta/rpcortex-v2.0.789-beta-pico_w.bin"
+        },
+        {
+          "board": "pico_w",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.789-beta-pico_w.uf2",
+          "size": 1641984,
+          "sha256": "068133dc8c808301dc100b7ed93d1befae194fa1c55036c86c3e287ce45b51ae",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.789-beta/rpcortex-v2.0.789-beta-pico_w.uf2"
+        },
+        {
+          "board": "pico2",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.789-beta-pico2.bin",
+          "size": 444228,
+          "sha256": "a4d80c253af07e3e961dc9940420aa67d0e2b417930833a35732f12467cb787a",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.789-beta/rpcortex-v2.0.789-beta-pico2.bin"
+        },
+        {
+          "board": "pico2",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.789-beta-pico2.uf2",
+          "size": 913408,
+          "sha256": "1d59725f143d90a5674c9bf1dfa67064f354304d47412a55587555e98a9a795c",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.789-beta/rpcortex-v2.0.789-beta-pico2.uf2"
+        },
+        {
+          "board": "pico",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.789-beta-pico.bin",
+          "size": 359132,
+          "sha256": "d3f67bd39e21550f64b45cfc6e969e34be0d655d5080486504161e613533261b",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.789-beta/rpcortex-v2.0.789-beta-pico.bin"
+        },
+        {
+          "board": "pico",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.789-beta-pico.uf2",
+          "size": 718336,
+          "sha256": "75ee7cafb410f841eae7544776c403707f355620709d86591a3f8f597bb85684",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.789-beta/rpcortex-v2.0.789-beta-pico.uf2"
+        },
+        {
+          "board": "pico_w",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.789-beta-pico_w-btc.bin",
+          "size": 836196,
+          "sha256": "23a86ba17567cf9cfe0c061904cce156eeb4aa41ea22af4368ea00919fa25c62",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.789-beta/rpcortex-v2.0.789-beta-pico_w-btc.bin",
+          "variant": "btc"
+        },
+        {
+          "board": "pico_w",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.789-beta-pico_w-btc.uf2",
+          "size": 1672704,
+          "sha256": "3c1457b1642d1ea219d8ac41c23ae2434f62e5eb90771c27e5b634a32a133cb5",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.789-beta/rpcortex-v2.0.789-beta-pico_w-btc.uf2",
+          "variant": "btc"
+        }
+      ],
+      "url": "https://github.com/dash1101/RPCortex/releases/tag/v2.0.789-beta"
+    },
+    {
       "tag": "v2.0.785-beta",
       "display": "v2.0.785-beta",
       "version": "2.0",

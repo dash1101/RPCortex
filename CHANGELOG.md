@@ -8,6 +8,22 @@ good notes is in `RELEASING.md`.
 
 ## Unreleased
 
+Summary: 
+
+### New
+
+### Improved
+
+### Fixed
+
+### Security
+
+### Changed
+
+### Known issues
+
+## v2.0.789-beta, 2026-12-05
+
 Summary: Swap on a microSD card now survives the card being pulled out, and knows its own card when it comes back.
 
 ### New
