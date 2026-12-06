@@ -81,6 +81,17 @@ void clock_use_begin(void) {
 
 void clock_use_end(void) { lock_release(&g_clock_lock); }
 
+void governor_boost(void) {
+    if (!g_lowered) return;                 // the usual case: nothing to do
+    LockGuard _g(&g_clock_lock);
+    g_st.quiet = false;                     // a full GOV_SETTLE_MS before lowering again
+    if (g_lowered && g_base_mhz && clock_set_mhz(g_base_mhz)) {
+        g_lowered = false;
+        g_changes++;
+        g_why = GOVR_BUSY;
+    }
+}
+
 uint32_t clock_base_hz(void) {
     return g_base_mhz ? g_base_mhz * 1000000u : clock_get_hz(clk_sys);
 }

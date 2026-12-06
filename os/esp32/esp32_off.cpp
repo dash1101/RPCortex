@@ -45,6 +45,7 @@ void update_report_boot(void) {}
 // No CPU clock or power-state control yet; the chip runs at ESP-IDF's default.
 void power_apply_settings(void) {}
 void governor_start(void) {}
+void governor_boost(void) {}
 // No TinyUSB device stack: the console is UART0.
 extern "C" void usb_task_start(void) {}
 // The RP2 fault handler's own stacks; ESP-IDF's panic handler reports a crash here.

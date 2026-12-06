@@ -29,6 +29,12 @@ struct ClockUse {
 // since a package computes a divider from it before it claims the hardware.
 uint32_t clock_base_hz(void);
 
+// Something a person is waiting for has started (a key, a command line): if the
+// governor has lowered the clock, raise it to the base now rather than at its
+// next look a quarter of a second later, and make it wait out a full quiet
+// period again before lowering. One flag read when the clock is not lowered.
+void governor_boost(void);
+
 // `pulse set`: change the clock and make it the base (governor.cpp).
 bool clock_set_base_mhz(unsigned mhz);
 

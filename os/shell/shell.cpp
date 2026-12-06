@@ -17,6 +17,7 @@
 #include "registry.h"
 #include "users.h"
 #include "persist.h"
+#include "clockuse.h"
 #include "apps.h"
 #include "pkg.h"
 #include "history.h"
@@ -130,6 +131,7 @@ static int shell_getch(void *, uint32_t timeout_us) {
     if (c != PICO_ERROR_TIMEOUT) g_last_key_ms = task_now_ms();
     if (c != PICO_ERROR_TIMEOUT && intr_filter_key(c) < 0) return LE_NO_KEY;
     if (c != PICO_ERROR_TIMEOUT) {
+        governor_boost();                  // a key: full speed now, not in 250 ms
         if (g_idle_limit_ms) g_idle_last_ms = task_now_ms();
     } else if (g_idle_limit_ms && !g_idle_fired && (++g_idle_polls & 63u) == 0 &&
                idle_expired(g_idle_last_ms, task_now_ms(), g_idle_limit_ms)) {
@@ -1187,6 +1189,7 @@ int shell_run_line_now(char *line) {
 // not this function's to clear: the caller is interruptible too and has to see
 // it, so the chain simply stops.
 static int run_line(char *line, bool top) {
+    governor_boost();                      // a command: full speed from its first instruction
     Connector kind = CON_FIRST;
     int  last_status = 0;
     char *rest = line;
