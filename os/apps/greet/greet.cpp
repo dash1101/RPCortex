@@ -12,6 +12,7 @@ static int greet_cmd(int argc, char **argv) {
 extern "C" int app_main(int arg) {
     (void)arg;
     rpc_register_command("greet", "say hello (from a loaded package)", greet_cmd);
-    fw_log(0, "greet package registered its command");
+    // No log line here: app_main runs at every load, and a package loads each
+    // time its command is used.
     return 0;
 }
