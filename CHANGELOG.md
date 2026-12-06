@@ -41,6 +41,8 @@ Summary: Free memory stays in one piece. The Pico boards have a new memory alloc
 
 ### Fixed
 
+- An empty password at the console's login goes back to the Username prompt ("Login abandoned."). It used to ask again forever, so a console left halfway through a login (a tool cut off between the name and the password) could only be freed with the right password.
+
 - A long `cp` held its core for the whole copy: on a fullish filesystem a 200 KB copy ran 5.5 s without letting anything else on that core run, and in an SSH login the watchdog then asked the session's shell to stop. The copy now lets other tasks run every 4 KB.
 - The editor leaves when it is asked to stop (`kill`, a closed SSH login), rather than waiting for keys that are never coming.
 

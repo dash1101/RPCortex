@@ -99,7 +99,10 @@ def flash(port, user):
     # Up again when it answers a command (the first boot after a flash takes a while).
     for _ in range(30):
         time.sleep(2)
-        if os.path.exists(port) and rpc(port, user, "exec", "echo up", timeout=30)[0] == 0:
+        # 90 s, not 30: a first boot after a flash can take a while, and killing
+        # rpc between the username and the password left the console waiting for a
+        # password nobody would type.
+        if os.path.exists(port) and rpc(port, user, "exec", "echo up", timeout=90)[0] == 0:
             return port
     print("{}: did not come back after the flash".format(port))
     return None

@@ -483,7 +483,11 @@ void session_login(void) {
         int attempts = 0;
         while (true) {
             read_field("Password", pw, sizeof(pw), true);
-            if (pw[0] == 0) { out_warn("Password cannot be blank."); continue; }
+            // An empty answer abandons this login and goes back to the Username
+            // prompt. Asking again forever left a console that something had
+            // started to log in to (a tool killed between the name and the
+            // password) waiting with no way back but the right password.
+            if (pw[0] == 0) { out_info("Login abandoned."); break; }
             if (users_verify(name, pw)) { accept(name); return; }
 
             g_login_fails++;
