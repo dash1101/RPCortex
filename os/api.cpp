@@ -166,6 +166,8 @@ extern "C" uint32_t fw_millis(void) { bb_note_phase("entered fw_millis"); task_a
 // there is one protection region to describe it with. A privileged package
 // carries on using the ordinary heap, which is what every package did before
 // sandboxing existed.
+void apps_note_package_alloc(void);     // shell/apps.cpp
+
 extern "C" void *fw_malloc(size_t n) {
     bb_note_phase("entered fw_malloc");
     task_alive();
@@ -186,6 +188,7 @@ extern "C" void *fw_malloc(size_t n) {
                  (unsigned)n);
         return p;
     }
+    if (task_shell()->demand_load) apps_note_package_alloc();   // see there (apps.cpp)
     return malloc(n);
 }
 extern "C" void fw_free(void *p) {

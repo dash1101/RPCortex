@@ -22,8 +22,12 @@ uint32_t api_addr_at(uint32_t) { return 0; }
 // apps.cpp now also contains apps_launch, which references the kernel/storage/api
 // seams. This test exercises only the resident TABLE (store/unload), never
 // apps_launch, so these stubs exist purely to satisfy the linker.
-uint32_t heap_free(void)  { return 1000; }
+static uint32_t g_heap_free = 1000, g_heap_largest = 1000;
+uint32_t heap_free(void)  { return g_heap_free; }
 uint32_t heap_total(void) { return 2000; }
+uint32_t heap_largest(void) { return g_heap_largest; }
+LoadedApp *apps_store_for_use_test(const LoadedApp *app);   // apps.cpp
+uint32_t apps_cache_bytes(uint32_t *count);
 uint32_t heap_compact_step(void) { return 0; }
 bool storage_open_source(const char *, AppSource *, void **) { return false; }
 void storage_close_source(void *) {}
@@ -212,6 +216,93 @@ int main(void) {
         apps_housekeep();
         ck(apps_evict_one() == 0 && apps_resident("stayer"), "RESIDENT is never swept or evicted");
         ck(apps_unload("stayer"), "but can be unloaded by hand");
+        g_host_now_ms = 0;
+    }
+
+    // --- the package cache (core/pkgcache.h) ---------------------------------
+    //
+    // An on-demand package whose use ends stays loaded while memory allows,
+    // starts its next use exactly as a fresh load would (its writable half put
+    // back to how app_main left it), gives way to anything that needs memory,
+    // and is never unloaded while something uses it.
+    {
+        g_heap_free = 1600; g_heap_largest = 1600;     // of 2000: plenty
+        LoadedApp c1 = make_app("calc");
+        c1.header.flags = RPC_APP_F_ON_DEMAND;
+        c1.bytes_allocated = 100;                      // the share is 2000/8 = 250
+        memset(c1.data, 0, c1.data_size);
+        ((char *)c1.data)[0] = 7;                      // what app_main left there
+        Command cc{"calc", "c", noop, c1.image};
+        cmd_register(&cc);
+        LoadedApp *s1 = apps_store_for_use_test(&c1);
+        ck(s1 != nullptr, "a package loaded for a use is stored");
+        char *data = (char *)s1->data;
+        data[0] = 42; data[5] = 9;                     // its command changes its globals
+        g_host_now_ms = 400000;
+        apps_use_end("calc");
+        ck(apps_resident("calc"), "an on-demand package stays loaded after its use when memory allows");
+        uint32_t n = 0;
+        ck(apps_cache_bytes(&n) > 0 && n == 1, "and is counted as cached");
+        ck(cmd_find("calc") != nullptr, "its command stays live, so the next use is a lookup");
+
+        char nm[24] = "";
+        ck(apps_use_begin(c1.image, nm, sizeof(nm)), "the next use takes it from the cache");
+        ck(data[0] == 7 && data[5] == 0, "with its writable half as app_main left it");
+        ck(apps_cache_bytes(&n) == 0 && n == 0, "and it is no longer counted as cached while used");
+        // Memory short while it is in use: nothing may take it.
+        g_heap_free = 100; g_heap_largest = 100;
+        apps_housekeep();
+        ck(apps_resident("calc"), "a shortage never unloads a package in use");
+        apps_use_end("calc");
+        ck(!apps_resident("calc"), "and with memory short its use ends in an unload, not the cache");
+        ck(cmd_find("calc") == nullptr, "taking its command with it");
+
+        // Kept, then memory runs short: the quiet-time sweep gives it back.
+        g_heap_free = 1600; g_heap_largest = 1600;
+        LoadedApp c2 = make_app("htop");
+        c2.header.flags = RPC_APP_F_ON_DEMAND;
+        c2.bytes_allocated = 100;
+        memset(c2.data, 0, c2.data_size);
+        Command hc{"htop", "h", noop, c2.image};
+        cmd_register(&hc);
+        apps_store_for_use_test(&c2);
+        apps_use_end("htop");
+        ck(apps_resident("htop"), "kept while memory allows");
+        g_host_now_ms = 500000;
+        apps_housekeep();
+        ck(apps_resident("htop"), "the sweep leaves a cached package alone while memory is fine");
+        g_heap_free = 400;                             // under 2000/4
+        g_host_now_ms = 502000;
+        apps_housekeep();
+        ck(!apps_resident("htop"), "and gives it back once free memory is low");
+
+        // Two cached, then a make-room step: the least recently used goes first.
+        g_heap_free = 1600; g_heap_largest = 1600;
+        LoadedApp o1 = make_app("old"), o2 = make_app("new");
+        o1.header.flags = o2.header.flags = RPC_APP_F_ON_DEMAND;
+        o1.bytes_allocated = o2.bytes_allocated = 100;
+        memset(o1.data, 0, o1.data_size); memset(o2.data, 0, o2.data_size);   // no snapshot to count
+        Command oc1{"oldc", "o", noop, o1.image}, oc2{"newc", "n", noop, o2.image};
+        cmd_register(&oc1); cmd_register(&oc2);
+        apps_store_for_use_test(&o1);
+        g_host_now_ms = 600000; apps_use_end("old");
+        apps_store_for_use_test(&o2);
+        g_host_now_ms = 601000; apps_use_end("new");
+        ck(apps_resident("old") && apps_resident("new"), "two kept");
+        ck(apps_evict_one() != 0 && !apps_resident("old") && apps_resident("new"),
+           "making room takes the least recently used first");
+        ck(apps_evict_one() != 0 && !apps_resident("new"), "then the next");
+
+        // Over the cache's share: a package that would not fit is unloaded.
+        LoadedApp big = make_app("big");
+        big.header.flags = RPC_APP_F_ON_DEMAND;
+        big.bytes_allocated = 300;                     // over 2000/8
+        Command bc{"bigc", "b", noop, big.image};
+        cmd_register(&bc);
+        apps_store_for_use_test(&big);
+        apps_use_end("big");
+        ck(!apps_resident("big"), "a package bigger than the cache's share is not kept");
+        g_heap_free = 1000; g_heap_largest = 1000;
         g_host_now_ms = 0;
     }
 

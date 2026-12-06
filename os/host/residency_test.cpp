@@ -7,6 +7,7 @@
 
 #include "residency.h"
 #include "sbxladder.h"
+#include "pkgcache.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -58,6 +59,45 @@ static SbxOutcome run(Fake *f) {
 static Fake fake(int free_kb) { Fake f; memset(&f, 0, sizeof(f)); f.free_kb = free_kb; f.need_kb = 24; return f; }
 
 int main(void) {
+    // --- the package cache's budget (core/pkgcache.h) -------------------------
+    {
+        CacheMem m{400000, 300000, 250000, 0, 0};          // a quiet Pico 2
+        ck(cache_may_keep(&m, 10000), "cache: a small package is kept while memory is plentiful");
+        ck(!cache_may_keep(&m, 400000 / 8 + 1), "cache: never more than an eighth of the heap");
+        m.cached_bytes = 45000;
+        ck(!cache_may_keep(&m, 6000), "cache: the share counts what is already cached");
+        m.cached_bytes = 0; m.cached_count = CACHE_MAX_PKGS;
+        ck(!cache_may_keep(&m, 100), "cache: at most CACHE_MAX_PKGS packages");
+        m.cached_count = 0; m.heap_free = 400000 / 3 - 1;
+        ck(!cache_may_keep(&m, 100), "cache: not kept when free memory is under a third");
+        m.heap_free = 300000; m.heap_largest = 400000 / 4 - 1;
+        ck(!cache_may_keep(&m, 100), "cache: not kept when the largest block is under a quarter");
+        m.heap_total = 0;
+        ck(!cache_may_keep(&m, 100), "cache: nothing kept on a heap it cannot measure");
+
+        CacheMem t{400000, 300000, 250000, 10000, 1};
+        ck(!cache_must_trim(&t), "trim: not while memory is fine");
+        t.heap_free = 400000 / 4 - 1;
+        ck(cache_must_trim(&t), "trim: once free memory is under a quarter");
+        t.heap_free = 120000;                              // between trim and keep
+        ck(!cache_must_trim(&t), "trim: not between the two limits (no flapping)");
+        CacheMem k{400000, 120000, 250000, 0, 0};
+        ck(!cache_may_keep(&k, 100), "...where nothing new is kept either");
+        t.heap_largest = 400000 / 6 - 1;
+        ck(cache_must_trim(&t), "trim: once the largest block is under a sixth");
+        t.heap_largest = 250000; t.cached_bytes = 400000 / 8 + 1;
+        ck(cache_must_trim(&t), "trim: when the cache is over its share");
+        t.cached_bytes = 10000; t.cached_count = 0;
+        ck(!cache_must_trim(&t), "trim: nothing to trim in an empty cache");
+
+        uint8_t d[16] = {1, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+        ck(cache_snapshot_len(d, 16) == 3, "snapshot: the zero tail is left off");
+        uint8_t z[8] = {0};
+        ck(cache_snapshot_len(z, 8) == 0, "snapshot: an all-zero half needs nothing");
+        d[15] = 1;
+        ck(cache_snapshot_len(d, 16) == 16, "snapshot: a non-zero last byte keeps it all");
+    }
+
     // --- after a use -------------------------------------------------------------
     {
         ResState s = base();

@@ -4,7 +4,6 @@
 #include "storage.h"
 #include "kernel.h"
 #include "blackbox.h"
-#include "persist.h"
 #include "mpu.h"
 #include "arena.h"
 #include "sandbox.h"
@@ -14,6 +13,7 @@
 #include "rpc_app.h"
 #include "residency.h"
 #include "sbxladder.h"
+#include "pkgcache.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -43,8 +43,17 @@ static bool      g_used[APPS_MAX];
 struct AppUse {
     uint32_t last_ms;
     uint16_t uses;
+    // The package cache (core/pkgcache.h). `snap` is its writable half as it was
+    // right after app_main, trailing zeros left off; `snap_ok` says one was taken,
+    // which is what makes it safe to keep the package after its use. `cached`:
+    // its use has ended and it stayed loaded only as a cache.
+    bool     snap_ok;
+    bool     cached;
+    uint8_t *snap;
+    uint32_t snap_len;
 };
 static AppUse    g_use[APPS_MAX];
+static uint32_t  g_cache_hits, g_cache_kept;    // for apps -v
 
 // See LoaderGuard in apps.h.
 static RpcLock   g_loader_lock;
@@ -1148,7 +1157,35 @@ bool app_enter_owner(const void *owner, TaskAppMem *saved, bool *had_saved) {
 // Store with `uses` already counted: a load for a command that is about to run
 // is in use from the moment it is visible, or the quiet-time sweep on another
 // task could unload it before that command gets to it.
-static LoadedApp *store_in_use(const LoadedApp *app, uint16_t uses) {
+// The writable half as app_main left it, for the cache: a package taken from the
+// cache gets this back before its command runs, so it starts the way a fresh
+// load would. False when it could not be taken (no memory); the package is then
+// unloaded after use as before, never kept.
+static bool take_snapshot(const LoadedApp *app, AppUse *u) {
+    u->snap = nullptr;
+    u->snap_len = 0;
+    u->snap_ok = false;
+    if (!app->data || !app->data_size) { u->snap_ok = true; return true; }
+    uint32_t n = cache_snapshot_len((const uint8_t *)app->data, app->data_size);
+    if (n) {
+        u->snap = (uint8_t *)malloc(n);
+        if (!u->snap) return false;
+        memcpy(u->snap, app->data, n);
+    }
+    u->snap_len = n;
+    u->snap_ok = true;
+    return true;
+}
+
+static void drop_snapshot(AppUse *u) {
+    free(u->snap);
+    u->snap = nullptr;
+    u->snap_len = 0;
+    u->snap_ok = false;
+    u->cached = false;
+}
+
+static LoadedApp *store_in_use(const LoadedApp *app, uint16_t uses, bool snapshot = false) {
     TableGuard held;
     if (find(app->header.name)) return nullptr;      // already resident
     for (int i = 0; i < APPS_MAX; i++) {
@@ -1156,6 +1193,12 @@ static LoadedApp *store_in_use(const LoadedApp *app, uint16_t uses) {
             g_apps[i] = *app;      // image/veneer pointers copy over and stay valid
             g_use[i].last_ms = task_now_ms();
             g_use[i].uses = uses;
+            g_use[i].cached = false;
+            if (!snapshot || !take_snapshot(app, &g_use[i])) {
+                g_use[i].snap = nullptr;
+                g_use[i].snap_len = 0;
+                g_use[i].snap_ok = false;
+            }
             // The entry is complete before the slot says so: a lookup on the
             // other core reads g_used first and then the entry.
             __atomic_thread_fence(__ATOMIC_RELEASE);
@@ -1190,6 +1233,7 @@ static void unload_locked(int i) {
     // holding function pointers into freed memory for the moment between.
     cmd_remove_owner(a->image);
     unload_image(a);
+    drop_snapshot(&g_use[i]);
     g_used[i] = false;
 }
 
@@ -1281,7 +1325,18 @@ struct DemandLoad {
     const char *name;
     bool        took;       // launch_loaded stored it in use, for this command
     bool        refused;    // no sandbox for its app_main, and that was said
+    bool        allocated;  // its app_main took memory from the system heap
 };
+
+// fw_malloc, from package code running without a sandbox (an RP2040), while a
+// package is being loaded on this task: its app_main is keeping heap memory, and
+// a pointer to it may be in its globals. Putting those globals back from a
+// snapshot later would bring back a pointer the package may since have freed,
+// so such a package is never kept in the cache.
+void apps_note_package_alloc(void) {
+    DemandLoad *dl = (DemandLoad *)task_shell()->demand_load;
+    if (dl) dl->allocated = true;
+}
 
 bool pkg_load_one(const char *name);        // pkg.cpp: the slot, else the file
 
@@ -1345,6 +1400,15 @@ static bool demand_note(const LoadedApp &app) {
     return true;
 }
 
+// For apps_test: what launch_loaded does for a load a command is waiting for
+// (stored in use, with its fresh-start snapshot, its commands noted), without a
+// file to load it from.
+LoadedApp *apps_store_for_use_test(const LoadedApp *app) {
+    LoadedApp *a = store_in_use(app, 1, true);
+    if (a) demand_note(*a);
+    return a;
+}
+
 // The package is gone from the device (pkg remove): its commands are no longer
 // something typing can bring back.
 void apps_demand_forget(const char *pkg) {
@@ -1365,12 +1429,30 @@ static ResState state_of(int i) {
     }
     s.in_use         = in_use_locked(i);
     s.last_used_ms   = g_use[i].last_ms;
-    s.bytes          = g_apps[i].bytes_allocated;
+    s.bytes          = g_apps[i].bytes_allocated + g_use[i].snap_len;
+    s.cached         = g_use[i].cached;
     return s;
+}
+
+// A use of a package that was in the cache: its writable half goes back to how
+// app_main left it, so the command sees what a fresh load would have given it.
+// Under the table lock, and only while nobody uses it (a cached package is idle
+// by definition, and the first use takes it out of the cache).
+static void cache_restore(int i) {
+    LoadedApp &a = g_apps[i];
+    AppUse &u = g_use[i];
+    if (a.data && a.data_size) {
+        if (u.snap_len) memcpy(a.data, u.snap, u.snap_len);
+        memset((uint8_t *)a.data + u.snap_len, 0, a.data_size - u.snap_len);
+    }
+    u.cached = false;
+    g_cache_hits++;
+    bb_note_phase("apps: taken from the cache");
 }
 
 static bool use_begin_index(int i) {
     if (i < 0) return false;
+    if (g_use[i].cached && !g_use[i].uses) cache_restore(i);
     g_use[i].uses++;
     return true;
 }
@@ -1393,6 +1475,68 @@ static bool use_begin_name(const char *name) {
     return use_begin_index(index_of(name));
 }
 
+// --- the package cache (core/pkgcache.h) ----------------------------------------
+
+static void cache_measure_locked(CacheMem *m, int except) {
+    m->heap_total = heap_total();
+    m->heap_free = heap_free();
+    m->heap_largest = heap_largest();
+    m->cached_bytes = 0;
+    m->cached_count = 0;
+    for (int k = 0; k < APPS_MAX; k++) {
+        if (!g_used[k] || !g_use[k].cached || k == except) continue;
+        m->cached_bytes += g_apps[k].bytes_allocated + g_use[k].snap_len;
+        m->cached_count++;
+    }
+}
+
+// Package i's use has ended and the rules say it goes. Keep it as a cache
+// instead, if it can start again the way a fresh load would (a snapshot was
+// taken), its commands can bring it back, and the budget allows. Under the
+// table lock.
+static bool cache_keep_locked(int i) {
+    if (!g_use[i].snap_ok || g_use[i].uses) return false;
+    if (!demand_has(g_apps[i].header.name)) return false;
+    CacheMem m;
+    cache_measure_locked(&m, i);
+    if (!cache_may_keep(&m, g_apps[i].bytes_allocated + g_use[i].snap_len)) return false;
+    g_use[i].cached = true;
+    g_cache_kept++;
+    return true;
+}
+
+// Unload cached packages, least recently used first, while the cache holds
+// memory that is now short. From the quiet-time sweep. The bytes given back.
+static uint32_t cache_trim(void) {
+    uint32_t freed = 0;
+    for (int guard = 0; guard < APPS_MAX; guard++) {
+        TableGuard held;
+        CacheMem m;
+        cache_measure_locked(&m, -1);
+        if (!cache_must_trim(&m)) break;
+        int v = -1;
+        uint32_t now = task_now_ms(), best = 0;
+        for (int k = 0; k < APPS_MAX; k++) {
+            if (!g_used[k] || !g_use[k].cached || in_use_locked(k)) continue;
+            uint32_t age = now - g_use[k].last_ms;
+            if (v < 0 || age > best) { v = k; best = age; }
+        }
+        if (v < 0) break;
+        freed += g_apps[v].bytes_allocated + g_use[v].snap_len;
+        unload_locked(v);
+    }
+    return freed;
+}
+
+// What the cache holds, for meminfo and free: bytes, and how many packages.
+uint32_t apps_cache_bytes(uint32_t *count) {
+    TableGuard held;
+    CacheMem m;
+    cache_measure_locked(&m, -1);
+    if (count) *count = m.cached_count;
+    return m.cached_bytes;
+}
+
 // The command has returned. An RPC_APP_F_ON_DEMAND package goes now; one with no
 // flag waits for the quiet-time sweep.
 void apps_use_end(const char *pkg) {
@@ -1407,9 +1551,13 @@ void apps_use_end(const char *pkg) {
         g_use[i].last_ms = task_now_ms();
         ResState st = state_of(i);
         if (res_after_use(&st)) {
-            bb_note_phase("apps: unloading after use");
-            unload_locked(i);
-            released = true;
+            if (cache_keep_locked(i)) {
+                bb_note_phase("apps: kept in the cache");
+            } else {
+                bb_note_phase("apps: unloading after use");
+                unload_locked(i);
+                released = true;
+            }
         }
     }
     // And the sandbox stacks its run left pooled: they would otherwise sit
@@ -1459,9 +1607,6 @@ void apps_pool_release_idle(uint32_t now_ms);
 // stacks and heaps kept for a task that has stopped running packages go back to
 // the heap.
 void apps_housekeep(void) {
-    // Settings changed by the last command reach the flash here, in idle time,
-    // and not on the way back to the prompt (core/persist.h).
-    persist_flush_due();
     static uint32_t s_last;        // a rate limit only; a lost update costs a second
     uint32_t now = task_now_ms();
     if ((uint32_t)(now - s_last) < 1000u) return;
@@ -1475,6 +1620,7 @@ void apps_housekeep(void) {
                 if (!g_used[i]) continue;
                 ResState st = state_of(i);
                 if (!res_idle_due(&st, now)) continue;
+                if (st.has_commands && cache_keep_locked(i)) continue;   // kept as a cache
                 snprintf(name, sizeof(name), "%s", g_apps[i].header.name);
                 unload_locked(i);
                 break;
@@ -1482,6 +1628,9 @@ void apps_housekeep(void) {
         }
         if (!name[0]) break;     // not logged: it happens after every use
     }
+    // And the cache gives its memory back once free memory runs low, so an
+    // allocation that never asks for room (a new session's stack) finds it.
+    cache_trim();
 }
 
 int apps_demand_load(const char *cmd, char *pkg, uint32_t cap) {
@@ -1499,7 +1648,7 @@ int apps_demand_load(const char *cmd, char *pkg, uint32_t cap) {
     }
     bb_note_phase("demand: loading");
 
-    DemandLoad dl{name, false, false};
+    DemandLoad dl{name, false, false, false};
     void *prev = task_shell()->demand_load;
     task_shell()->demand_load = &dl;
     bool ok = pkg_load_one(name);
@@ -1642,7 +1791,15 @@ static int launch_loaded(LoadedApp *appp, int arg, bool quiet, uint32_t before) 
         return ret;
     }
     if (resident) {
-        if (store_in_use(&app, for_use ? 1 : 0)) {
+        // May it be kept as a cache after this use (core/pkgcache.h)? Only if a
+        // snapshot can make every later use start fresh: a sandboxed app_main
+        // cannot have kept anything outside its writable half (its heap was
+        // the call's, and is gone), and an unsandboxed one must not have
+        // allocated.
+        bool boxed = sandbox_supported() && app.veneer_gates &&
+                     task_shell()->unboxed_ok != app.image;
+        bool snap = for_use && (boxed || !dl->allocated);
+        if (store_in_use(&app, for_use ? 1 : 0, snap)) {
             if (for_use) dl->took = true;
             if (!quiet) out_ok("Package '%s' loaded.", app.header.name);
         } else {
@@ -1774,7 +1931,8 @@ uint32_t apps_memory_report(void) {
         total += a.bytes_allocated;
         int busy = apps_busy_pid(a.header.name);
         out_multi("  %-16s %4u KB%s", a.header.name, (unsigned)((a.bytes_allocated + 1023) / 1024),
-                  busy >= 0 ? "  (running now)" : "");
+                  busy >= 0 ? "  (running now)"
+                  : g_use[order[k]].cached ? "  (cached: given back when needed)" : "");
     }
     return total;
 }
@@ -1795,6 +1953,7 @@ static int cmd_apps(int argc, char **argv) {
         char why[48];
         if (st.resident_flag)                snprintf(why, sizeof(why), "stays loaded (its choice)");
         else if (st.in_use)                  snprintf(why, sizeof(why), "in use");
+        else if (st.cached)                  snprintf(why, sizeof(why), "cached: given back when needed");
         else if (!res_evictable(&st))        snprintf(why, sizeof(why), "stays loaded");
         else if (res_idle_due(&st, now))     snprintf(why, sizeof(why), "unloads now");
         else snprintf(why, sizeof(why), "unloads in %us",
@@ -1808,10 +1967,19 @@ static int cmd_apps(int argc, char **argv) {
             out_multi("      code+rodata %6u B %s   data+bss+GOT %6u B   veneers in RAM %u of %u B",
                       (unsigned)a.text_size, in_flash ? "in flash" : "in RAM  ",
                       (unsigned)a.data_size, (unsigned)a.veneers_used, (unsigned)a.veneer_size);
+            if (g_use[i].snap_ok)
+                out_multi("      fresh-start copy of its data %u B (lets it be cached)",
+                          (unsigned)g_use[i].snap_len);
         }
         n++;
     }
     if (!n) out_multi("  (no packages loaded)");
+    if (verbose) {
+        uint32_t cn = 0, cb = apps_cache_bytes(&cn);
+        out_multi("  %sCache: %u package%s, %u B; kept %u times, started from it %u times%s",
+                  C_GRAY, (unsigned)cn, cn == 1 ? "" : "s", (unsigned)cb,
+                  (unsigned)g_cache_kept, (unsigned)g_cache_hits, C_RESET);
+    }
     // Installed, and loaded only while one of their commands runs.
     for (uint32_t i = 0; i < g_demand_n; i++) {
         const DemandCmd *di = g_demand[i];

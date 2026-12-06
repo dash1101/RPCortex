@@ -152,6 +152,9 @@ static int shell_getch(void *, uint32_t timeout_us) {
         // And packages nobody has used for a while go back to being files
         // (shell/apps.cpp, at most once a second).
         apps_housekeep();
+        // Settings the last command changed reach the flash here, in idle time,
+        // and not on the way back to the prompt (core/persist.h).
+        persist_flush_due();
         // Yield while someone is typing (or pasting), sleep a millisecond at a
         // time once nothing has come for SHELL_QUIET_MS. A prompt yielding in a
         // loop was the shell's whole share of an idle board's CPU, and kept the

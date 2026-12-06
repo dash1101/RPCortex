@@ -24,6 +24,7 @@
 #include "../core/task.h"
 
 uint32_t heap_free(void)  { return 1000; }
+uint32_t heap_largest(void) { return 1000; }
 uint32_t heap_total(void) { return 2000; }
 uint32_t heap_compact_step(void) { return 0; }
 bool storage_open_source(const char *, AppSource *, void **) { return false; }

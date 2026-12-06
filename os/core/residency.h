@@ -41,6 +41,8 @@ struct ResState {
     bool     in_use;          // a task inside it, one it spawned, or a command on its way in
     uint32_t last_used_ms;    // when its last use ended (or it was loaded)
     uint32_t bytes;           // RAM it holds, for choosing and for reporting
+    bool     cached;          // kept after its use as a cache (core/pkgcache.h):
+                              // no timer unloads it, only a need for the memory
 };
 
 // Straight after a use ends. True: unload it now.

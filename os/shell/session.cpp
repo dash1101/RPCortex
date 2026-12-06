@@ -125,6 +125,7 @@ static void read_field_ex(const char *prompt, char *buf, size_t max, bool secret
             // to being files from here, as from the shell's own prompt.
             task_release_finished();
             apps_housekeep();
+            persist_flush_due();     // settings written behind (core/persist.h)
             continue;
         }
         // out_write, not putchar/printf: it holds the output lock, and a

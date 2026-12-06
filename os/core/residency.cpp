@@ -15,7 +15,7 @@ bool res_after_use(const ResState *s) {
 }
 
 bool res_idle_due(const ResState *s, uint32_t now_ms) {
-    if (!res_evictable(s)) return false;
+    if (!res_evictable(s) || s->cached) return false;
     if (s->on_demand_flag || !s->has_commands) return true;   // due now
     return (uint32_t)(now_ms - s->last_used_ms) >= RES_IDLE_MS;
 }

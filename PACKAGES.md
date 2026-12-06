@@ -190,6 +190,17 @@ registry (`fw_reg_set`) or a file, or set `RESIDENT` and pay its RAM for the
 whole uptime. `apps -v` shows what each loaded package holds and why it is still
 there.
 
+**Recently used packages are cached.** A package whose use has ended may stay
+loaded while memory is plentiful (at most four, together at most an eighth of the
+heap), so its next start is a lookup instead of a load; it is the first thing
+unloaded when anything needs the room. It starts every use from the cache the
+way a fresh load would: its writable half (`static` data, `.bss`, the GOT) is put
+back to how it was when `app_main` returned. So `app_main` should only register
+commands and set up plain data. Opening a file or starting something there and
+keeping the handle in a `static` gives every later use the same handle again;
+do that in the command. On a board without the sandbox (RP2040), a package whose
+`app_main` called `fw_malloc` is never cached.
+
 ```cpp
 RPC_APP_VER_FLAGS("greet", "1.1", RPC_APP_F_ON_DEMAND);
 ```

@@ -67,6 +67,7 @@ static unsigned cpu_mhz(void) { return clock_get_hz(clk_sys) / 1000000u; }
 
 int shell_run_line_now(char *line);
 uint32_t apps_memory_report(void);
+uint32_t apps_cache_bytes(uint32_t *count);   // apps.cpp
 
 // time <command>: run it and say how long it took, as the Unix one does. The
 // shell has already split the line, so the words are joined back up and run with
@@ -289,6 +290,13 @@ static int cmd_meminfo(int argc, char **argv) {
         out_multi("  Used  : %u KB  (%u%%)", (unsigned)(alloc / 1024),
                   (unsigned)(total ? alloc * 100 / total : 0));
     out_multi("  Free  : %u KB", (unsigned)(free / 1024));
+    // Packages kept after use (shell/apps.cpp, core/pkgcache.h) are counted as
+    // used above, and are given back the moment anything needs the room, so
+    // they are said apart: otherwise they read as memory lost.
+    uint32_t ncached = 0, cached = apps_cache_bytes(&ncached);
+    if (cached)
+        out_multi("  Cached: %u KB  (%u package%s kept after use; given back when needed)",
+                  (unsigned)((cached + 1023) / 1024), (unsigned)ncached, ncached == 1 ? "" : "s");
     uint32_t big = largest_block();
 
     // No "fragmentation %" any more, and that is the point of this pass.

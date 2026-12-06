@@ -484,6 +484,16 @@ D1's workers do this, on either core), and `link`'s `EXEC`. So:
   around every package command in shell.cpp). Anything new that keeps a pointer
   into a package's code or data beyond one call must count as a use, or the
   package is freed under it.
+- **A package that would be unloaded may stay as a cache** (core/pkgcache.h):
+  its writable half is snapshotted after app_main and put back on its next use.
+  The cache gives way in apps_make_room_step (LRU, like any idle package) and in
+  apps_housekeep once free memory is low. An allocation that matters and does not
+  go through make-room can find the cache holding memory for up to a second.
+- **Registry changes are written behind** (core/persist.h): after a command the
+  shell asks persist_save_soon, and the prompt's idle wait writes it a second
+  later. A change that must survive a power cut the moment it is made (accounts,
+  passwords, Wi-Fi, anything guarding access) calls persist_save_* itself. A new
+  restart path calls persist_flush first.
 - **A memory shortage never runs a package without its sandbox.** `sandbox_get`
   makes room (pool, then idle packages, core/sbxladder.h), then asks only where
   `sudo_can_ask()` would let sudo ask, defaulting to No, and refuses everywhere
