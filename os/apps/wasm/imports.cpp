@@ -357,7 +357,8 @@ static void n_tui_present(wasm_exec_env_t env, uint64_t *args) {
 
 // 16 bytes at `ev`: kind, mouse, ctrl, shift, alt (u8 each), 3 bytes of zero,
 // key (i32), x, y (u16 each). Returns the kind: 0 nothing, 1 key, 2 mouse,
-// 3 resize.
+// 3 resize. Keys seen on a Pico 2 W (wasm-sdk/rust/examples/keys);
+// DEVICE-UNCONFIRMED for mouse and resize events.
 static void n_tui_poll(wasm_exec_env_t env, uint64_t *args) {
     uint8_t *p = span(env, ARG_U32(0), 16, "tui_poll");
     if (!p) return;
@@ -384,7 +385,8 @@ static void n_tui_refresh(wasm_exec_env_t env, uint64_t *args) {
 
 // A GET into the buffer: the byte count, or negative on failure. HTTPS is
 // verified as for every package; with no Wi-Fi it goes through the network
-// bridge when a host has offered one.
+// bridge when a host has offered one. DEVICE-UNCONFIRMED: no app has fetched
+// anything on a board yet.
 static void n_http_get(wasm_exec_env_t env, uint64_t *args) {
     char url[256];
     bool too_long;
@@ -401,7 +403,8 @@ static void n_http_get(wasm_exec_env_t env, uint64_t *args) {
 // --- the registry ----------------------------------------------------------------
 //
 // An app's settings live under "Wasm.<app>.", and nowhere else: an app cannot
-// read or change a setting of the OS's or of another app's.
+// read or change a setting of the OS's or of another app's. The namespacing is
+// host-tested; DEVICE-UNCONFIRMED: no app has written the registry on a board.
 
 static bool reg_key(wasm_exec_env_t env, uint32_t off, uint32_t len, char *out, uint32_t cap,
                     bool *trapped) {
@@ -459,7 +462,8 @@ static void n_reg_set(wasm_exec_env_t env, uint64_t *args) {
 // --- GPIO ------------------------------------------------------------------------
 //
 // The OS refuses the pins a board keeps for itself (the radio's on a W, the
-// flash's), so these pass straight through.
+// flash's), so these pass straight through. DEVICE-UNCONFIRMED: no app has
+// driven a pin on a board yet.
 static void n_gpio_usable(wasm_exec_env_t env, uint64_t *args) { (void)env; RET_I32(fw_gpio_usable(ARG_U32(0))); }
 static void n_gpio_init(wasm_exec_env_t env, uint64_t *args)   { (void)env; RET_I32(fw_gpio_init(ARG_U32(0), ARG_I32(1))); }
 static void n_gpio_pull(wasm_exec_env_t env, uint64_t *args)   { (void)env; RET_I32(fw_gpio_pull(ARG_U32(0), ARG_I32(1))); }

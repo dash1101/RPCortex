@@ -30,6 +30,7 @@
 // The largest module the runtime would ever start: an app's module and memory
 // together get at most 64 KB (RPCW_BUDGET_MAX), and the module may be half.
 #define WASM_FILE_MAX (32u * 1024u)
+#define WASM_CHECK_REFUSED 3     // `wasm check`'s "this runtime will not run it"
 
 bool pkg_load_one(const char *name);           // pkg.cpp
 void pkg_index_add(const char *name, const char *version);
@@ -172,13 +173,16 @@ bool pkg_wasm_install(const char *file, bool quiet, bool consume) {
     apps_list_set(name, line);
 
     // The full check: the runtime parses and validates every function and
-    // confirms the app fits this board. 0 is valid, 1 refused; anything else
-    // (no memory to check just now, the runtime not loading) keeps the app
-    // and says so, since running it will check it again anyway.
+    // confirms the app fits this board. 0 is valid and WASM_CHECK_REFUSED
+    // refused (os/apps/wasm/wasm.cpp). Anything else keeps the app and says
+    // so, since running it checks it again: no memory to load it just now, or
+    // the runtime itself not loading, which through rpc exec on a Pico is the
+    // usual case and which the shell answers with 1. That is why "refused" is
+    // not 1.
     char check[80];
     snprintf(check, sizeof(check), "wasm check -q %s", path);
     int crc = shell_run_line_now(check);
-    if (crc == 1) {
+    if (crc == WASM_CHECK_REFUSED) {
         storage_remove(path);
         apps_list_set(name, nullptr);
         runtime_reload(true);

@@ -27,6 +27,9 @@
 RPC_APP_VER_FLAGS("wasm", "1.0", RPC_APP_F_ON_DEMAND | RPC_APP_HEAP_KB(72));
 
 #define PKG_DIR "/os/pkg"
+// `wasm check`'s answers besides 0; shell/pkgwasm.cpp uses the same numbers.
+#define WASM_CHECK_REFUSED 3
+#define WASM_CHECK_UNSURE  4
 #define APPS_MAX 16
 
 // The commands registered for installed apps. Their names and help lines must
@@ -164,14 +167,17 @@ static int wasm_cmd(int argc, char **argv) {
     bool quiet = argc >= 4 && !strcmp(argv[2], "-q");
     if (!abs_path(argv[quiet ? 3 : 2], path, sizeof(path))) { fw_printf("wasm: path too long\n"); return 1; }
     if (!strcmp(sub, "check")) {
-        // pkg install runs `wasm check -q`: 0 valid, 1 refused, 2 could not tell.
+        // pkg install runs `wasm check -q` and acts on the answer: 0 valid,
+        // WASM_CHECK_REFUSED, or WASM_CHECK_UNSURE (no memory to load it just
+        // now). Neither is 1, which the shell itself answers when it cannot
+        // run this command at all, and which must not read as "refused".
         RpcwStats st;
         memset(&st, 0, sizeof(st));
         int rc = wasmrt_check(path, &st);
         if (rc == 0 && !quiet)
             fw_printf("%s: valid; memory %u B, %u of the %u B it may use here at its peak\n", path,
                       (unsigned)st.memory_bytes, (unsigned)st.peak, (unsigned)st.budget);
-        return rc;
+        return rc == 0 ? 0 : rc == 1 ? WASM_CHECK_REFUSED : WASM_CHECK_UNSURE;
     }
     if (!strcmp(sub, "info")) return do_info(path);
     return usage();
