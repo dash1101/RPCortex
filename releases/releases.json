@@ -2,6 +2,132 @@
   "schema": 1,
   "releases": [
     {
+      "tag": "v2.0.838-beta",
+      "display": "v2.0.838-beta",
+      "version": "2.0",
+      "build": 838,
+      "commit": "6c4f8a9bad9594f46bb60d27261eb1d3eddba4e0",
+      "codename": "Vela II",
+      "date": "2026-12-06",
+      "prerelease": true,
+      "title": "RPCortex v2.0.838-beta",
+      "summary": "Packages are in memory only while something uses them, and a board short of memory makes room instead of dropping a package's sandbox. A Pico 2 W that could not run `pkg update` after an hour of use now keeps over 140 KB free through the same load.",
+      "notes": {
+        "new": [],
+        "improved": [
+          "Every package is loaded only while it is used. One that sets `RPC_APP_F_ON_DEMAND` goes the moment its command returns; one with no flag (every package built before) after 20 seconds unused; one that sets the new `RPC_APP_F_RESIDENT` stays. A task it started keeps it loaded until the task ends, so `httpd bg` still serves. On a Pico 2 W just booted, Nova D1, httpd, probe, tuidemo, bench and greet held 116 KB between them and the heap had 102 KB free; now nothing is loaded and 233 KB is free.",
+          "greet, bench, probe, tuidemo, stress, havoc and httpd load only while their command runs (`RPC_APP_F_ON_DEMAND`).",
+          "When memory is short, the stacks and heaps kept for packages between runs are given back first, then idle packages one at a time, least recently used first, and whatever needed the memory (a package's sandbox, loading a package, an HTTPS connection) tries again after each. On a Pico 2 W with htop running over one SSH session and bench run three times in another, `pkg update` failed with \"not enough memory\" (42 KB free, 32 KB in one piece); it now works, with 144 KB free.",
+          "The kept stacks and heaps go back after 10 seconds unused, not when the session ends: a shell never ends, and each SSH session or console that had run a package held 23 KB that way for as long as it stayed logged in. Seen on a Pico 2 W: 25 seconds after `bench`, in the same session, the 23 KB and bench were both back (217 to 242 KB free).",
+          "A package loaded into RAM reserves call veneers for what it imports, not one per relocation up to the whole ABI (206 of them, 3.3 KB): probe went from 9.6 KB to 7.2 KB, calc from 10 KB to 7.1 KB, bench from 2.5 KB to 1.7 KB.",
+          "`apps -v` shows what each loaded package holds (its code, in RAM or in flash, its data, its veneers) and why it is still loaded. `freeup` also unloads the packages nobody is using.",
+          "Wi-Fi's link watch runs on the governor's tick instead of on a task of its own that slept for the whole uptime on an 8 KB stack; the stacks of finished tasks are given back at the login prompt too. A Pico W has 55 KB free at rest instead of 43, and 41 KB instead of 28 with an SSH session open.",
+          "5 KB less fixed RAM on every board: the package installer's memo and the table of commands that load when used are on the heap only while needed. The table also holds 96 commands instead of 32.",
+          "`sudo memfrag <KB>` breaks the heap into holes of that size on purpose (and `memfrag off` undoes it), to see how the board behaves when memory is free but not in one piece.",
+          "`fetch` says how busy the CPU is right now (sampled over a quarter of a second, as `ps` does), on the CPU line.",
+          "`pkg info` says how to run a package: a `Commands` line with every command an installed package gives the shell (browse: `browse, www, ask`), and a WebAssembly app's name. It also describes a package installed from a file that no repository lists, instead of saying there is no such package."
+        ],
+        "fixed": [
+          "An HTTPS connection that failed for want of memory was reported as an untrusted certificate (\"its certificate does not lead to a root this board trusts\") when a built-in root could not be parsed or its signature check ran out of memory. It now says it was memory, names which of the three things a connection needs was missing in the log, and makes room and tries again first.",
+          "`pkg remove` forgets the commands of the package it removed, so typing one no longer tries to load a package that is gone."
+        ],
+        "security": [
+          "A package no longer runs with the OS's full privileges because there was not enough memory for its sandbox (\"Not enough memory to sandbox 'bench' — it is running with full privileges\"). The board makes room first; if that is not enough, a person at a terminal is told what the sandbox protects and asked \"Run bench without its sandbox? [y/N]\", where Enter, Ctrl+C and anything but y or yes mean no. Where nobody can answer (rpc exec, a script, a service, a startup line, a background job, a package's own task) it is refused with the reason. Seen on a Pico 2 with the heap broken into 6 KB pieces."
+        ],
+        "changed": [
+          "A package cannot replace itself from inside one of its own commands: `pkg install` run that way (`novad1 selfupdate` with the screen stopped did) is refused with a line saying to run it at the prompt. It used to unload the package under the very command that was running it."
+        ],
+        "issues": [
+          "A Pico W with an SSH session open still cannot make an HTTPS request: the handshake needs about 38 KB in one piece and the session leaves 31 KB at that point. Over the console, with no session, it works."
+        ]
+      },
+      "assets": [
+        {
+          "board": "pico2_w",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.838-beta-pico2_w.bin",
+          "size": 981264,
+          "sha256": "e16e43e29eb10d5b9db055eb34e9f5c0029d376e175b6e39b0d97ea307b4d582",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.838-beta/rpcortex-v2.0.838-beta-pico2_w.bin"
+        },
+        {
+          "board": "pico2_w",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.838-beta-pico2_w.uf2",
+          "size": 1987584,
+          "sha256": "2d2dbad9c729ca56a5eb306e3d3e8c0b86ec2ae0e667cdfab9ac055ce70f5b3c",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.838-beta/rpcortex-v2.0.838-beta-pico2_w.uf2"
+        },
+        {
+          "board": "pico_w",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.838-beta-pico_w.bin",
+          "size": 831888,
+          "sha256": "679b9857088b7b96ebe032bbc197b46b38228a251ee7037bd9475cd0edb25f29",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.838-beta/rpcortex-v2.0.838-beta-pico_w.bin"
+        },
+        {
+          "board": "pico_w",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.838-beta-pico_w.uf2",
+          "size": 1664000,
+          "sha256": "5ebc11180a36bedfeaa7b7bdf67fc409a28a0e0825e16f320d4539fd0caf48e3",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.838-beta/rpcortex-v2.0.838-beta-pico_w.uf2"
+        },
+        {
+          "board": "pico2",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.838-beta-pico2.bin",
+          "size": 455932,
+          "sha256": "279ab8c06f2e80a73e1c5ef83507b60440487722009879f824aac12343617f4b",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.838-beta/rpcortex-v2.0.838-beta-pico2.bin"
+        },
+        {
+          "board": "pico2",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.838-beta-pico2.uf2",
+          "size": 936448,
+          "sha256": "3eb75e048916a28ffa9a6ee64ca27c49e742adb146641de6b13ef589d9f18ba0",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.838-beta/rpcortex-v2.0.838-beta-pico2.uf2"
+        },
+        {
+          "board": "pico",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.838-beta-pico.bin",
+          "size": 369268,
+          "sha256": "f9e8f93a97a6251991589466e02cef245c101d622ea30531e90e7cf5fff4cfc8",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.838-beta/rpcortex-v2.0.838-beta-pico.bin"
+        },
+        {
+          "board": "pico",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.838-beta-pico.uf2",
+          "size": 738816,
+          "sha256": "f3df65408520323dcf0bba6c8a332beab99471e900553534d08bc4c497387a05",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.838-beta/rpcortex-v2.0.838-beta-pico.uf2"
+        },
+        {
+          "board": "pico_w",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.838-beta-pico_w-btc.bin",
+          "size": 847180,
+          "sha256": "9d6bc767a968bfe337c530598f66fe25213d68e0d7ed982a7f23eb6165cac038",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.838-beta/rpcortex-v2.0.838-beta-pico_w-btc.bin",
+          "variant": "btc"
+        },
+        {
+          "board": "pico_w",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.838-beta-pico_w-btc.uf2",
+          "size": 1694720,
+          "sha256": "afec2fd79032186e345dc0965026470679b23c34858b7d2669ea39912824ea62",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.838-beta/rpcortex-v2.0.838-beta-pico_w-btc.uf2",
+          "variant": "btc"
+        }
+      ],
+      "url": "https://github.com/dash1101/RPCortex/releases/tag/v2.0.838-beta"
+    },
+    {
       "tag": "v2.0.822-beta",
       "display": "v2.0.822-beta",
       "version": "2.0",

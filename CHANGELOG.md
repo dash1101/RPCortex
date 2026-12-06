@@ -8,6 +8,22 @@ good notes is in `RELEASING.md`.
 
 ## Unreleased
 
+Summary: 
+
+### New
+
+### Improved
+
+### Fixed
+
+### Security
+
+### Changed
+
+### Known issues
+
+## v2.0.838-beta, 2026-12-06
+
 Summary: Packages are in memory only while something uses them, and a board short of memory makes room instead of dropping a package's sandbox. A Pico 2 W that could not run `pkg update` after an hour of use now keeps over 140 KB free through the same load.
 
 ### New
