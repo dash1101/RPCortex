@@ -1,0 +1,54 @@
+# RPCortex v2 on the ESP32-S3 N16R8 (16 MB quad flash, 8 MB octal PSRAM).
+CONFIG_IDF_TARGET="esp32s3"
+
+# Flash and the partition table (partitions.csv).
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+
+# The PSRAM, octal on an N16R8 (it takes GPIO 35-37). malloc may hand it out;
+# anything under 16 KB, which includes every task stack, stays in internal RAM.
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_OCT=y
+CONFIG_SPIRAM_SPEED_80M=y
+CONFIG_SPIRAM_USE_MALLOC=y
+CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=16384
+
+# The C library the Pico SDK uses, so the shared code sees the same one
+# (siscanf, the integer-only scanf, is newlib's).
+CONFIG_LIBC_NEWLIB=y
+
+# The console is UART0 (the board's USB-serial chip), 115200, and ESP-IDF's own
+# logging stays out of it except for warnings.
+CONFIG_ESP_CONSOLE_UART_DEFAULT=y
+CONFIG_ESP_CONSOLE_UART_BAUDRATE=115200
+CONFIG_LOG_DEFAULT_LEVEL_WARN=y
+CONFIG_BOOTLOADER_LOG_LEVEL_WARN=y
+
+# The scheduler (os/esp32/task_esp32.cpp): a millisecond tick, so a 1 ms idle
+# wait is a real one; app_main is pid 1 and runs the whole boot on its stack.
+CONFIG_FREERTOS_HZ=1000
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=16384
+CONFIG_FREERTOS_THREAD_LOCAL_STORAGE_POINTERS=2
+
+# The OS feeds the task watchdog itself and a hang restarts the board (16 s, as
+# on the Picos). The idle-task check is off for core 0: the OS's tasks run above
+# its idle task, so a busy board starves it by design.
+CONFIG_ESP_TASK_WDT_EN=y
+CONFIG_ESP_TASK_WDT_INIT=y
+CONFIG_ESP_TASK_WDT_PANIC=y
+CONFIG_ESP_TASK_WDT_TIMEOUT_S=16
+# CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU0 is not set
+
+CONFIG_COMPILER_OPTIMIZATION_PERF=y
+
+# 240 MHz, the chip's full speed (ESP-IDF defaults to 160).
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+
+# lwIP's TCP window, as os/lwipopts.h has it on the Picos (12 and 8 segments).
+# The receive window has to hold a whole TLS record (16 KB): the TLS layer
+# reads a record before it hands anything on, so with ESP-IDF's default 5.7 KB
+# window a server sending full-size records (github.com) stalled after the
+# handshake with nothing received.
+CONFIG_LWIP_TCP_WND_DEFAULT=17520
+CONFIG_LWIP_TCP_SND_BUF_DEFAULT=11680

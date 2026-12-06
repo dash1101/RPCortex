@@ -1111,6 +1111,16 @@ bool apps_demand_at(uint32_t i, const char **cmd, const char **help, const char 
 // slot-loaded app has none for its image).
 static int launch_loaded(LoadedApp *appp, int arg, bool quiet, uint32_t before) {
     LoadedApp &app = *appp;
+#if defined(RPC_PORT_PENDING)
+    // A package is ARM code. On a port that cannot run it yet (the ESP32-S3,
+    // ESP32.md) it is refused here, after the loader has read it and before
+    // anything jumps into it; the loader alone would only refuse one that
+    // imports something.
+    if (!quiet) out_errp("apps", "'%s' is an ARM package. %s", app.header.name, RPC_PORT_PENDING);
+    unload_image(appp);
+    (void)arg; (void)before;
+    return -1;
+#endif
 
     // A package that registers nothing usually just finished its work. One that
     // TRIED and was refused is a different thing entirely, and used to be

@@ -12,6 +12,11 @@
 
 #if defined(PICO_ON_DEVICE) && PICO_ON_DEVICE
   #define BB_NOINIT __attribute__((section(".uninitialized_data.rpcbb")))
+#elif defined(ESP_PLATFORM)
+  // ESP-IDF's equivalent: internal RAM the startup code leaves alone, kept
+  // through a software reset, a panic and a watchdog reset.
+  #include "esp_attr.h"
+  #define BB_NOINIT __NOINIT_ATTR
 #else
   #define BB_NOINIT
 #endif

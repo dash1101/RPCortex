@@ -24,8 +24,10 @@
 #include <stdlib.h>
 
 #include "pico/cyw43_arch.h"
+#if !defined(ESP_PLATFORM)
 #include "pico/cyw43_driver.h"
 #include "hardware/pio.h"
+#endif
 #include "hardware/clocks.h"
 #include "clockcfg.h"
 
@@ -239,6 +241,14 @@ int radio_quiesce_begin(void) {
     return 2;
 }
 
+#if defined(ESP_PLATFORM)
+// The ESP32's radio is inside the chip: there is no bus to a separate radio
+// chip, and so no bus clock to follow the CPU clock (ESP32.md).
+bool radio_bus_sm(unsigned *, unsigned *) { return false; }
+uint32_t radio_bus_hz(void) { return 0; }
+uint32_t radio_clock_changed(void) { return 0; }
+
+#else
 // The bus's state machine is the SDK's own (cyw43_bus_pio_spi.c) and not
 // exported, so it is found by what it drives: the one claimed state machine
 // whose side-set pin is the chip's clock line.
@@ -287,6 +297,8 @@ uint32_t radio_clock_changed(void) {
     pio_sm_clkdiv_restart(pio, sm);
     return sys / div;
 }
+
+#endif
 
 void radio_quiesce_end(int token) {
     if (token == 2) cyw43_arch_lwip_end();

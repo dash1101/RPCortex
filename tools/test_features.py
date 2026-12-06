@@ -41,9 +41,31 @@ class Standard(unittest.TestCase):
 
     def test_an_unknown_board_or_feature_is_refused(self):
         with self.assertRaises(F.FeatureError):
-            F.standard("esp32s3")
+            F.standard("esp32c6")
         with self.assertRaises(F.FeatureError):
             F.resolve("pico2_w", without="lidar")
+
+
+class Esp32(unittest.TestCase):
+    # The port so far: Wi-Fi and SSH, nothing else (ESP32.md).
+    def test_standard_image(self):
+        self.assertEqual(F.standard("esp32s3"), ["wifi", "ssh"])
+        self.assertEqual(F.variant("esp32s3", F.standard("esp32s3")), "")
+
+    def test_what_is_not_ported_cannot_be_asked_for(self):
+        for f in ("bluetooth", "btclassic", "btaudio", "sd", "peripherals", "devpkgs"):
+            with self.assertRaises(F.FeatureError):
+                F.resolve("esp32s3", with_=f)
+
+    def test_without_wifi(self):
+        chosen, _ = F.resolve("esp32s3", without="wifi")
+        self.assertEqual(chosen, [])
+        self.assertEqual(F.variant("esp32s3", chosen), "nowifi")
+        chosen, _ = F.resolve("esp32s3", without="ssh")
+        self.assertEqual((chosen, F.variant("esp32s3", chosen)), (["wifi"], "nossh"))
+
+    def test_not_in_the_released_boards(self):
+        self.assertNotIn("esp32s3", F.BOARDS)
 
 
 class Resolve(unittest.TestCase):

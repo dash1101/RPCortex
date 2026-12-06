@@ -1,0 +1,10 @@
+# RPCortex v2 on a 16 MB ESP32-S3. Two app partitions, so over-the-air updates
+# can come later without moving the filesystem; until then the bootloader runs
+# ota_0. The filesystem is littlefs, the same format and code as on the Picos.
+# Name,    Type, SubType,  Offset,   Size
+nvs,       data, nvs,      0x9000,   0x4000
+otadata,   data, ota,      0xd000,   0x2000
+phy_init,  data, phy,      0xf000,   0x1000
+ota_0,     app,  ota_0,    0x10000,  0x3f0000
+ota_1,     app,  ota_1,    0x400000, 0x400000
+rpcfs,     data, littlefs, 0x800000, 0x800000

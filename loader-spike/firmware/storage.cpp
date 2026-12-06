@@ -222,6 +222,13 @@ void storage_map_flash(void) {
 const void *storage_flash_ptr(uint32_t off) {
     return (const void *)(uintptr_t)ab_xip_addr(g_map_base, g_map_bytes, off);
 }
+#elif defined(ESP_PLATFORM)
+// ESP32: flash is not mapped at a fixed address, and the filesystem is read
+// through the flash driver (fs_read below). Nothing that maps flash by offset
+// (the package slots, the USB transfer area) is in the ESP32 build yet, so
+// there is no pointer to give; null says so rather than a wrong address.
+void storage_map_flash(void) {}
+const void *storage_flash_ptr(uint32_t) { return nullptr; }
 #else
 void storage_map_flash(void) {}
 const void *storage_flash_ptr(uint32_t off) { return (const void *)(XIP_BASE + off); }
@@ -260,11 +267,18 @@ static void bump(void) { g_generation++; }
 static int fs_read(const struct lfs_config *c, lfs_block_t block,
                    lfs_off_t off, void *buffer, lfs_size_t size) {
     (void)c;
+#if defined(ESP_PLATFORM)
+    // Through the flash driver: the partition is not mapped into memory here
+    // (storage_flash_ptr above).
+    return rpc_flash_read(FS_OFFSET + block * FS_BLOCK_SIZE + off, buffer, size)
+           ? 0 : LFS_ERR_IO;
+#else
     // XIP: flash is memory-mapped for reading, so this is a memcpy.
     const uint8_t *src = (const uint8_t *)storage_flash_ptr(FS_OFFSET +
                                                             block * FS_BLOCK_SIZE + off);
     memcpy(buffer, src, size);
     return 0;
+#endif
 }
 
 // Flash writes and the second core.
@@ -935,11 +949,15 @@ uint32_t storage_total_bytes(void) { return FS_SIZE; }
 
 // Where the firmware actually ends, so the boot check can compare it against the
 // reserve. Provided by the linker.
+#if defined(ESP_PLATFORM)
+uint32_t storage_firmware_bytes(void) { return rpc_firmware_bytes(); }
+#else
 extern "C" char __flash_binary_end;
 
 uint32_t storage_firmware_bytes(void) {
     return (uint32_t)((uintptr_t)&__flash_binary_end - XIP_BASE);
 }
+#endif
 // The most an image may be: a partition on RP2350 (also before the board is on
 // partitions, so the next update can move it there), the slot elsewhere.
 uint32_t storage_fw_slot_bytes(void) {

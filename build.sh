@@ -38,6 +38,97 @@ for arg in "$@"; do
     fi
 done
 
+# --- ESP32-S3 (ESP32.md) --------------------------------------------------------
+#
+# A different SDK, so a different build: idf.py on the ESP-IDF project in
+# os/esp32, with the build directory and the generated sdkconfig in
+# os/build_esp32s3, never in the source tree. Needs ESP-IDF: idf.py on the path
+# (`. <esp-idf>/export.sh`), or IDF_PATH set, in which case this sources it, and
+# the Pico SDK checkout in ./sdk for Mbed TLS 3.6 and lwIP's TLS layer. The
+# result is one merged image for offset 0, which `rpc flash` writes with
+# esptool. Built only when asked for by name, and on its own; the RP2 boards
+# are not affected.
+#
+#   ./build.sh esp32s3                     the standard image (wifi, ssh)
+#   ./build.sh esp32s3 --without ssh       a custom one: rpcortex-v2-esp32s3-nossh.bin
+#
+# The features come from tools/features.py, as for the Picos: what the board
+# cannot have yet (Bluetooth, the card, the add-on drivers) is refused there.
+for arg in "$@"; do
+    [ "$arg" = "esp32s3" ] || continue
+    ewith=""; ewithout=""; ewant=""
+    for a in "$@"; do
+        if [ -n "$ewant" ]; then
+            if [ "$ewant" = with ]; then ewith="$ewith,$a"; else ewithout="$ewithout,$a"; fi
+            ewant=""; continue
+        fi
+        case "$a" in
+            esp32s3) ;;
+            --with)      ewant=with ;;
+            --with=*)    ewith="$ewith,${a#--with=}" ;;
+            --without)   ewant=without ;;
+            --without=*) ewithout="$ewithout,${a#--without=}" ;;
+            --clean)     rm -rf os/build_esp32s3* ;;
+            *) echo "esp32s3 is built on its own, with --with, --without or --clean only" >&2; exit 1 ;;
+        esac
+    done
+    feat=$(python3 tools/features.py resolve esp32s3 --with "$ewith" --without "$ewithout") || exit 1
+    eval "$feat"
+    VARIANT="${FEAT_TAG:+-$FEAT_TAG}"
+    expect="${FEAT_TAG:-standard}"
+    if ! command -v idf.py >/dev/null 2>&1; then
+        if [ -n "${IDF_PATH:-}" ] && [ -f "$IDF_PATH/export.sh" ]; then
+            # shellcheck disable=SC1091
+            . "$IDF_PATH/export.sh" >/dev/null
+        else
+            echo "ESP-IDF not found: source its export.sh first, or set IDF_PATH." >&2
+            exit 1
+        fi
+    fi
+    dir="os/build_esp32s3${VARIANT}"
+    name="rpcortex-v2-esp32s3${VARIANT}"
+    mkdir -p out "$dir"
+    echo "==> esp32s3${VARIANT:+  (custom image: $FEAT_TAG)}"
+    # No component manager: nothing is fetched, and no dependencies.lock lands in
+    # the source tree. Every feature option is passed every time, as for the
+    # Picos, so the cache cannot keep the last set. The whole log is kept in the
+    # build directory.
+    idf() {
+        # shellcheck disable=SC2086
+        IDF_COMPONENT_MANAGER=0 idf.py -C os/esp32 -B "$dir" \
+            -DSDKCONFIG="$PWD/$dir/sdkconfig" $FEAT_CMAKE "$@" >>"$dir/build.log" 2>&1
+    }
+    : >"$dir/build.log"
+    # ESP-IDF writes sdkconfig once, from sdkconfig.defaults, and afterwards keeps
+    # what it holds: an edited default would never reach an existing build.
+    if [ -f "$dir/sdkconfig" ] && [ os/esp32/sdkconfig.defaults -nt "$dir/sdkconfig" ]; then
+        rm -f "$dir/sdkconfig"
+    fi
+    idf build || { tail -40 "$dir/build.log" >&2; exit 1; }
+    idf merge-bin -o "$PWD/out/$name.bin" || { tail -20 "$dir/build.log" >&2; exit 1; }
+    app=$(stat -c%s "$dir/rpcortex_v2.bin")
+    bsize=$(stat -c%s "out/$name.bin")
+    printf '    out/%s.bin  (%s KB, merged: write it at offset 0)  sha256 %s...\n' \
+        "$name" "$((bsize / 1024))" "$(sha256sum "out/$name.bin" | cut -c1-16)"
+    printf '    features: %s\n' "${FEAT_LIST:-none}"
+    # Does it fit the app partition it runs from (ota_0, os/esp32/partitions.csv)?
+    slot=$((0x3f0000))
+    if [ "$app" -gt "$slot" ]; then
+        printf '    [!] the app is %s KB, OVER its %s KB partition\n' \
+            "$((app / 1024))" "$((slot / 1024))"
+        exit 1
+    fi
+    printf '    app %s KB: %s KB left in the %s KB partition, 8192 KB filesystem\n' \
+        "$((app / 1024))" "$(((slot - app) / 1024))" "$((slot / 1024))"
+    # The image says what it is, as every Pico image does.
+    got=$(python3 tools/features.py image-variant "$dir/rpcortex_v2.bin") || exit 1
+    if [ "$got" != "$expect" ]; then
+        printf '    [!] the image says it is "%s"; this build asked for "%s"\n' "$got" "$expect"
+        exit 1
+    fi
+    exit 0
+done
+
 export PICO_SDK_PATH="${PICO_SDK_PATH:-$PWD/sdk}"
 if [ ! -f "$PICO_SDK_PATH/pico_sdk_init.cmake" ]; then
     echo "pico-sdk not found at $PICO_SDK_PATH" >&2
@@ -127,10 +218,9 @@ fi
 # bt_off.cpp stand in for them, so the non-W images are a real build rather
 # than a broken one.
 #
-# ESP32-S3 is NOT here. It is a different architecture with a different SDK —
-# the pure core/ layer moves over unchanged, but the context switch, storage and
-# the network layer all need Xtensa equivalents. Listing it as a target before
-# any of that exists would be a lie in a build script.
+# ESP32-S3 is NOT in the default list. It is built by name (./build.sh esp32s3,
+# above) while the port is being brought up: it has the shell and the
+# filesystem but not yet the network, packages or updates (ESP32.md).
 [ ${#BOARDS[@]} -eq 0 ] && BOARDS=(pico2_w pico_w pico2 pico)
 
 mkdir -p out

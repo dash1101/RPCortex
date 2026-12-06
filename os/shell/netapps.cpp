@@ -148,7 +148,16 @@ static u8_t ping_recv(void *arg, struct raw_pcb *, struct pbuf *p, const ip_addr
     if (!ip_addr_eq(addr, &s->target)) return 0;
 
     struct icmp_echo_hdr hdr;
+#if defined(ESP_PLATFORM)
+    // ESP-IDF's lwIP hands the raw PCB the packet with the IP header already
+    // stepped over (measured: the bytes at 20 were the echo's payload). Where
+    // the ICMP header is, is worked out from where lwIP says the IP header is.
+    u16_t at = (const void *)p->payload == (const void *)ip4_current_header()
+               ? (u16_t)IPH_HL_BYTES(ip4_current_header()) : 0;
+    if (pbuf_copy_partial(p, &hdr, sizeof(hdr), at) != sizeof(hdr)) return 0;
+#else
     if (pbuf_copy_partial(p, &hdr, sizeof(hdr), PBUF_IP_HLEN) != sizeof(hdr)) return 0;
+#endif
     if (ICMPH_TYPE(&hdr) != ICMP_ER) return 0;
     if (lwip_ntohs(hdr.id) != s->id) return 0;        // somebody else's ping
     if (lwip_ntohs(hdr.seqno) != s->seq) return 0;     // a late reply to an earlier one

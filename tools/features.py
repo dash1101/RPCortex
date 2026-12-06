@@ -44,9 +44,17 @@ ROOT = os.path.dirname(HERE)
 SIZES = os.environ.get("RPC_FEATURE_SIZES") or os.path.join(HERE, "feature-sizes.json")
 
 BOARDS = ("pico2_w", "pico_w", "pico2", "pico")
-CHIP = {"pico2_w": "RP2350", "pico2": "RP2350", "pico_w": "RP2040", "pico": "RP2040"}
+# The ESP32 port (ESP32.md), built by name with ./build.sh esp32s3. Kept out of BOARDS,
+# which is what a release, `measure` and buildconf's menu go through: it is not released yet.
+ESP32_BOARDS = ("esp32s3",)
+ALL_BOARDS = BOARDS + ESP32_BOARDS
+CHIP = {"pico2_w": "RP2350", "pico2": "RP2350", "pico_w": "RP2040", "pico": "RP2040",
+        "esp32s3": "ESP32-S3"}
 RADIO = ("pico2_w", "pico_w")          # the boards with the CYW43 Wi-Fi and Bluetooth chip
 RP2350 = ("pico2_w", "pico2")
+# What the ESP32-S3 has so far: Wi-Fi and SSH. Bluetooth LE (NimBLE), the card and the
+# add-on drivers are not ported, and the S3 has no Bluetooth Classic at all.
+ESP32_NET = ESP32_BOARDS
 
 
 class Feature:
@@ -73,7 +81,7 @@ FEATURES = (
             "fw_tcp_*). Without it, wget, curl, runurl, pkg install from the repository and "
             "update check and install stay, and use the computer's connection when rpc or the "
             "browser tool is attached (the link bridge).",
-            RADIO, aliases=("wi-fi", "network", "net"),
+            RADIO + ESP32_NET, aliases=("wi-fi", "network", "net"),
             note="Left out, Bluetooth and SSH go with it, and so do the CYW43 driver and its firmware."),
     Feature("bluetooth", "bt", "RPC_FEATURE_BLUETOOTH", "RPC_HAS_BLUETOOTH", "Bluetooth",
             "btstack's Bluetooth LE and the bt command: scanning, advertising and the "
@@ -103,7 +111,7 @@ FEATURES = (
     Feature("ssh", "ssh", "RPC_SSH", "RPC_HAS_SSH", "SSH",
             "The SSH server (`ssh server`) and client (`ssh`), with the key exchange, host "
             "key and ciphers they need on top of mbedTLS.",
-            RADIO, requires=("wifi",)),
+            RADIO + ESP32_NET, requires=("wifi",)),
     Feature("sd", "sd", "RPC_FEATURE_SD", "RPC_HAS_SD", "microSD",
             "The SPI microSD driver, its FAT reader, the sd command and the /sd root packages "
             "can browse.",
@@ -155,8 +163,8 @@ def split_names(text):
 
 
 def check_board(board):
-    if board not in BOARDS:
-        raise FeatureError("no board called '%s'. The boards are: %s" % (board, ", ".join(BOARDS)))
+    if board not in ALL_BOARDS:
+        raise FeatureError("no board called '%s'. The boards are: %s" % (board, ", ".join(ALL_BOARDS)))
 
 
 def default_on(f, board, chosen):

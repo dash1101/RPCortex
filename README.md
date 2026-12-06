@@ -104,7 +104,9 @@ The Pico W has the least memory: HTTPS needs about 45 KB of its 96 KB heap, so a
 package that fetches from the web while the SSH server and the Bluetooth link are
 both waiting for connections can run short.
 
-There's no ESP32-S3 port yet. v1 still runs there.
+The ESP32-S3 port has started: `./build.sh esp32s3` builds an image with the shell,
+files, accounts, Wi-Fi, HTTPS and SSH, and no Bluetooth or packages yet. It is not in a
+release; ESP32.md has where it is going. v1 still runs there in full.
 
 ## Getting started
 
