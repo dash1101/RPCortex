@@ -1169,9 +1169,8 @@ void open_store(void) {
 //
 // THE ONE THING THAT WOULD STOP IT is a login prompt. session_boot() runs
 // BEFORE the staged command in main.cpp, so a device that asks for a login
-// stops there and the install never happens. That device also never starts this
-// GUI on its own — jobs_start_services is after the same login — so in practice
-// it is somebody who ran `d1 gui` over a cable. `autonomy status` is checked at
+// stops there and the install never happens. (Services, this GUI among them,
+// start before the login prompt since 2.0.79x, so the panel itself is up.) `autonomy status` is checked at
 // the moment the update is asked for rather than up front, because it is the
 // answer to "why not" and not a standing fact worth a row of a six-row panel.
 

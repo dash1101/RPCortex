@@ -236,7 +236,7 @@ static int cmd_logout(int, char **) {
     // just been told to end; running the console's login prompt here would put
     // the device's own sign-in on somebody else's terminal, and whoever
     // answered it would become the console's user.
-    if (!session_is_remote()) session_boot();
+    if (!session_is_remote()) session_login();
     return 0;
 }
 

@@ -16,6 +16,8 @@ Summary:
 
 ### Improved
 
+- **A board starts everything before its login prompt, not after.** Installed packages, services, startup items, the SSH server and the Bluetooth link used to wait until somebody logged in at the console, so a Pico W or Pico 2 W on a charger, with nobody at a cable, could not be reached over SSH at all. Now the login prompt comes last. First-run setup still comes first, and a maintenance boot still starts nothing. Seen on a Pico 2 W: restarted with nobody at the console and its login prompt still waiting, an SSH login worked 45 seconds later.
+
 ### Fixed
 
 ### Security

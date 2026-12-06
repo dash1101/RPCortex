@@ -5,7 +5,9 @@
 
 // First-run setup if there are no accounts, then a login loop. Blocks until a
 // user authenticates. Sets the active user (System.Active_User in the registry).
-void session_boot(void);
+void session_boot(void);     // session_setup, then session_login
+void session_setup(void);    // first-run setup, if the device has not had it
+void session_login(void);    // the console's login prompt (or autonomy)
 
 #include <stdint.h>
 #include "task.h"

@@ -399,9 +399,21 @@ static void accept(const char *name) {
     tips_login_line();
 }
 
-void session_boot(void) {
+// First-run setup, when the device has not had it. Separate from the login so
+// main.cpp can start packages, services and the SSH server in between: a board
+// with Wi-Fi on a charger, with nobody at a console, is reachable over the
+// network without anyone typing a login first.
+void session_setup(void) {
     if (users_count() == 0 || strcmp(reg_get("System.Setup", "false"), "true") != 0)
         first_run();
+}
+
+void session_boot(void) {
+    session_setup();
+    session_login();
+}
+
+void session_login(void) {
 
     // Autonomous: come up logged in, with no prompt at all. For a device that
     // lives on a shelf doing a job, where there is nobody present to type a

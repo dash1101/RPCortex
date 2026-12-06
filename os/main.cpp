@@ -104,7 +104,7 @@ static int shell_task(void *) {
     perms_set_packages_privileged(!sandbox_supported());
 
     net_autoconnect();       // rejoin a saved network, if one is set to auto
-    session_boot();          // first-run setup, then login
+    session_setup();         // first-run setup, if the device has not had it
 
     // Before anything else prints: someone who just updated wants to know it
     // worked, and wants to know it first.
@@ -147,6 +147,13 @@ static int shell_task(void *) {
         // The Bluetooth link, if it was left on; never in a maintenance boot either.
         blelink_boot();
     }
+
+    // The login prompt comes after all of that, not before. A board with Wi-Fi
+    // sitting on a charger, with nobody at a console, still loads its packages,
+    // starts its services and its SSH server, and can be reached; before, nothing
+    // started until somebody typed a login at the console. A maintenance boot's
+    // staged command still runs after the login (below), as it always has.
+    session_login();
 
     // A staged command runs with the machine as quiet as it gets, which is the
     // whole point of staging it. Failures are the command's to report.

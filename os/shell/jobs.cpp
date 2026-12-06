@@ -173,7 +173,8 @@ static void run_one_cb(void *v, uint32_t, const char *line) {
     c->ran++;
 }
 
-// Run the startup list. Called once after login, and by `startup run`.
+// Run the startup list. Called once at boot, before the login prompt (main.cpp),
+// and by `startup run`. Each line runs as the system, not as whoever logs in.
 void jobs_run_startup(void) {
     CfgBuf cfg(STARTUP_CFG);
     if (!cfg.p) return;
