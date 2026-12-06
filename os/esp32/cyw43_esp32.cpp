@@ -33,6 +33,14 @@
 #include "bootloader_random.h"
 #include "lwip/tcpip.h"
 
+// Without core locking LOCK_TCPIP_CORE() is empty, and every lwIP call the OS
+// makes from core 0 races lwIP's own thread on core 1: the board panicked in
+// tcpip_thread over a receive chain the shell was freeing at the same moment
+// (ESP32.md). sdkconfig.defaults turns it on; this keeps it from going quietly.
+#if !LWIP_TCPIP_CORE_LOCKING
+#error "the ESP32 port needs CONFIG_LWIP_TCPIP_CORE_LOCKING=y (sdkconfig.defaults)"
+#endif
+
 cyw43_t cyw43_state;
 
 static esp_netif_t *g_sta;
@@ -139,9 +147,19 @@ void cyw43_arch_deinit(void) {
 
 // --- the lwIP lock, recursive per task ------------------------------------------
 //
-// A task that already holds it (an OS task inside NetLock, or the tcpip thread
-// running a callback) goes straight through; only the outermost begin of a task
-// that took it releases it.
+// ESP-IDF's core lock (a FreeRTOS mutex, not recursive). A task that already
+// holds it (an OS task inside NetLock, or the tcpip thread running a callback)
+// goes straight through; only the outermost begin of a task that took it
+// releases it. g_depth and g_taken are only touched by the task holding the
+// lock, so the lock itself keeps them consistent.
+//
+// Two rules follow from the mutex. Nothing between begin and end may yield to
+// another OS task (true of every scope in the shell: their waits are outside
+// them), because the next task to reach begin would block its FreeRTOS task
+// with the holder never given the core back. And nothing may call into
+// esp_netif or tcpip_api_call while holding it: those take the same mutex and
+// would wait on themselves. The one call made under NetLock that reaches
+// ESP-IDF's Wi-Fi API, the join below, lets go of it first (LwipLetGo).
 static int  g_depth;
 static bool g_taken;
 
@@ -155,11 +173,34 @@ void cyw43_arch_lwip_begin(void) {
 
 void cyw43_arch_lwip_end(void) {
     if (!sys_thread_tcpip(LWIP_CORE_IS_TCPIP_INITIALIZED) || g_depth <= 0) return;
+    if (!sys_thread_tcpip(LWIP_CORE_LOCK_QUERY_HOLDER)) return;     // not ours to count
     if (--g_depth == 0 && g_taken) {
         g_taken = false;
         UNLOCK_TCPIP_CORE();
     }
 }
+
+// Out of the lock for the length of a scope, if this task holds it, and back in
+// at the same depth after. For calls into ESP-IDF's Wi-Fi driver, which do not
+// touch lwIP themselves but whose events are handled by esp_netif on the event
+// task, which does.
+struct LwipLetGo {
+    int depth = 0;
+    LwipLetGo() {
+        if (!sys_thread_tcpip(LWIP_CORE_IS_TCPIP_INITIALIZED) || !g_taken ||
+            !sys_thread_tcpip(LWIP_CORE_LOCK_QUERY_HOLDER)) return;
+        depth = g_depth;
+        g_depth = 0;
+        g_taken = false;
+        UNLOCK_TCPIP_CORE();
+    }
+    ~LwipLetGo() {
+        if (!depth) return;
+        LOCK_TCPIP_CORE();
+        g_taken = true;
+        g_depth = depth;
+    }
+};
 
 // There is no VBUS sense on this board: read as "on USB", which is how it is
 // powered while it is on a desk. power_source() and `wifi power` say USB.
@@ -167,6 +208,7 @@ bool cyw43_arch_gpio_get(unsigned) { return true; }
 
 int cyw43_arch_wifi_connect_async(const char *ssid, const char *pw, uint32_t auth) {
     if (!g_sta_started || !ssid) return -1;
+    LwipLetGo out;                       // net.cpp calls this inside a NetLock
     wifi_config_t c;
     memset(&c, 0, sizeof(c));
     strncpy((char *)c.sta.ssid, ssid, sizeof(c.sta.ssid));

@@ -22,6 +22,10 @@
 #include "driver/uart.h"
 #include "driver/uart_vfs.h"
 #include "soc/rtc_cntl_reg.h"
+#include "esp_debug_helpers.h"
+#include "esp_private/panic_internal.h"
+#include "esp_cpu_utils.h"
+#include "xtensa_context.h"
 
 #define CONSOLE UART_NUM_0
 
@@ -46,11 +50,18 @@ void busy_wait_us(uint64_t us) {
 // UART0 with the driver installed and stdio routed through it, so printf and the
 // key reader below share one driver. Keys are read from the driver directly:
 // the line editor wants the bytes as typed, with no CR->LF translation.
+//
+// The receive buffer holds two whole link D lines (LINK_PUT_WINDOW of them,
+// 1027 bytes each, linkreq.h) and then some: there is no flow control on this
+// port, so what the host sends while the shell is busy writing flash has to fit
+// here. The driver's interrupt runs during flash writes (CONFIG_UART_ISR_IN_IRAM
+// in sdkconfig.defaults), which is what keeps the 128-byte FIFO from overflowing.
+#define CONSOLE_RX_BUF 4096
 static bool g_console_up;
 
 bool stdio_init_all(void) {
     if (g_console_up) return true;
-    if (uart_driver_install(CONSOLE, 2048, 0, 0, nullptr, 0) != ESP_OK) return false;
+    if (uart_driver_install(CONSOLE, CONSOLE_RX_BUF, 0, 0, nullptr, 0) != ESP_OK) return false;
     uart_vfs_dev_use_driver(CONSOLE);
     // Unbuffered, as the Pico SDK's stdio is: a prompt or an echoed key does not
     // end in a newline, and the shell does not flush after every one of them.
@@ -94,6 +105,19 @@ static RTC_NOINIT_ATTR rpc_watchdog_regs_t g_wd_regs;
 #define AON_MAGIC 0x414f4e31u            // 'AON1'
 static RTC_NOINIT_ATTR uint32_t g_aon_magic;
 rpc_watchdog_regs_t *const rpc_watchdog_regs = &g_wd_regs;
+// The last panic, for the boot after it (rpc_panic_describe, below).
+#define PANIC_MAGIC 0x50414e31u          // 'PAN1'
+#define PANIC_BT    8
+struct PanicNote {
+    uint32_t magic;
+    uint32_t core;
+    uint32_t pc, vaddr, cause;
+    uint32_t aborted;                    // abort() or an assert: `what` says where
+    uint32_t bt[PANIC_BT];
+    uint32_t nbt;
+    char     what[96];
+};
+static RTC_NOINIT_ATTR PanicNote g_panic;
 
 static bool reset_was_cold(esp_reset_reason_t r) {
     return r == ESP_RST_POWERON || r == ESP_RST_BROWNOUT || r == ESP_RST_UNKNOWN ||
@@ -104,6 +128,7 @@ extern "C" void rpc_platform_early_init(void) {
     if (reset_was_cold(esp_reset_reason())) {
         memset((void *)&g_wd_regs, 0, sizeof(g_wd_regs));
         g_aon_magic = 0;
+        g_panic.magic = 0;
     }
     // The hardware random number generator is only truly random while an
     // entropy source runs: the radio, or (with no radio up) the one the
@@ -130,6 +155,7 @@ void watchdog_update(void) { task_watchdog_feed(); }
 
 // "The watchdog restarted the chip" on the Pico covers every restart that was
 // not a power cycle: a deliberate one (marked in scratch[5]), a hang and a crash.
+// kernel.cpp asks rpc_panic_describe first, so a crash is not reported as a hang.
 bool watchdog_caused_reboot(void) {
     switch (esp_reset_reason()) {
     case ESP_RST_SW: case ESP_RST_PANIC: case ESP_RST_INT_WDT:
@@ -138,6 +164,85 @@ bool watchdog_caused_reboot(void) {
     default:
         return false;
     }
+}
+
+// --- what a panic leaves behind ------------------------------------------------
+//
+// A Pico that faults goes through the OS's own handler; here a fault, abort() or
+// a failed assert goes through ESP-IDF's, which prints a Guru Meditation report
+// on the console and restarts (rst:0xc, RTC_SW_CPU_RST). Its reset reason is
+// ESP_RST_PANIC; a task watchdog or interrupt watchdog timeout, which also goes
+// through the panic handler, sets its own reason first (ESP_RST_TASK_WDT,
+// ESP_RST_INT_WDT), so those stay reported as the watchdog.
+//
+// The printed report is gone by the time anybody runs logdump, so the handler is
+// wrapped (-Wl,--wrap=esp_panic_handler, main/CMakeLists.txt) to keep the part
+// worth having in RTC memory: the exception, the core, where, and the first few
+// return addresses. The next boot puts it in the log (kernel.cpp). The wrapper
+// runs in the panic context with the other core stalled, so it only stores.
+
+extern "C" bool g_panic_abort;             // panic.c: this panic is an abort()
+extern "C" char *g_panic_abort_details;
+extern "C" void __real_esp_panic_handler(panic_info_t *info);
+
+static void IRAM_ATTR note_str(char *to, size_t cap, const char *from) {
+    size_t i = 0;
+    if (from) for (; i + 1 < cap && from[i]; i++) to[i] = from[i];
+    to[i] = 0;
+}
+
+extern "C" void IRAM_ATTR __wrap_esp_panic_handler(panic_info_t *info) {
+    PanicNote *n = &g_panic;
+    n->magic = 0;
+    n->core = (uint32_t)info->core;
+    n->pc = (uint32_t)(uintptr_t)info->addr;
+    n->vaddr = n->cause = 0;
+    n->nbt = 0;
+    n->aborted = g_panic_abort;
+    if (g_panic_abort) note_str(n->what, sizeof(n->what), g_panic_abort_details);
+    else               note_str(n->what, sizeof(n->what), info->reason);
+    const XtExcFrame *f = (const XtExcFrame *)info->frame;
+    if (f && info->exception == PANIC_EXCEPTION_FAULT && !info->pseudo_excause) {
+        n->cause = (uint32_t)f->exccause;
+        n->vaddr = (uint32_t)f->excvaddr;
+        esp_backtrace_frame_t fr = {};
+        fr.pc = (uint32_t)f->pc; fr.sp = (uint32_t)f->a1; fr.next_pc = (uint32_t)f->a0;
+        n->bt[n->nbt++] = esp_cpu_process_stack_pc(fr.pc);
+        while (n->nbt < PANIC_BT && fr.next_pc && esp_backtrace_get_next_frame(&fr))
+            n->bt[n->nbt++] = esp_cpu_process_stack_pc(fr.pc);
+    }
+    n->magic = PANIC_MAGIC;
+    __real_esp_panic_handler(info);
+}
+
+// Was the last restart a panic? If so, two lines for the boot log: what and
+// where, and the backtrace (empty when there is none). Once: the note is cleared.
+bool rpc_panic_describe(char *what, size_t wcap, char *bt, size_t bcap) {
+    bool ok = esp_reset_reason() == ESP_RST_PANIC;
+    PanicNote n = g_panic;
+    g_panic.magic = 0;
+    if (!ok) return false;
+    bt[0] = 0;
+    if (n.magic != PANIC_MAGIC) {
+        snprintf(what, wcap, "a panic (no details were kept)");
+        return true;
+    }
+    n.what[sizeof(n.what) - 1] = 0;
+    // LoadProhibited and StoreProhibited (Xtensa causes 28 and 29) name the bad
+    // address; for the rest it means nothing.
+    if (n.aborted)
+        snprintf(what, wcap, "%s", n.what);
+    else if (n.cause == 28 || n.cause == 29)
+        snprintf(what, wcap, "%s on core %u at %08x (address %08x)", n.what,
+                 (unsigned)n.core, (unsigned)n.pc, (unsigned)n.vaddr);
+    else if (n.pc)
+        snprintf(what, wcap, "%s on core %u at %08x", n.what, (unsigned)n.core, (unsigned)n.pc);
+    else
+        snprintf(what, wcap, "%s on core %u", n.what, (unsigned)n.core);
+    size_t o = 0;
+    for (uint32_t i = 0; i < n.nbt && i < PANIC_BT && o + 10 < bcap; i++)
+        o += (size_t)snprintf(bt + o, bcap - o, "%s%08x", i ? " " : "", (unsigned)n.bt[i]);
+    return true;
 }
 
 // --- clocks -------------------------------------------------------------------

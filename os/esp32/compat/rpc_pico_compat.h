@@ -68,6 +68,9 @@ void watchdog_reboot(uint32_t pc, uint32_t sp, uint32_t delay_ms);
 void watchdog_enable(uint32_t delay_ms, bool pause_on_debug);
 void watchdog_update(void);
 bool watchdog_caused_reboot(void);
+// Whether the last restart was a panic (a fault, abort() or a failed assert),
+// and if so what and where, and the backtrace: platform_esp32.cpp.
+bool rpc_panic_describe(char *what, size_t wcap, char *bt, size_t bcap);
 
 // --- clocks -------------------------------------------------------------------
 enum clock_index { clk_sys = 0 };

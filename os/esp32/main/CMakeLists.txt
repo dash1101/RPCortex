@@ -188,6 +188,14 @@ target_link_options(${COMPONENT_LIB} INTERFACE
     -Wl,--defsym=__data_start__=_data_start -Wl,--defsym=__bss_start__=_bss_start
     -Wl,--defsym=__bss_end__=_bss_end -Wl,--defsym=__end__=_bss_end)
 
+# ESP-IDF's panic handler, wrapped so a crash's exception, address and backtrace
+# outlive the restart (platform_esp32.cpp, "what a panic leaves behind").
+target_link_options(${COMPONENT_LIB} INTERFACE -Wl,--wrap=esp_panic_handler)
+# lwIP's TLS configuration, made under the core lock (tls_esp32.cpp says why).
+if(RPC_FEATURE_WIFI)
+    target_link_options(${COMPONENT_LIB} INTERFACE -Wl,--wrap=altcp_tls_create_config_client)
+endif()
+
 # main.cpp's main() is the OS's boot; ESP-IDF's entry point is app_main
 # (app_main.cpp), which calls it under this name.
 set_source_files_properties(${OS}/main.cpp PROPERTIES COMPILE_DEFINITIONS main=rpc_main)

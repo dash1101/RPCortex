@@ -52,3 +52,20 @@ CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
 # handshake with nothing received.
 CONFIG_LWIP_TCP_WND_DEFAULT=17520
 CONFIG_LWIP_TCP_SND_BUF_DEFAULT=11680
+
+# lwIP's core lock. ESP-IDF runs lwIP in its own thread (core 1 here), and the
+# OS calls lwIP from its tasks on core 0 (net.cpp, nettcp.cpp, httptransport.cpp
+# and the rest, each call between cyw43_arch_lwip_begin and _end). Without core
+# locking LOCK_TCPIP_CORE() is empty and those calls race the tcpip thread: a
+# read freeing the front of a receive chain while a packet was being appended
+# to it panicked the board on core 1 (ESP32.md, step 5). With it, the tcpip
+# thread runs every message and callback holding the same lock the OS takes.
+CONFIG_LWIP_TCPIP_CORE_LOCKING=y
+
+# The console's receive interrupt runs while the flash is being written. Without
+# this it is masked for the length of every erase and write, the UART's 128-byte
+# FIFO overflows at 115200 in about 11 ms, and bytes are lost: `rpc put` of
+# anything that made littlefs erase a block (over about 4 KB) failed with a
+# broken D line (ESP32.md, step 4). The driver's buffers are then in internal
+# RAM, as an interrupt during a flash write needs.
+CONFIG_UART_ISR_IN_IRAM=y

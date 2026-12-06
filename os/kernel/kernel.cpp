@@ -207,6 +207,17 @@ bool kboot(void) {
     const bool rom_did_it = kboot_rom_restarted();
     watchdog_hw->scratch[7] = 0;
     if (watchdog_caused_reboot() && !asked_for_it()) {
+#if defined(ESP_PLATFORM)
+        // On the ESP32 a crash restarts the chip through ESP-IDF's panic handler,
+        // not the watchdog, and its reset reason says so (platform_esp32.cpp):
+        // a crash is not a hang, and the two lead to different places.
+        char what[160], bt[100];
+        if (!rom_did_it && rpc_panic_describe(what, sizeof(what), bt, sizeof(bt))) {
+            klog(LOG_WARN, "Last restart was a CRASH: %s.", what);
+            if (bt[0]) klog(LOG_WARN, "Backtrace: %s", bt);
+            klog(LOG_WARN, "'logdump' has what was happening before it.");
+        } else
+#endif
         if (rom_did_it) {
             klog(LOG_INFO, "Restarted by the boot ROM, as after flashing new firmware.");
         } else {
