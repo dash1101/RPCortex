@@ -830,9 +830,11 @@ static bool pkg_remove(const char *name) {
     // so this should not happen — but "should not" and "cannot" are different,
     // and the difference is a slot erase.
     if (apps_resident(name) && !apps_unload(name)) {
-        out_errp("pkg", "'%s' started running while it was being removed.", name);
+        out_errp("pkg", "'%s' is in use (a task it started is still running).", name);
         return false;
     }
+    // Typing one of its commands must not try to load what is no longer here.
+    apps_demand_forget(name);
     // The slot too, if it holds this package. Leaving it would keep flash
     // describing something that is no longer installed, and — because there is
     // one slot — would stop the next package from ever using it.
@@ -938,7 +940,9 @@ static void load_cb(void *, const char *name, const char *) {
 }
 
 void pkg_load_installed(void) {
+    apps_boot_loading(true);       // nobody is asked anything while booting
     index_walk(load_cb, nullptr);
+    apps_boot_loading(false);
 #if RPC_WASM_BUILTIN
     wasm_builtin_load();     // the runtime in the firmware registers the apps' commands
 #endif

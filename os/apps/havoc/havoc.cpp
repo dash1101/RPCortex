@@ -35,7 +35,7 @@
 // package, or a silent reboot.
 #include "rpc_app.h"
 
-RPC_APP_VER("havoc", "1.0");
+RPC_APP_VER_FLAGS("havoc", "1.1", RPC_APP_F_ON_DEMAND);
 
 // Off the stack. This package makes ABI calls that run firmware — including a
 // TLS handshake — on its own stack, so it keeps almost nothing there.

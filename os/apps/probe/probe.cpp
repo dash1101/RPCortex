@@ -18,7 +18,7 @@
 #include "rpc_app.h"
 #include <string.h>
 
-RPC_APP_VER("probe", "1.2");
+RPC_APP_VER_FLAGS("probe", "1.3", RPC_APP_F_ON_DEMAND);
 
 #define RULE "----------------------------------------------------------"
 

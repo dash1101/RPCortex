@@ -84,7 +84,10 @@ void session_logout(void) {
 // Line input with optional masking. Separate from the shell's reader because a
 // password must not echo its characters — it prints '•' instead, which shows the
 // user their typing landed without putting the secret on screen.
-static void read_field(const char *prompt, char *buf, size_t max, bool secret) {
+// `ctrl_c_cancels` makes Ctrl+C an empty answer at the console too, for a
+// question whose empty answer is the safe one (apps_read_answer).
+static void read_field_ex(const char *prompt, char *buf, size_t max, bool secret,
+                          bool ctrl_c_cancels) {
     out_prompt(prompt);
     size_t n = 0;
     bool remote = task_shell()->own_user;
@@ -95,7 +98,7 @@ static void read_field(const char *prompt, char *buf, size_t max, bool secret) {
         // cancels the question the same way. The console keeps its old
         // behaviour: nothing kills the shell task, and a stray flag must not
         // cancel the login prompt.
-        if (task_should_stop() || (remote && intr_pending())) {
+        if (task_should_stop() || ((remote || ctrl_c_cancels) && intr_pending())) {
             buf[0] = 0;
             out_write("\n", 1);
             return;
@@ -104,7 +107,7 @@ static void read_field(const char *prompt, char *buf, size_t max, bool secret) {
         // next prompt, which is this one — the same rule the shell's line editor
         // follows, and the same order. Over SSH this is the session's own input.
         int c = intr_getkey();
-        if (remote && c == 0x03) { buf[0] = 0; out_write("^C\n", 3); return; }
+        if ((remote || ctrl_c_cancels) && c == 0x03) { buf[0] = 0; out_write("^C\n", 3); return; }
         if (c < 0) {
             // YIELD, not sleep. This loop waits on a human typing a password,
             // which can take a minute, and the watchdog is only fed by the
@@ -127,6 +130,10 @@ static void read_field(const char *prompt, char *buf, size_t max, bool secret) {
             else        out_write((const char *)&c, 1);
         }
     }
+}
+
+static void read_field(const char *prompt, char *buf, size_t max, bool secret) {
+    read_field_ex(prompt, buf, max, secret, false);
 }
 
 // autonomy status | on [user] | off
@@ -204,6 +211,14 @@ void session_register(void) {
 
 void session_prompt(const char *msg, char *buf, unsigned max, bool secret) {
     read_field(msg, buf, max, secret);
+}
+
+// For shell/apps.cpp: a package that cannot have its sandbox asks the person at
+// this task's terminal, if there is one (the same test sudo uses to decide
+// whether it may ask for a password), before running without it.
+bool apps_person_at_terminal(void) { return sudo_can_ask() == SUDO_CAN_ASK; }
+void apps_read_answer(const char *q, char *buf, unsigned cap) {
+    read_field_ex(q, buf, cap, false, /*ctrl_c_cancels*/true);
 }
 
 bool session_confirm(const char *msg) {

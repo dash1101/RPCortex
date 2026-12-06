@@ -520,6 +520,13 @@ struct TaskShell {
     // the commands it registers (api.cpp). Per task: two packages loading at
     // once on different tasks each tag their own.
     void       *app_owner;
+    // A package being loaded on this task for one of its commands to run
+    // (shell/apps.cpp): it is stored already in use, so nothing can unload it
+    // between the load and the command. Never inherited.
+    void       *demand_load;
+    // The package a person on this task agreed to run without its sandbox, for
+    // the rest of this one use (shell/apps.cpp). Never inherited.
+    const void *unboxed_ok;
 
     bool        own_user;
     char        user[TASK_USER_MAX];

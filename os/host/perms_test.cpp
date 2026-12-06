@@ -231,6 +231,7 @@ int main(void) {
     registered("../shell/diag.cpp", "regreset", "LEVEL_SYSTEM", nullptr);
     registered("../shell/diag.cpp", "factoryreset", "LEVEL_SYSTEM", nullptr);
     registered("../shell/diag.cpp", "failboot", "LEVEL_SYSTEM", nullptr);
+    registered("../shell/sys.cpp", "memfrag", "LEVEL_SYSTEM", nullptr);
     registered("../shell/diag.cpp", "safeboot", "LEVEL_ADMIN", "FORMS_SAFEBOOT");
     registered("../shell/stock.cpp", "stock", "LEVEL_USER", "FORMS_STOCK");
     registered("../shell/shell.cpp", "reg", "LEVEL_ADMIN", "FORMS_REG");

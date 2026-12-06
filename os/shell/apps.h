@@ -53,13 +53,37 @@ LoadedApp *apps_store(const LoadedApp *app);
 // currently executing it — ask apps_busy_pid to tell the two apart.
 bool apps_unload(const char *name);
 
-// Packages that load only while their command runs (RPC_APP_F_ON_DEMAND).
+// Packages that load only while their command runs: every package unless it set
+// RPC_APP_F_RESIDENT (core/residency.h has when each goes).
 // `cmd` is one of theirs, not loaded: load its package now (true when the
 // command can now be resolved), writing the package's name to `pkg`.
 bool apps_demand_load(const char *cmd, char *pkg, uint32_t cap);
 // The command has returned: unload the package again (unless something is
 // still inside it).
 void apps_demand_release(const char *pkg);
+// A command of an already loaded package is about to run (`owner` is the token
+// the command carries): count it in so nothing unloads the package before the
+// command enters it. False when no loaded package owns it any more. The name is
+// written to `pkg` for apps_use_end, which must follow once the command returns.
+bool apps_use_begin(const void *owner, char *pkg, uint32_t cap);
+void apps_use_end(const char *pkg);
+// A package is gone from the device: forget the commands that would load it.
+void apps_demand_forget(const char *pkg);
+// Is anything using this package (a task in it, one it spawned, a command)?
+bool apps_in_use(const char *name);
+
+// Making room. One step: the stacks and heaps kept for packages between runs,
+// else one idle package (least recently used). False when nothing was left to
+// give back; callers retry what failed after each true.
+bool apps_make_room_step(void);
+uint32_t apps_evict_one(void);
+// From the console prompt while it waits for keys: unload packages unused long
+// enough and give back pooled sandboxes nobody has used for a while.
+void apps_housekeep(void);
+// pkg.cpp, around boot's load of every installed package: nobody is asked
+// anything then (see sandbox_get in apps.cpp).
+void apps_boot_loading(bool on);
+
 // The commands known this way, for `apps`, `help` and completion: i from 0.
 bool apps_demand_at(uint32_t i, const char **cmd, const char **help, const char **pkg);
 

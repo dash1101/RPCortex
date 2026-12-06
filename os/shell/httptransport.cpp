@@ -36,6 +36,7 @@
 #include "kernel.h"
 #include "logring.h"
 #include "stockca.h"
+#include "apps.h"
 
 #include <string.h>
 #include <stdio.h>
@@ -64,6 +65,8 @@ bool net_core_ok(void);
 #include "mbedtls/ssl.h"
 #include "mbedtls/platform.h"
 #include "lwip/dns.h"
+#include "lwip/mem.h"
+#include "lwip/memp.h"
 #include "lwip/ip_addr.h"
 
 // Under the 8 s watchdog, deliberately.
@@ -597,7 +600,7 @@ static int lw_open_once(void *ctx, const char *host, uint16_t port, bool tls, bo
 // DEVICE-UNCONFIRMED: the failure was seen twice on boards, but the cause (a refused
 // resumption) is inferred from the code, not caught in the act; the retry has not
 // yet met one. The log line below says when it does.
-static int lw_open(void *ctx, const char *host, uint16_t port, bool tls) {
+static int lw_open_resumed(void *ctx, const char *host, uint16_t port, bool tls) {
     bool offered = false;
     int r = lw_open_once(ctx, host, port, tls, &offered);
     if (r == 0 || !offered || intr_check()) return r;
@@ -606,6 +609,63 @@ static int lw_open(void *ctx, const char *host, uint16_t port, bool tls) {
              host, c->last_err);
     bool again = false;
     return lw_open_once(ctx, host, port, tls, &again);
+}
+
+// Which of the three things a connection needs could not be had. "Not enough
+// memory" covered all three, and they are fixed in different places: the TLS
+// record buffers come from the main heap (about 18 KB in one piece), the TLS
+// state from lwIP's own 16 KB heap (which two SSH sessions' unsent output share),
+// and the connection itself from lwIP's pool of TCP connections.
+static void nomem_reason(char *out, unsigned cap) {
+    const uint32_t want = MBEDTLS_SSL_IN_CONTENT_LEN + 1024u;
+    void *big = malloc(want);
+    bool heap_ok = big != nullptr;
+    free(big);
+    bool lw_heap_ok = true, pcb_ok = true;
+    {
+        NetOwn own;
+        if (own.ok) {
+            cyw43_arch_lwip_begin();
+            void *m = mem_malloc(2048);
+            lw_heap_ok = m != nullptr;
+            if (m) mem_free(m);
+            void *p = memp_malloc(MEMP_TCP_PCB);
+            pcb_ok = p != nullptr;
+            if (p) memp_free(MEMP_TCP_PCB, p);
+            cyw43_arch_lwip_end();
+        }
+    }
+    snprintf(out, cap, "%s%s%s(%u KB free)",
+             heap_ok ? "" : "no 17 KB block for the TLS buffers; ",
+             lw_heap_ok ? "" : "lwIP's own heap is full; ",
+             pcb_ok ? "" : "no free TCP connection; ",
+             (unsigned)(heap_free() / 1024));
+}
+
+// SHORT OF MEMORY IS NOT THE END. The memory a connection needs is often held
+// by things nobody is using: the stacks and heaps kept for packages between
+// their runs, and packages loaded and idle. `pkg update` failed with "not enough
+// memory" on a Pico 2 W that had both. Give them back one step at a time and try
+// again after each (apps_make_room_step), before saying no.
+static int lw_open(void *ctx, const char *host, uint16_t port, bool tls) {
+    int r = lw_open_resumed(ctx, host, port, tls);
+    for (int k = 0; k < 16; k++) {
+        bool short_of_memory = r == HTTP_OPEN_NOMEM || (r != 0 && g_ca_oom);
+        if (!short_of_memory || intr_check()) break;
+        if (k == 0) {
+            char why[120];
+            nomem_reason(why, sizeof(why));
+            log_addf(LOG_K_WARN, "http: no memory to connect to %s: %s; making room", host, why);
+        }
+        if (!apps_make_room_step()) break;
+        r = lw_open_resumed(ctx, host, port, tls);
+    }
+    if (r == HTTP_OPEN_NOMEM) {
+        char why[120];
+        nomem_reason(why, sizeof(why));
+        log_addf(LOG_K_ERR, "http: still no memory to connect to %s: %s", host, why);
+    }
+    return r;
 }
 
 static int lw_send(void *ctx, const uint8_t *data, uint32_t len) {

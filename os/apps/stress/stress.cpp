@@ -23,7 +23,7 @@
 
 #include "rpc_app.h"
 
-RPC_APP_VER("stress", "1.1");
+RPC_APP_VER_FLAGS("stress", "1.2", RPC_APP_F_ON_DEMAND);
 
 // --- reporting --------------------------------------------------------------
 

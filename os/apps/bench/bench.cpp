@@ -20,7 +20,7 @@
 
 #include "rpc_app.h"
 
-RPC_APP_VER("bench", "1.0");
+RPC_APP_VER_FLAGS("bench", "1.1", RPC_APP_F_ON_DEMAND);
 
 #define INT_ITER    200000
 #define MEM_BYTES     8192

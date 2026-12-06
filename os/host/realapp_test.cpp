@@ -1196,6 +1196,19 @@ static int load_one(const char *path) {
         printf("       FAIL veneer pool overran\n");
         bad = 1;
     }
+    // And not far bigger than it needed to be. It was sized by the whole ABI
+    // (206 entries, 3.3 KB) whatever the package imported, which was a third of
+    // probe's resident RAM; it is sized by the package's imports now. A little
+    // slack is fine (alignment, an import of firmware data rather than a call).
+    {
+        uint32_t unused = app.veneer_size - app.veneers_used;
+        uint32_t allow  = app.veneer_size / 8 > 96 ? app.veneer_size / 8 : 96;
+        if (unused > allow) {
+            printf("       FAIL veneer pool %u B with %u used: sized by something other than the imports\n",
+                   app.veneer_size, app.veneers_used);
+            bad = 1;
+        }
+    }
 
     // --- the two halves ------------------------------------------------------
     //

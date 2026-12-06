@@ -613,11 +613,29 @@ LoadResult app_load(const AppSource &src, LoadedApp *out) {
     // package has no GOT_BREL, falls straight through with got_bytes = 0, and
     // takes exactly the path it did before any of this existed.
     uint32_t got_bytes = 0;
+    // How many symbols the package imports, which is the most firmware targets
+    // its veneers can name (see the veneer pool below). Counted by walking the
+    // symbol table once, in the window's chunks.
+    uint32_t undef_syms = 0;
+    bool     undef_known = false;
     {
         int symtab_i = -1;
         for (int i = 0; i < eh.e_shnum; i++)
             if (sh[i].sh_type == SHT_SYMTAB) { symtab_i = i; break; }
         uint32_t nsyms = symtab_i < 0 ? 0 : sh[symtab_i].sh_size / sizeof(Elf32_Sym);
+        if (nsyms) {
+            undef_known = true;
+            for (uint32_t first = 1; first < nsyms; first += REL_CHUNK) {
+                uint32_t cnt = nsyms - first < REL_CHUNK ? nsyms - first : REL_CHUNK;
+                if (!read_exact(src, sh[symtab_i].sh_offset + first * sizeof(Elf32_Sym),
+                                g_symwin, cnt * sizeof(Elf32_Sym))) {
+                    undef_known = false;
+                    break;
+                }
+                for (uint32_t k = 0; k < cnt; k++)
+                    if (g_symwin[k].st_shndx == SHN_UNDEF) undef_syms++;
+            }
+        }
         if (nsyms) {
             uint8_t *seen = (uint8_t *)calloc((nsyms + 7) / 8, 1);
             if (!seen) { free(names); return LOAD_ERR_OOM; }
@@ -735,6 +753,12 @@ LoadResult app_load(const AppSource &src, LoadedApp *out) {
     // fine. Only a real count is allowed to tighten the bound.
     uint32_t max_targets = api_symbol_count();
     if (max_targets && reloc_count > max_targets) reloc_count = max_targets;
+    // And by what this package actually imports. The ABI bound above is 206
+    // veneers, 3.3 KB, for every package however few calls it makes: that was a
+    // third of probe's 9.6 KB resident, nearly all of it never written. A target
+    // is always an undefined symbol (an import), so their count is exact enough;
+    // a wrong count still fails as LOAD_ERR_RELOC_RANGE, never as corruption.
+    if (undef_known && reloc_count > undef_syms) reloc_count = undef_syms;
     uint32_t veneer_bytes = (reloc_count + 1) * VENEER_BYTES;
     if (g_veneer_mode == LOADER_VENEER_SVC) veneer_bytes += VENEER_GATE_BYTES;
     veneer_bytes = (veneer_bytes + (APP_BLOCK_ALIGN - 1)) & ~(APP_BLOCK_ALIGN - 1);
@@ -1735,16 +1759,22 @@ LoadResult app_pic_install(const AppSource &src, SlotWrite sink, void *sink_ctx,
     // two. Safe to cache because resolving twice was always meant to give the
     // same answer — pic_veneer dedups by ABI index and got_slot by resolved
     // target, so neither allocates twice for one symbol.
+    //
+    // On the heap for the install, as app_load's is, not in .bss: 3 KB held for
+    // the whole uptime to speed up something done a few times a year. Skipped
+    // (every lookup goes to the table) when the heap cannot spare it.
     struct PicMemo { uint32_t idx, value; uint8_t cls, func, valid; };
-    static PicMemo memo[256];
-    memset(memo, 0, sizeof(memo));
+    struct PicMemoFree { PicMemo *p; ~PicMemoFree() { free(p); } };
+    PicMemoFree memo{(PicMemo *)calloc(256, sizeof(PicMemo))};
+    PicMemo memo_off{};
     auto resolve = [&](uint32_t idx, uint8_t *cls, uint32_t *value, bool *is_func) -> LoadResult {
-        PicMemo &mm = memo[idx & 255u];
-        if (mm.valid && mm.idx == idx) {
+        PicMemo &mm = memo.p ? memo.p[idx & 255u] : memo_off;
+        if (memo.p && mm.valid && mm.idx == idx) {
             *cls = mm.cls; *value = mm.value; *is_func = mm.func != 0;
             return LOAD_OK;
         }
         auto keep = [&](void) {
+            if (!memo.p) return;
             mm.idx = idx; mm.value = *value; mm.cls = *cls;
             mm.func = *is_func ? 1 : 0; mm.valid = 1;
         };

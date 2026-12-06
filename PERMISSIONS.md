@@ -53,7 +53,7 @@ device ask every time, and the everyday ones (reading, Wi-Fi, a restart) do not.
 | `mkacct` | | an ordinary account (asks the password too) | `--admin` |
 | `passwd` | your own (an account with no password cannot give itself one) | | somebody else's: `sudo passwd <name>` |
 | `usermod`, `rmuser` | | | every form |
-| `regreset`, `factoryreset`, `failboot` | | | every form |
+| `regreset`, `factoryreset`, `failboot`, `memfrag` | | | every form |
 | `safeboot` | | a plain restart into maintenance | with a command to run there |
 | `reg` | | reading; setting anything else | `set` of `System.Autonomous`, `System.Setup`, `System.Active_User`, `System.SafeBoot*`, `System.NetworkLock`, `SSH.*`, `Alias.*`, `Pkg.Repos` |
 | Files in `/os` and `/etc` | reading (but not the account file, the registry, the device key or `/os/ssh`) | reading, but not the account file, the device key or `/os/ssh` | changing anything: `rm`, `mv`, `cp`, `touch`, `mkdir`, `rename`, `edit`, a redirect, `put`, link's `PUT`, a package's file calls; reading the account file, the device key and the SSH host key |

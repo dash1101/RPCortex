@@ -147,6 +147,9 @@ static int shell_getch(void *, uint32_t timeout_us) {
         // the shell's own 8 KB stack, and not in init, because the hooks it runs
         // can close a finished task's network connections.
         task_release_finished();
+        // And packages nobody has used for a while go back to being files
+        // (shell/apps.cpp, at most once a second).
+        apps_housekeep();
         // Yield while someone is typing (or pasting), sleep a millisecond at a
         // time once nothing has come for SHELL_QUIET_MS. A prompt yielding in a
         // loop was the shell's whole share of an idle board's CPU, and kept the
@@ -875,13 +878,18 @@ static int run_one(char *seg, bool *sudo_ran) {
     // A copy, not a pointer into the table: see cmd_resolve_copy.
     CommandRef ref;
     const Command *c = cmd_resolve_copy(argv[0], &ref) ? &ref.cmd : nullptr;
-    // A command of a package that loads only while it is used: load it for this
-    // run. The guard unloads it again however this returns (a refusal below
-    // included).
+    // A package's command holds its package for the length of this run: loaded
+    // for it if it is not loaded (every package loads only while used now), and
+    // counted in if it is, so the quiet-time sweep or a make-room on another task
+    // cannot unload it between this lookup and the call. The guard lets go
+    // however this returns (a refusal below included); an on-demand package is
+    // unloaded there.
     struct DemandRun {
         char pkg[24] = "";
-        ~DemandRun() { if (pkg[0]) apps_demand_release(pkg); }
+        ~DemandRun() { if (pkg[0]) apps_use_end(pkg); }
     } demand;
+    if (c && c->owner && !apps_use_begin(c->owner, demand.pkg, sizeof(demand.pkg)))
+        c = nullptr;           // unloaded since the lookup: load it again below
     if (!c && apps_demand_load(argv[0], demand.pkg, sizeof(demand.pkg)))
         c = cmd_resolve_copy(argv[0], &ref) ? &ref.cmd : nullptr;
     if (!c) {
@@ -1259,6 +1267,7 @@ void shell_run(void) {
         // that brace, because a flag left set here would be sudo for free.
         task_shell()->elevated = false;
         task_shell()->noprompt = 0;
+        task_shell()->unboxed_ok = nullptr;     // a "yes" is for one use only
 
         // Report a background join here rather than from its own task: printing
         // from there lands in the middle of whatever is being typed, and this

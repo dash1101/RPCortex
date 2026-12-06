@@ -35,12 +35,22 @@ typedef struct {
 } RpcAppHeader;
 
 // Load only while one of its commands runs (firmware from v2.0.687; older
-// firmware ignores the bit and keeps the package loaded as before). For a big
-// package used now and then, whose memory the rest of the board can use in
-// between: it is loaded once at boot to learn its commands, then unloaded, and
-// loaded again each time one of them is typed. A package that starts work that
-// outlives its command (a background task) must not set it.
+// firmware ignores the bit and keeps the package loaded as before). It is loaded
+// once at boot to learn its commands, then unloaded, and loaded again each time
+// one of them is typed; it goes again the moment the command returns.
+//
+// Firmware after v2.0.822-beta treats EVERY package this way unless it sets
+// RPC_APP_F_RESIDENT; one with neither bit stays loaded for 20 seconds after
+// a use, then goes. A task the package started (fw_task_spawn) keeps it loaded
+// until the task ends, so a server that runs in the background may set this bit.
+// What does not survive an unload is state in globals between two commands with
+// no task running: keep that in the registry or a file, or set RESIDENT.
 #define RPC_APP_F_ON_DEMAND 0x1u
+// Stay loaded from boot until it is removed or unloaded by hand (firmware after
+// v2.0.822-beta; older firmware ignores the bit). For a package whose commands
+// share state in memory with nothing running. Costs its RAM for the whole
+// uptime, so only when that is really needed.
+#define RPC_APP_F_RESIDENT  0x2u
 
 #define RPC_APP_MAGIC 0x52504341u   // 'RPCA'
 

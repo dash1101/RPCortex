@@ -10,7 +10,7 @@
 #include "rpc_app.h"
 #include "rpc_tui.h"
 
-RPC_APP_VER("tuidemo", "1.2");
+RPC_APP_VER_FLAGS("tuidemo", "1.3", RPC_APP_F_ON_DEMAND);
 
 #define MAXITEMS 40
 

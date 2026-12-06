@@ -171,10 +171,27 @@ about 150 lines. `os/host/rpctui_test.cpp` tests every widget against a pretend 
 memory from a 12 KB block that belongs to the current call and is given back
 when it returns, so nothing allocated in one command survives to the next. A
 task the package spawns is placed in the same sandbox, with a block of its own
-for as long as it runs. State
-that has to last lives in `static` variables, which are part of the package's
-own writable half and stay for as long as it is loaded. With no `operator new`,
-objects are constructed in place (`new (buffer) T()`) in static storage.
+for as long as it runs. `static` variables are part of the package's own
+writable half and stay for as long as it is loaded, which is not for ever (next
+rule). With no `operator new`, objects are constructed in place
+(`new (buffer) T()`) in static storage.
+
+**A package is loaded only while it is used.** It is loaded at boot to learn its
+commands, unloaded, and loaded again when one of them is typed. Afterwards it
+goes at once if its header says `RPC_APP_F_ON_DEMAND`, after 20 seconds unused
+if it says nothing (every package built before this rule), and never on its own
+if it says `RPC_APP_F_RESIDENT`. A task it started keeps it loaded until the task
+ends, so a background server (`httpd bg`) still works with `ON_DEMAND`. When
+memory runs short, idle packages are unloaded first, least recently used, before
+anything that needed the memory is refused. So state kept in `static` between two
+commands with nothing running is lost when the package unloads: keep it in the
+registry (`fw_reg_set`) or a file, or set `RESIDENT` and pay its RAM for the
+whole uptime. `apps -v` shows what each loaded package holds and why it is still
+there.
+
+```cpp
+RPC_APP_VER_FLAGS("greet", "1.1", RPC_APP_F_ON_DEMAND);
+```
 
 **Long loops check `fw_task_should_stop()`.** It is how Ctrl+C and `kill` reach a
 package. A loop that never asks cannot be stopped. Every `fw_*` call also tells

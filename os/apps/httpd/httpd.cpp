@@ -31,7 +31,7 @@
 // not get. This package keeps essentially nothing there.
 #include "rpc_app.h"
 
-RPC_APP_VER("httpd", "2.2");
+RPC_APP_VER_FLAGS("httpd", "2.3", RPC_APP_F_ON_DEMAND);
 
 #define DEF_PORT      8080
 // A request line plus the headers a browser sends. Anything longer is a request

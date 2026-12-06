@@ -25,6 +25,7 @@
 #include "imagefeatures.h"
 #include "radio.h"
 #include "clockuse.h"
+#include "lock.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -336,6 +337,13 @@ static int cmd_freeup(int, char **) {
     if (pooled)
         out_multi("  Released %u KB that was being kept for packages.",
                   (unsigned)(pooled / 1024));
+    // Then every package loaded and unused: each comes back when its command is
+    // typed. One in use, or one that asked to stay, is left alone.
+    uint32_t idle = 0, n = 0, b;
+    while ((b = apps_evict_one()) != 0) { idle += b; n++; }
+    if (n)
+        out_multi("  Unloaded %u idle package%s (%u KB); they load again when used.",
+                  (unsigned)n, n == 1 ? "" : "s", (unsigned)((idle + 1023) / 1024));
 
     uint32_t before = largest_block();
     uint32_t free   = heap_free();
@@ -672,6 +680,57 @@ static int cmd_sreboot(int, char **) {
     while (1) {}
 }
 
+// memfrag <KB> | memfrag off — break the heap into holes of about <KB> on
+// purpose, to see what the OS does when memory is there but not in one piece.
+//
+// The situation that matters (a board an hour into use with 100 KB free and no
+// 24 KB block) takes an hour to reach by accident. This reaches it in a second:
+// every free byte is taken in <KB> pieces with a small pin after each, then the
+// pieces are freed and the pins kept, so the free total barely moves and the
+// largest block becomes <KB>. `off` frees the pins. Sudo, and a test aid only.
+static void  **g_frag_pins;
+static uint32_t g_frag_n;
+static RpcLock  g_frag_lock;
+
+static void frag_release(void) {
+    for (uint32_t i = 0; i < g_frag_n; i++) free(g_frag_pins[i]);
+    free(g_frag_pins);
+    g_frag_pins = nullptr;
+    g_frag_n = 0;
+}
+
+static int cmd_memfrag(int argc, char **argv) {
+    LockGuard held(&g_frag_lock);
+    if (argc < 2) { out_warn("Usage: memfrag <KB> | memfrag off"); return 1; }
+    if (!strcmp(argv[1], "off")) {
+        frag_release();
+        out_ok("Released. Largest block %u KB.", (unsigned)(largest_block() / 1024));
+        return 0;
+    }
+    uint32_t kb = (uint32_t)atoi(argv[1]);
+    if (kb < 1 || kb > 256) { out_err("Between 1 and 256 KB."); return 1; }
+    frag_release();
+    const uint32_t cap = 512;
+    g_frag_pins = (void **)calloc(cap, sizeof(void *));
+    void **holes = (void **)calloc(cap, sizeof(void *));
+    if (!g_frag_pins || !holes) { free(holes); frag_release(); out_err("No memory to start."); return 1; }
+    uint32_t nh = 0;
+    while (g_frag_n < cap && nh < cap) {
+        void *h = malloc(kb * 1024u);
+        if (!h) break;
+        void *pin = malloc(16);
+        if (!pin) { free(h); break; }
+        holes[nh++] = h;
+        g_frag_pins[g_frag_n++] = pin;
+    }
+    for (uint32_t i = 0; i < nh; i++) free(holes[i]);
+    free(holes);
+    out_ok("%u holes of %u KB, pinned apart. Free %u KB, largest block %u KB. 'memfrag off' undoes it.",
+           (unsigned)nh, (unsigned)kb, (unsigned)(heap_free() / 1024),
+           (unsigned)(largest_block() / 1024));
+    return 0;
+}
+
 void sys_register(void) {
     static const Command cmds[] = {
         {"uptime",  "time since boot",              cmd_uptime,  nullptr},
@@ -690,6 +749,7 @@ void sys_register(void) {
         {"reboot",  "restart the device",           cmd_reboot,  nullptr, LEVEL_ADMIN},
         {"sreboot", "restart the device",           cmd_sreboot, nullptr, LEVEL_ADMIN},
         {"bootloader", "reboot into USB flashing mode", cmd_bootloader, nullptr, LEVEL_ADMIN},
+        {"memfrag", "fragment the heap on purpose, to test ('off' undoes)", cmd_memfrag, nullptr, LEVEL_SYSTEM},
     };
     for (const auto &c : cmds) cmd_register(&c);
 

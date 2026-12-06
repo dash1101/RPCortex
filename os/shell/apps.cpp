@@ -11,6 +11,8 @@
 #include "logring.h"
 #include "detach.h"
 #include "rpc_app.h"
+#include "residency.h"
+#include "sbxladder.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -30,6 +32,18 @@ extern "C" int fault_report_contained(void);
 
 static LoadedApp g_apps[APPS_MAX];
 static bool      g_used[APPS_MAX];
+
+// Who is using each resident package, and when it was last used, for deciding
+// when it can go back to being a file (core/residency.h). `uses` counts commands
+// between looking the package up and returning from it: a task inside the
+// package is visible to task_app_mem_holder, but one that has resolved the
+// command and not entered it yet is not, and unloading in that gap is "'x' was
+// unloaded before it could run".
+struct AppUse {
+    uint32_t last_ms;
+    uint16_t uses;
+};
+static AppUse    g_use[APPS_MAX];
 
 // See LoaderGuard in apps.h.
 static RpcLock   g_loader_lock;
@@ -304,6 +318,7 @@ struct SandboxSlot {
     bool         used;
     int          slot;
     bool         lent;       // currently inside a call
+    uint32_t     idle_since; // when it was last given back, for apps_pool_release_idle
     SandboxAlloc sa;
 };
 static SandboxSlot g_pool[SANDBOX_POOL];
@@ -501,6 +516,34 @@ uint32_t apps_pool_reclaim(void) {
     return after > before ? after - before : 0;
 }
 
+// Give back the entries nobody has run a package on for POOL_IDLE_MS.
+//
+// The pool keeps a task's stack and heap between runs, which is worth having
+// while somebody is running one command after another and worth nothing after.
+// It used to be held until the task ENDED, and a shell never ends: two SSH
+// sessions and the console that had each run one package held 70 KB between
+// them for as long as they were logged in, in three blocks in the middle of
+// the heap.
+#define POOL_IDLE_MS 10000u
+void apps_pool_release_idle(uint32_t now_ms) {
+    for (;;) {
+        SandboxAlloc dead{};
+        bool got = false;
+        POOL_LOCK;
+        for (int i = 0; i < SANDBOX_POOL; i++) {
+            if (!g_pool[i].used || g_pool[i].lent) continue;
+            if ((uint32_t)(now_ms - g_pool[i].idle_since) < POOL_IDLE_MS) continue;
+            dead = g_pool[i].sa;
+            memset(&g_pool[i], 0, sizeof(g_pool[i]));
+            got = true;
+            break;
+        }
+        POOL_UNLOCK;
+        if (!got) break;
+        sandbox_free(&dead);
+    }
+}
+
 // The deepest any package stack has been, across every one seen so far.
 //
 // Read by scanning up from the base for the first byte the paint no longer
@@ -551,6 +594,7 @@ static void sandbox_return(SandboxAlloc *sa, bool pooled) {
         if (!g_pool[i].lent || g_pool[i].sa.stack_raw != sa->stack_raw) continue;
         found = true;
         g_pool[i].lent = false;
+        g_pool[i].idle_since = task_now_ms();
         if (tight) {
             dead = g_pool[i].sa;
             release = true;
@@ -732,8 +776,108 @@ static bool sandbox_alloc_large(SandboxAlloc *sa, TaskAppMem *m, uint32_t stack_
     return false;
 }
 
-int app_run_stack(const LoadedApp *app, int (*fn)(int), int arg,
-                  uint32_t stack_bytes, bool require_sandbox) {
+// --- a sandbox, or a decision about going without one ---------------------------
+//
+// THE WARNING THAT USED TO BE HERE ran the package anyway. "Not enough memory to
+// sandbox 'bench' — it is running with full privileges" was printed seven times
+// on a Pico 2 W an hour into use, and bench ran seven times as the OS. A short
+// heap is not a reason to drop the protection: it is a reason to make room. So
+// the order is core/sbxladder.h's — allocate; give back the pool; unload idle
+// packages one by one — and only then, where a person is at the terminal, ask,
+// defaulting to No. Everywhere else it is refused, with the reason.
+
+// Where a person can be asked, and how. session.cpp has the real ones; these are
+// what the host suites (and a build without a session) get: nobody to ask.
+__attribute__((weak)) bool apps_person_at_terminal(void) { return false; }
+__attribute__((weak)) void apps_read_answer(const char *, char *buf, unsigned cap) {
+    if (cap) buf[0] = 0;
+}
+
+uint32_t apps_evict_one(void);
+
+// Boot's load of every installed package (pkg.cpp): nobody is asked then.
+static volatile bool g_loading_at_boot;
+void apps_boot_loading(bool on) { g_loading_at_boot = on; }
+
+struct SbxCtx {
+    const LoadedApp *app;
+    SandboxAlloc    *sa;
+    TaskAppMem      *m;
+    bool            *pooled;
+    uint32_t         stack_bytes;
+    uint32_t         large;
+    bool             require_sandbox;
+};
+
+static bool sbx_try(void *c) {
+    SbxCtx *x = (SbxCtx *)c;
+    *x->pooled = false;
+    if (x->large > PKG_ARENA_BYTES && sandbox_alloc_large(x->sa, x->m, x->stack_bytes, x->large))
+        return true;
+    return sandbox_acquire(x->sa, x->m, x->pooled, x->stack_bytes);
+}
+static uint32_t sbx_reclaim(void *) { return apps_pool_reclaim(); }
+static uint32_t sbx_evict(void *) { return apps_evict_one(); }
+static SbxAsk sbx_who(void *c) {
+    SbxCtx *x = (SbxCtx *)c;
+    if (x->require_sandbox || g_loading_at_boot) return SBX_ASK_NOBODY;
+    return apps_person_at_terminal() ? SBX_ASK_PERSON : SBX_ASK_NOBODY;
+}
+static bool sbx_ask(void *c) {
+    SbxCtx *x = (SbxCtx *)c;
+    const char *n = x->app->header.name;
+    out_warnp("apps", "There is not enough memory to give '%s' its sandbox, even after "
+                      "unloading the packages nobody was using.", n);
+    out_multi("  The sandbox keeps a package inside its own memory: it cannot read or change");
+    out_multi("  the system's memory, other programs, or files it was not given. Without it,");
+    out_multi("  '%s' runs with the operating system's full privileges.", n);
+    char q[64], a[8];
+    snprintf(q, sizeof(q), "  Run %s without its sandbox? [y/N] ", n);
+    apps_read_answer(q, a, sizeof(a));
+    return sbx_answer_is_yes(a);
+}
+
+// 1: sandboxed (sa/m/pooled filled). 0: run without one, because this board or
+// this package has none, or because a person said so. -1: refused, said why.
+static int sandbox_get(const LoadedApp *app, SandboxAlloc *sa, TaskAppMem *m, bool *pooled,
+                       uint32_t stack_bytes, bool require_sandbox) {
+    *pooled = false;
+    if (!sandbox_supported() || !app->veneer_gates) return 0;
+    SbxCtx x{app, sa, m, pooled, stack_bytes, apps_arena_request(app->header.flags),
+             require_sandbox};
+    // Agreed to already for this use (its app_main a moment ago): the same
+    // answer, not the same question twice. A sandbox that has become available
+    // since is still taken.
+    if (!require_sandbox && task_shell()->unboxed_ok == app->image)
+        return sbx_try(&x) ? 1 : 0;
+    SbxSteps st{&x, sbx_try, sbx_reclaim, sbx_evict, sbx_who, sbx_ask};
+    switch (sbx_obtain(&st)) {
+    case SBX_BOXED:
+        return 1;
+    case SBX_UNBOXED_ASKED:
+        task_shell()->unboxed_ok = app->image;
+        log_addf(LOG_K_WARN, "apps: '%s' ran without its sandbox (not enough memory; a person agreed)",
+                 app->header.name);
+        return 0;
+    default:
+        if (require_sandbox)
+            out_errp("apps", "'%s' asked for a task and there was no memory to "
+                             "sandbox it, so it was not started.", app->header.name);
+        else if (sbx_who(&x) == SBX_ASK_PERSON)
+            out_errp("apps", "'%s' was not run: there is not enough memory for its sandbox.",
+                     app->header.name);
+        else
+            out_errp("apps", "'%s' was not run: there is not enough memory for its sandbox, "
+                             "and nobody here to ask about running it without one.",
+                     app->header.name);
+        if (!require_sandbox)
+            out_multi("  'freeup' shows what is holding memory; 'meminfo -v' how it is split up.");
+        return -1;
+    }
+}
+
+static int app_run_stack(const LoadedApp *app, int (*fn)(int), int arg,
+                         uint32_t stack_bytes, bool require_sandbox, bool *refused = nullptr) {
     TaskAppMem saved;
     bool had_saved = false;
     TaskAppMem m;
@@ -741,25 +885,12 @@ int app_run_stack(const LoadedApp *app, int (*fn)(int), int arg,
 
     SandboxAlloc sa;
     bool pooled = false;
-    uint32_t large = apps_arena_request(app->header.flags);
-    bool boxed = sandbox_supported() && app->veneer_gates &&
-                 ((large > PKG_ARENA_BYTES && sandbox_alloc_large(&sa, &m, stack_bytes, large)) ||
-                  sandbox_acquire(&sa, &m, &pooled, stack_bytes));
-    // A board that cannot sandbox is a fact about the board. A board that can
-    // and did not is an event, and a silent one would be the worst kind: the
-    // package runs with the OS's own privileges and nothing anywhere says the
-    // protection it was supposed to have did not happen.
-    if (sandbox_supported() && app->veneer_gates && !boxed) {
-        if (require_sandbox) {
-            out_errp("apps", "'%s' asked for a task and there was no memory to "
-                             "sandbox it, so it was not started.",
-                     app->header.name);
-            app_leave(&saved, had_saved);
-            return -1;
-        }
-        out_warnp("apps", "Not enough memory to sandbox '%s' — it is running "
-                          "with full privileges.", app->header.name);
+    int got = sandbox_get(app, &sa, &m, &pooled, stack_bytes, require_sandbox);
+    if (got < 0) {
+        if (refused) *refused = true;
+        return -1;
     }
+    bool boxed = got > 0;
 
     had_saved = task_app_mem_get(&saved);
     task_app_mem_set(&m);
@@ -799,6 +930,12 @@ int app_run(const LoadedApp *app, int (*fn)(int), int arg) {
     return app_run_stack(app, fn, arg, PKG_STACK_BYTES, /*require_sandbox*/false);
 }
 
+// app_run, saying whether it did not run because no sandbox could be had.
+static int app_run_checked(const LoadedApp *app, int (*fn)(int), int arg, bool *refused) {
+    *refused = false;
+    return app_run_stack(app, fn, arg, PKG_STACK_BYTES, /*require_sandbox*/false, refused);
+}
+
 // --- tasks a package spawns --------------------------------------------------
 //
 // A package that called fw_task_spawn used to escape its own sandbox, and it
@@ -822,6 +959,12 @@ struct PkgTask {
     uint32_t stack;        // what the package asked for, and must actually get
 };
 static PkgTask g_pkg_tasks[8];
+
+static bool pkg_tasks_pending(const void *image) {
+    for (unsigned i = 0; i < sizeof(g_pkg_tasks) / sizeof(g_pkg_tasks[0]); i++)
+        if (g_pkg_tasks[i].used && g_pkg_tasks[i].image == image) return true;
+    return false;
+}
 
 // Run fn(arg) inside the sandbox of the package that owns `image`.
 static bool run_in_image(void *image, int (*fn)(int), int arg, uint32_t stack, int *ret) {
@@ -932,15 +1075,10 @@ bool app_run_owner(const void *owner, int (*fn)(int, char **), int argc,
         SandboxAlloc sa;
         bool pooled = false;
         // A package command is where a larger heap is wanted (RPC_APP_HEAP_KB):
-        // the default arena when the board cannot spare it.
-        uint32_t large = apps_arena_request(a->header.flags);
-        bool boxed = sandbox_supported() && a->veneer_gates &&
-                     ((large > PKG_ARENA_BYTES &&
-                       sandbox_alloc_large(&sa, &m, PKG_STACK_BYTES, large)) ||
-                      sandbox_acquire(&sa, &m, &pooled, PKG_STACK_BYTES));
-        if (sandbox_supported() && a->veneer_gates && !boxed)
-            out_warnp("apps", "Not enough memory to sandbox '%s' — it is running "
-                              "with full privileges.", a->header.name);
+        // the default arena when the board cannot spare it (sandbox_get).
+        int got = sandbox_get(a, &sa, &m, &pooled, PKG_STACK_BYTES, /*require_sandbox*/false);
+        if (got < 0) { *ret = 1; return true; }
+        bool boxed = got > 0;
         had_saved = task_app_mem_get(&saved);
         task_app_mem_set(&m);
         if (boxed) task_arena_set(&sa.arena);
@@ -997,12 +1135,17 @@ bool app_enter_owner(const void *owner, TaskAppMem *saved, bool *had_saved) {
     return false;
 }
 
-LoadedApp *apps_store(const LoadedApp *app) {
+// Store with `uses` already counted: a load for a command that is about to run
+// is in use from the moment it is visible, or the quiet-time sweep on another
+// task could unload it before that command gets to it.
+static LoadedApp *store_in_use(const LoadedApp *app, uint16_t uses) {
     TableGuard held;
     if (find(app->header.name)) return nullptr;      // already resident
     for (int i = 0; i < APPS_MAX; i++) {
         if (!g_used[i]) {
             g_apps[i] = *app;      // image/veneer pointers copy over and stay valid
+            g_use[i].last_ms = task_now_ms();
+            g_use[i].uses = uses;
             // The entry is complete before the slot says so: a lookup on the
             // other core reads g_used first and then the entry.
             __atomic_thread_fence(__ATOMIC_RELEASE);
@@ -1013,16 +1156,44 @@ LoadedApp *apps_store(const LoadedApp *app) {
     return nullptr;
 }
 
+LoadedApp *apps_store(const LoadedApp *app) { return store_in_use(app, 0); }
+
 bool apps_resident(const char *name) {
     return name && find(name) != nullptr;
 }
 
+// A task the package asked for that has not finished (pkg_tasks_pending, from
+// the spawn, not from its first turn: `httpd bg` returns before its server task
+// runs, and an unload in that gap ended the server before it started).
+
+// Is anything using resident package i? Under the table lock.
+static bool in_use_locked(int i) {
+    const void *img = g_apps[i].image;
+    return g_use[i].uses || task_app_mem_holder(img) >= 0 || pkg_tasks_pending(img);
+}
+
+// Unload resident package i. Under the table lock, and only once nothing uses it.
+static void unload_locked(int i) {
+    LoadedApp *a = &g_apps[i];
+    // Order matters: drop the commands FIRST (while the code they point into is
+    // still mapped), then free the image. The reverse would leave the registry
+    // holding function pointers into freed memory for the moment between.
+    cmd_remove_owner(a->image);
+    unload_image(a);
+    g_used[i] = false;
+}
+
+static int index_of(const char *name) {
+    for (int i = 0; i < APPS_MAX; i++)
+        if (g_used[i] && strcmp(g_apps[i].header.name, name) == 0) return i;
+    return -1;
+}
 
 bool apps_unload(const char *name) {
     TableGuard held;
-    LoadedApp *a = find(name);
-    if (!a) return false;
-    // Nobody may be INSIDE it.
+    int i = index_of(name);
+    if (i < 0) return false;
+    // Nobody may be INSIDE it, or about to be.
     //
     // A task parks on every ABI call a package makes, so the shell can sit
     // halfway through a package's command indefinitely while something else —
@@ -1033,13 +1204,8 @@ bool apps_unload(const char *name) {
     // Refusing is the whole fix, and it is a better answer than unloading
     // carefully would be: the package's code is genuinely still executing, and
     // no amount of tidying up the protection registers makes it safe to free.
-    if (task_app_mem_holder(a->image) >= 0) return false;
-    // Order matters: drop the commands FIRST (while the code they point into is
-    // still mapped), then free the image. The reverse would leave the registry
-    // holding function pointers into freed memory for the moment between.
-    cmd_remove_owner(a->image);
-    unload_image(a);
-    for (int i = 0; i < APPS_MAX; i++) if (&g_apps[i] == a) { g_used[i] = false; break; }
+    if (in_use_locked(i)) return false;
+    unload_locked(i);
     return true;
 }
 
@@ -1048,12 +1214,18 @@ int apps_busy_pid(const char *name) {
     return a ? task_app_mem_holder(a->image) : -1;
 }
 
+bool apps_in_use(const char *name) {
+    TableGuard held;
+    int i = index_of(name);
+    return i >= 0 && in_use_locked(i);
+}
+
 const void *apps_owner_of(const char *name) {
     LoadedApp *a = find(name);
     return a ? a->image : nullptr;
 }
 
-// --- packages that load when used (RPC_APP_F_ON_DEMAND) -----------------------------
+// --- packages that load when used ----------------------------------------------
 //
 // A big package used now and then (browse is 78 KB loaded: its code in RAM when
 // Nova D1 has the flash slot, and a 48 KB page) would otherwise hold that memory
@@ -1062,88 +1234,269 @@ const void *apps_owner_of(const char *name) {
 // originals point into the image being freed), and unloaded. Typing one of them
 // loads it again, runs the command, and unloads it after (apps_demand_*, from
 // shell.cpp's dispatch).
+//
+// EVERY package, since this pass, not only those that set RPC_APP_F_ON_DEMAND.
+// A Pico 2 W an hour into use had greet, bench, probe, tuidemo, httpd and Nova D1
+// resident and idle, and could not find room for an HTTPS connection. One that
+// must stay says RPC_APP_F_RESIDENT; one with neither flag (everything built
+// before) stays for RES_IDLE_MS after a use and then goes; one with a task still
+// running stays until the task ends. core/residency.h has the rules.
 
 // Commands, not packages: websearch brings three, htop and browse two. At 16
 // the seventeenth was dropped without a word and its package unloaded anyway,
 // so `selftest` stopped existing on a board with a dozen packages installed.
-// A package whose commands do not all fit now stays resident instead (see
-// apps_load), and says so.
-#define DEMAND_MAX 32
-struct DemandCmd { char cmd[20]; char help[48]; char pkg[20]; };
-static DemandCmd g_demand[DEMAND_MAX];
-static uint32_t  g_demand_n;
-// The package a demand load is bringing in: launch_loaded keeps that one.
-static char      g_demand_keep[24];
+// A package whose commands do not all fit stays resident instead, and says so.
+//
+// Each entry is one allocation sized to its three strings, made at boot while
+// the heap is whole, so the table costs what the installed packages need rather
+// than a fixed 2.8 KB, and the limit is the pointer array's.
+#define DEMAND_MAX 96
+struct DemandCmd { const char *cmd; const char *help; const char *pkg; };
+static DemandCmd *g_demand[DEMAND_MAX];
+static uint32_t   g_demand_n;
+// Changes to the table. Lookups stay lock-free, as they were: an entry is never
+// changed in place, and a package's entries are only rewritten when what it
+// registers has changed (a reinstall), so the common load for a use touches
+// nothing here.
+static RpcLock    g_demand_lock;
+
+// The load a command is waiting for, on this task (TaskShell::demand_load).
+struct DemandLoad {
+    const char *name;
+    bool        took;       // launch_loaded stored it in use, for this command
+};
 
 bool pkg_load_one(const char *name);        // pkg.cpp: the slot, else the file
 
-// False when its commands do not all fit; nothing of it is noted then.
-static bool demand_note(const LoadedApp &app) {
-    // Forget what this package registered before (a reinstall may have changed it).
-    uint32_t w = 0;
+static bool demand_has(const char *pkg) {
     for (uint32_t i = 0; i < g_demand_n; i++)
-        if (strcmp(g_demand[i].pkg, app.header.name)) g_demand[w++] = g_demand[i];
+        if (g_demand[i] && !strcmp(g_demand[i]->pkg, pkg)) return true;
+    return false;
+}
+
+static void demand_drop_locked(const char *pkg) {
+    uint32_t w = 0;
+    for (uint32_t i = 0; i < g_demand_n; i++) {
+        if (g_demand[i] && !strcmp(g_demand[i]->pkg, pkg)) { free(g_demand[i]); continue; }
+        g_demand[w++] = g_demand[i];
+    }
+    for (uint32_t i = w; i < g_demand_n; i++) g_demand[i] = nullptr;
     g_demand_n = w;
-    uint32_t need = 0;
+}
+
+static DemandCmd *demand_make(const char *cmd, const char *help, const char *pkg) {
+    size_t lc = strlen(cmd) + 1, lh = strlen(help) + 1, lp = strlen(pkg) + 1;
+    DemandCmd *d = (DemandCmd *)malloc(sizeof(DemandCmd) + lc + lh + lp);
+    if (!d) return nullptr;
+    char *p = (char *)(d + 1);
+    memcpy(p, cmd, lc);  d->cmd  = p; p += lc;
+    memcpy(p, help, lh); d->help = p; p += lh;
+    memcpy(p, pkg, lp);  d->pkg  = p;
+    return d;
+}
+
+// Remember the commands `app` registered. False when they do not all fit.
+static bool demand_note(const LoadedApp &app) {
+    LockGuard held(&g_demand_lock);
+    const char *name = app.header.name;
+    // Already noted exactly as registered: the usual case, every load for a use.
+    uint32_t need = 0, same = 0;
     for (uint32_t i = 0; i < cmd_count(); i++) {
         const Command *c = cmd_at(i);
-        if (c && c->owner == app.image) need++;
+        if (!c || c->owner != app.image) continue;
+        need++;
+        for (uint32_t k = 0; k < g_demand_n; k++) {
+            const DemandCmd *d = g_demand[k];
+            if (d && !strcmp(d->pkg, name) && !strcmp(d->cmd, c->name) &&
+                !strcmp(d->help, c->help ? c->help : "")) { same++; break; }
+        }
     }
+    uint32_t have = 0;
+    for (uint32_t k = 0; k < g_demand_n; k++)
+        if (g_demand[k] && !strcmp(g_demand[k]->pkg, name)) have++;
+    if (need && same == need && have == need) return true;
+
+    demand_drop_locked(name);
     if (g_demand_n + need > DEMAND_MAX) return false;
     for (uint32_t i = 0; i < cmd_count(); i++) {
         const Command *c = cmd_at(i);
         if (!c || c->owner != app.image) continue;
-        DemandCmd &d = g_demand[g_demand_n++];
-        snprintf(d.cmd, sizeof(d.cmd), "%s", c->name);
-        snprintf(d.help, sizeof(d.help), "%s", c->help ? c->help : "");
-        snprintf(d.pkg, sizeof(d.pkg), "%s", app.header.name);
+        DemandCmd *d = demand_make(c->name, c->help ? c->help : "", name);
+        if (!d) { demand_drop_locked(name); return false; }
+        g_demand[g_demand_n++] = d;
     }
     return true;
 }
 
+// The package is gone from the device (pkg remove): its commands are no longer
+// something typing can bring back.
+void apps_demand_forget(const char *pkg) {
+    if (!pkg) return;
+    LockGuard held(&g_demand_lock);
+    demand_drop_locked(pkg);
+}
+
+static ResState state_of(int i) {
+    ResState s;
+    s.resident_flag  = (g_apps[i].header.flags & RPC_APP_F_RESIDENT) != 0;
+    s.on_demand_flag = (g_apps[i].header.flags & RPC_APP_F_ON_DEMAND) != 0;
+    s.can_reload     = demand_has(g_apps[i].header.name);
+    s.has_commands   = s.can_reload;
+    for (uint32_t k = 0; !s.has_commands && k < cmd_count(); k++) {
+        const Command *c = cmd_at(k);
+        if (c && c->owner == g_apps[i].image) s.has_commands = true;
+    }
+    s.in_use         = in_use_locked(i);
+    s.last_used_ms   = g_use[i].last_ms;
+    s.bytes          = g_apps[i].bytes_allocated;
+    return s;
+}
+
+static bool use_begin_index(int i) {
+    if (i < 0) return false;
+    g_use[i].uses++;
+    return true;
+}
+
+// A command of a resident package is about to run: count it in.
+bool apps_use_begin(const void *owner, char *pkg, uint32_t cap) {
+    if (!owner) return false;
+    TableGuard held;
+    for (int i = 0; i < APPS_MAX; i++) {
+        if (!g_used[i] || g_apps[i].image != owner) continue;
+        use_begin_index(i);
+        snprintf(pkg, cap, "%s", g_apps[i].header.name);
+        return true;
+    }
+    return false;
+}
+
+static bool use_begin_name(const char *name) {
+    TableGuard held;
+    return use_begin_index(index_of(name));
+}
+
+// The command has returned. An RPC_APP_F_ON_DEMAND package goes now; one with no
+// flag waits for the quiet-time sweep.
+void apps_use_end(const char *pkg) {
+    if (!pkg || !pkg[0]) return;
+    task_shell()->unboxed_ok = nullptr;
+    bool released = false;
+    {
+        TableGuard held;
+        int i = index_of(pkg);
+        if (i < 0) return;
+        if (g_use[i].uses) g_use[i].uses--;
+        g_use[i].last_ms = task_now_ms();
+        ResState st = state_of(i);
+        if (res_after_use(&st)) { unload_locked(i); released = true; }
+    }
+    // And the sandbox stacks its run left pooled: they would otherwise sit
+    // inside the hole the package leaves, which is exactly where its next load
+    // wants to go.
+    if (released) apps_pool_reclaim();
+}
+
+// Unload the idle package that matters least. The bytes it held, or 0 when no
+// package may go.
+uint32_t apps_evict_one(void) {
+    char name[24] = "";
+    uint32_t bytes = 0;
+    {
+        TableGuard held;
+        ResState st[APPS_MAX];
+        int idx[APPS_MAX], n = 0;
+        for (int i = 0; i < APPS_MAX; i++)
+            if (g_used[i]) { st[n] = state_of(i); idx[n++] = i; }
+        int v = res_pick_victim(st, n, task_now_ms());
+        if (v < 0) return 0;
+        snprintf(name, sizeof(name), "%s", g_apps[idx[v]].header.name);
+        bytes = g_apps[idx[v]].bytes_allocated;
+        unload_locked(idx[v]);
+    }
+    log_addf(LOG_K_INFO, "apps: unloaded idle '%s' (%u KB) to make room",
+             name, (unsigned)((bytes + 1023) / 1024));
+    return bytes ? bytes : 1;
+}
+
+// One step of making room for an allocation that failed: the stacks and heaps
+// kept for packages first, then one idle package. False when there was nothing
+// left to give back. Callers retry their allocation after each step.
+bool apps_make_room_step(void) {
+    if (apps_pool_reclaim()) return true;
+    return apps_evict_one() != 0;
+}
+
+void apps_pool_release_idle(uint32_t now_ms);
+
+// From the console's prompt while nobody is typing (shell.cpp), at most once a
+// second: packages unused for long enough go back to being files, and the
+// stacks and heaps kept for a task that has stopped running packages go back to
+// the heap.
+void apps_housekeep(void) {
+    static uint32_t s_last;        // a rate limit only; a lost update costs a second
+    uint32_t now = task_now_ms();
+    if ((uint32_t)(now - s_last) < 1000u) return;
+    s_last = now;
+    apps_pool_release_idle(now);
+    for (int guard = 0; guard < APPS_MAX; guard++) {
+        char name[24] = "";
+        {
+            TableGuard held;
+            for (int i = 0; i < APPS_MAX; i++) {
+                if (!g_used[i]) continue;
+                ResState st = state_of(i);
+                if (!res_idle_due(&st, now)) continue;
+                snprintf(name, sizeof(name), "%s", g_apps[i].header.name);
+                unload_locked(i);
+                break;
+            }
+        }
+        if (!name[0]) break;     // not logged: it happens after every use
+    }
+}
+
 bool apps_demand_load(const char *cmd, char *pkg, uint32_t cap) {
     if (!cmd) return false;
-    const DemandCmd *hit = nullptr;
-    for (uint32_t i = 0; i < g_demand_n; i++)
-        if (!strcmp(g_demand[i].cmd, cmd)) { hit = &g_demand[i]; break; }
-    if (!hit) return false;
-    snprintf(pkg, cap, "%s", hit->pkg);
-    if (apps_resident(hit->pkg)) return true;        // a run already has it
-    snprintf(g_demand_keep, sizeof(g_demand_keep), "%s", hit->pkg);
-    bool ok = pkg_load_one(hit->pkg);
+    char name[24] = "";
+    for (uint32_t i = 0; i < g_demand_n; i++) {
+        const DemandCmd *d = g_demand[i];
+        if (d && !strcmp(d->cmd, cmd)) { snprintf(name, sizeof(name), "%s", d->pkg); break; }
+    }
+    if (!name[0]) return false;
+    snprintf(pkg, cap, "%s", name);
+    if (use_begin_name(name)) return true;          // loaded already: one more use
+
+    DemandLoad dl{name, false};
+    void *prev = task_shell()->demand_load;
+    task_shell()->demand_load = &dl;
+    bool ok = pkg_load_one(name);
     // The load needs its halves (and, for the parse, the loader's 21 KB of
     // working buffers) at once. Pooled sandbox stacks left by the last run sit in
     // the middle of the hole the package itself left, so the second run of a
-    // 56 KB-data package failed with 159 KB free. Give them back and try again.
-    if (!ok && apps_pool_reclaim()) ok = pkg_load_one(hit->pkg);
-    g_demand_keep[0] = 0;
-    if (!ok || !apps_resident(pkg)) {
-        out_err("'%s' could not be loaded for '%s'%s.", pkg, cmd,
-                ok ? "" : " (not enough memory in one piece?)");
+    // 56 KB-data package failed with 159 KB free. Give them back, then idle
+    // packages one at a time, trying again after each.
+    for (int k = 0; !ok && k < APPS_MAX && apps_make_room_step(); k++)
+        ok = pkg_load_one(name);
+    task_shell()->demand_load = prev;
+    // Another task loaded it in the same moment and stored its copy first.
+    if (ok && !dl.took) ok = use_begin_name(name);
+    if (!ok) {
+        pkg[0] = 0;                                  // no use held: nothing to end
+        out_err("'%s' could not be loaded for '%s' (not enough memory in one piece?).",
+                name, cmd);
         return false;
     }
     return true;
 }
 
-void apps_demand_release(const char *pkg) {
-    if (!pkg || !pkg[0]) return;
-    // Only a package this mechanism manages; and not while anything is inside it
-    // (apps_unload refuses that itself).
-    for (uint32_t i = 0; i < g_demand_n; i++)
-        if (!strcmp(g_demand[i].pkg, pkg)) {
-            // And the sandbox stacks its run left pooled: they would otherwise
-            // sit inside the hole the package leaves, which is exactly where its
-            // next load wants to go.
-            if (apps_unload(pkg)) apps_pool_reclaim();
-            return;
-        }
-}
+void apps_demand_release(const char *pkg) { apps_use_end(pkg); }
 
 bool apps_demand_at(uint32_t i, const char **cmd, const char **help, const char **pkg) {
-    if (i >= g_demand_n) return false;
-    if (cmd)  *cmd  = g_demand[i].cmd;
-    if (help) *help = g_demand[i].help;
-    if (pkg)  *pkg  = g_demand[i].pkg;
+    if (i >= g_demand_n || !g_demand[i]) return false;
+    if (cmd)  *cmd  = g_demand[i]->cmd;
+    if (help) *help = g_demand[i]->help;
+    if (pkg)  *pkg  = g_demand[i]->pkg;
     return true;
 }
 
@@ -1190,10 +1543,17 @@ static int launch_loaded(LoadedApp *appp, int arg, bool quiet, uint32_t before) 
     // back — and free() writes its own bookkeeping into a block it is
     // reclaiming, which a read-only region would fault on.
     bb_note_phase("entering app_main");
-    int ret = app_run(&app, app.entry, arg);
+    bool refused = false;
+    int ret = app_run_checked(&app, app.entry, arg, &refused);
     bb_note_phase("app_main returned");
     task_shell()->app = prev_app;
     api_set_current_app(nullptr);
+    if (refused) {
+        // No sandbox could be had and none was agreed to go without: app_main
+        // never ran, so there is nothing of it to keep. The reason is on screen.
+        unload_image(appp);
+        return -1;
+    }
 
     // Resident iff it registered a command owned by its image.
     bool resident = false;
@@ -1204,24 +1564,40 @@ static int launch_loaded(LoadedApp *appp, int arg, bool quiet, uint32_t before) 
         if (ci && ci->owner == app.image) { resident = true; break; }
     }
 
+    // Is this the load a command is waiting for (apps_demand_load, this task)?
+    DemandLoad *dl = (DemandLoad *)task_shell()->demand_load;
+    bool for_use = dl && !strcmp(dl->name, app.header.name);
+    // A task it started in app_main is still to run, or running: its code must
+    // stay, whatever else is decided here.
+    bool busy = pkg_tasks_pending(app.image) || task_app_mem_holder(app.image) >= 0;
+
     // Loaded only while used: note its commands and give the memory back, unless
-    // this IS the load for a use.
-    bool demand = resident && (app.header.flags & RPC_APP_F_ON_DEMAND) &&
-                  strcmp(g_demand_keep, app.header.name) != 0;
-    if (demand && !demand_note(app)) {
+    // this IS the load for a use, it asked to stay, or a task of its is running.
+    bool noted = resident && demand_note(app);
+    if (resident && !noted)
         // No room to remember its commands: keep it loaded rather than lose them.
         log_addf(LOG_K_WARN, "pkg: %s stays loaded: the table of commands that load when used is full",
                  app.header.name);
-        demand = false;
-    }
+    bool demand = noted && !for_use && !busy && !(app.header.flags & RPC_APP_F_RESIDENT);
     if (demand) {
         cmd_remove_owner(app.image);
         unload_image(&app);
         if (!quiet) out_ok("Package '%s' ready; it loads while its command runs.", app.header.name);
         return ret;
     }
+    if (!resident && busy) {
+        // Registered nothing but left a task running in its code (a package
+        // that only starts a worker). Freeing it here pulled the code out from
+        // under that task. Kept until the task ends; apps_housekeep then
+        // unloads it, since it has no command to bring it back by.
+        if (!store_in_use(&app, 0)) {
+            log_addf(LOG_K_WARN, "pkg: %s left a task running and the package table is full", app.header.name);
+        }
+        return ret;
+    }
     if (resident) {
-        if (apps_store(&app)) {
+        if (store_in_use(&app, for_use ? 1 : 0)) {
+            if (for_use) dl->took = true;
             if (!quiet) out_ok("Package '%s' loaded.", app.header.name);
         } else {
             // Table full or already loaded: pull the commands back rather than
@@ -1356,27 +1732,53 @@ uint32_t apps_memory_report(void) {
     return total;
 }
 
-static int cmd_apps(int, char **) {
+static int cmd_apps(int argc, char **argv) {
+    bool verbose = argc > 1 && !strcmp(argv[1], "-v");
     int n = 0;
+    uint32_t now = task_now_ms();
     for (int i = 0; i < APPS_MAX; i++) {
         if (!g_used[i]) continue;
-        out_multi("  %s%-16s%s %u B", C_CYAN, g_apps[i].header.name, C_RESET,
-                  (unsigned)g_apps[i].bytes_allocated);
+        const LoadedApp &a = g_apps[i];
+        ResState st;
+        {
+            TableGuard held;
+            st = state_of(i);
+        }
+        // Why it is still here, which is the first question about a loaded package.
+        char why[48];
+        if (st.resident_flag)                snprintf(why, sizeof(why), "stays loaded (its choice)");
+        else if (st.in_use)                  snprintf(why, sizeof(why), "in use");
+        else if (!res_evictable(&st))        snprintf(why, sizeof(why), "stays loaded");
+        else if (res_idle_due(&st, now))     snprintf(why, sizeof(why), "unloads now");
+        else snprintf(why, sizeof(why), "unloads in %us",
+                      (unsigned)((RES_IDLE_MS - (now - st.last_used_ms) + 999u) / 1000u));
+        out_multi("  %s%-16s%s %6u B  %s%s%s", C_CYAN, a.header.name, C_RESET,
+                  (unsigned)a.bytes_allocated, C_GRAY, why, C_RESET);
+        if (verbose) {
+            // The code is in RAM only when it was copied there; a package running
+            // from the flash slot has no image allocation (image_raw is null).
+            bool in_flash = a.image && !a.image_raw;
+            out_multi("      code+rodata %6u B %s   data+bss+GOT %6u B   veneers in RAM %u of %u B",
+                      (unsigned)a.text_size, in_flash ? "in flash" : "in RAM  ",
+                      (unsigned)a.data_size, (unsigned)a.veneers_used, (unsigned)a.veneer_size);
+        }
         n++;
     }
     if (!n) out_multi("  (no packages loaded)");
     // Installed, and loaded only while one of their commands runs.
     for (uint32_t i = 0; i < g_demand_n; i++) {
+        const DemandCmd *di = g_demand[i];
+        if (!di) continue;
         bool first = true;
-        for (uint32_t j = 0; j < i; j++) if (!strcmp(g_demand[j].pkg, g_demand[i].pkg)) first = false;
-        if (!first || apps_resident(g_demand[i].pkg)) continue;
+        for (uint32_t j = 0; j < i; j++) if (g_demand[j] && !strcmp(g_demand[j]->pkg, di->pkg)) first = false;
+        if (!first || apps_resident(di->pkg)) continue;
         char cmds[80] = "";
         for (uint32_t j = i; j < g_demand_n; j++) {
-            if (strcmp(g_demand[j].pkg, g_demand[i].pkg)) continue;
+            if (!g_demand[j] || strcmp(g_demand[j]->pkg, di->pkg)) continue;
             size_t l = strlen(cmds);
-            snprintf(cmds + l, sizeof(cmds) - l, "%s%s", l ? ", " : "", g_demand[j].cmd);
+            snprintf(cmds + l, sizeof(cmds) - l, "%s%s", l ? ", " : "", g_demand[j]->cmd);
         }
-        out_multi("  %s%-16s%s %sloads when used: %s%s", C_CYAN, g_demand[i].pkg, C_RESET, C_GRAY, cmds, C_RESET);
+        out_multi("  %s%-16s%s %sloads when used: %s%s", C_CYAN, di->pkg, C_RESET, C_GRAY, cmds, C_RESET);
     }
     return 0;
 }
@@ -1393,7 +1795,14 @@ static int cmd_unload(int argc, char **argv) {
         out_multi("  Let it finish, or stop it with 'kill %d'.", busy);
         return 1;
     }
-    if (!apps_unload(argv[1])) { out_err("Not loaded: %s", argv[1]); return 1; }
+    if (!apps_unload(argv[1])) {
+        if (!apps_resident(argv[1])) { out_err("Not loaded: %s", argv[1]); return 1; }
+        // Loaded, nobody inside it, and still refused: a task it started has not
+        // ended, or a command of its is on its way in.
+        out_err("'%s' is in use (a task it started is still running).", argv[1]);
+        out_multi("  It unloads by itself once that ends; 'ps' shows the task.");
+        return 1;
+    }
     out_ok("Unloaded %s.", argv[1]);
     return 0;
 }
@@ -1413,7 +1822,7 @@ static void load_give(void) { lock_release(&g_load_lock); }
 void apps_register(void) {
     loader_set_lock(load_take, load_give);
     static const Command cmds[] = {
-        {"apps",   "list resident packages", cmd_apps,   nullptr},
+        {"apps",   "list loaded packages (-v: what each holds)", cmd_apps, nullptr},
         {"unload", "unload a package",        cmd_unload, nullptr, LEVEL_ADMIN},
     };
     for (const auto &c : cmds) cmd_register(&c);
@@ -1591,7 +2000,7 @@ uint32_t apps_commands_of(const char *name, char *out, uint32_t cap) {
         n++;
     };
     for (uint32_t i = 0; i < g_demand_n; i++)
-        if (!strcmp(g_demand[i].pkg, name)) add(g_demand[i].cmd);
+        if (g_demand[i] && !strcmp(g_demand[i]->pkg, name)) add(g_demand[i]->cmd);
     LoadedApp *a = find(name);
     if (a) {
         for (uint32_t i = 0; i < cmd_count(); i++) {
