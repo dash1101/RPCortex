@@ -930,6 +930,9 @@ static void load_cb(void *, const char *name, const char *) {
     if (v && v->status == PKGSLOT_OK) {
         if (apps_launch_pic(pkgslot_blob(v->base), &v->m, 0, /*quiet*/true) >= 0)
             return;
+        // Refused for want of a sandbox, and already said so: the file would be
+        // refused the same way, after asking again.
+        if (apps_load_refused()) return;
         // It was there and it would not load. Not silent: the package is about to
         // cost three times the RAM it was supposed to, and this is the only line
         // that would ever say why.

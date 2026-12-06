@@ -890,8 +890,11 @@ static int run_one(char *seg, bool *sudo_ran) {
     } demand;
     if (c && c->owner && !apps_use_begin(c->owner, demand.pkg, sizeof(demand.pkg)))
         c = nullptr;           // unloaded since the lookup: load it again below
-    if (!c && apps_demand_load(argv[0], demand.pkg, sizeof(demand.pkg)))
-        c = cmd_resolve_copy(argv[0], &ref) ? &ref.cmd : nullptr;
+    if (!c) {
+        int dl = apps_demand_load(argv[0], demand.pkg, sizeof(demand.pkg));
+        if (dl < 0) return 1;            // said why already
+        if (dl > 0) c = cmd_resolve_copy(argv[0], &ref) ? &ref.cmd : nullptr;
+    }
     if (!c) {
         // A bare path to a script runs it, as it did on v1. Checked before the
         // error so `/os/setup.rps` works the way people already expect.

@@ -57,7 +57,12 @@ bool apps_unload(const char *name);
 // RPC_APP_F_RESIDENT (core/residency.h has when each goes).
 // `cmd` is one of theirs, not loaded: load its package now (true when the
 // command can now be resolved), writing the package's name to `pkg`.
-bool apps_demand_load(const char *cmd, char *pkg, uint32_t cap);
+// 1: loaded (and counted in, so apps_use_end must follow). 0: not such a
+// command. -1: it is, and could not be loaded; the reason was already printed.
+int apps_demand_load(const char *cmd, char *pkg, uint32_t cap);
+// The load for a command on this task was refused for want of a sandbox (and
+// the person was told): pkg.cpp does not then try the file after the slot.
+bool apps_load_refused(void);
 // The command has returned: unload the package again (unless something is
 // still inside it).
 void apps_demand_release(const char *pkg);

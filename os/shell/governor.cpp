@@ -173,10 +173,15 @@ static void gov_step(void) {
 // GOV_SETTLE_MS of quiet, so the faster look costs nothing in flapping.
 #define GOV_STEP_MS 250
 
+// net.cpp's, on a board with Wi-Fi: the link watch, which needs core 0 and a
+// tick, and used to have a task and an 8 KB stack of its own for that.
+__attribute__((weak)) void net_watch_tick(void) {}
+
 static int gov_task(void *) {
     for (;;) {
         task_sleep_ms(GOV_STEP_MS);
         gov_step();
+        net_watch_tick();
     }
 }
 
@@ -189,8 +194,10 @@ void governor_start(void) {
 #else
     // A W board reads the power source through the radio driver (net_power_source),
     // and that path is deep: 1.5 of 2 KB measured on a Pico W, which has no stack
-    // guard to catch the rest. 3 KB there.
-    const uint32_t stack = TASK_STACK_MIN + 1024;
+    // guard to catch the rest. And it watches the Wi-Fi link (net_watch_tick),
+    // another call into the driver, after the governor's own step rather than
+    // inside it. 4 KB there; the watcher's own task had 8.
+    const uint32_t stack = TASK_STACK_MIN + 2048;
 #endif
     task_spawn("governor", "(kernel)", gov_task, nullptr, stack, AFFINITY_CORE0);
 }

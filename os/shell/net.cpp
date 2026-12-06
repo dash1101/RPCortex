@@ -958,57 +958,81 @@ void net_autoconnect_report(void) {
 #define WATCH_MAX_MS  60000u
 static uint32_t g_backoff_ms;
 
+// The boot join, on a task of its own, which ends when the join does.
+//
+// It used to stay for the life of the device, asleep five seconds at a time on
+// an 8 KB stack, to watch the link. On a Pico W that stack was a twelfth of the
+// heap, and the heap was what HTTPS could not find beside one SSH session. The
+// watching is net_watch_tick now, a few lines run from the governor's tick; a
+// task is started only when there is a join to do.
+static volatile bool g_watching;        // the boot join has finished: watch from now
+static volatile bool g_rejoining;       // a rejoin task is running
+static uint32_t      g_watch_next_ms;   // when the link is next looked at
+static uint32_t      g_rejoin_at_ms;    // 0, or when to rejoin a link found down
+
 static int autoconnect_task(void *) {
     bool ok = wifi_autoconnect(/*quiet*/true, /*persist*/true) == 0;
     g_join_ok = ok;
     g_join_done = true;
+    g_watching = true;
+    return ok ? 0 : 1;
+}
 
-    // --- and then WATCH it, which is the part that was missing entirely -----
-    //
-    // There was exactly one join attempt in the whole life of the device. No
-    // link callback, no poll, no retry. So the first time the access point
-    // deauthenticated — a reboot, a roam, a moment of interference — the
-    // driver brought its own link down, and nothing above it ever found out.
-    // The device sat offline until somebody typed `wifi connect` again, while
-    // net_is_connected() went on answering yes from a cache that is only
-    // written by a join.
-    //
-    // This task now stays for the life of the device instead of returning.
-    //
-    // The checkpoint is reset here so that a hang hours later is not reported
-    // as one in whichever driver call the boot join last made. From this point
-    // the task is asleep almost all of the time, and "watching" says so.
-    join_phase("wifi watching");
-    for (;;) {
-        task_sleep_ms(WATCH_IDLE_MS);
-        if (task_should_stop()) break;
-        if (strcmp(reg_get("WiFi.Auto", "false"), "true") != 0) continue;
-        if (!g_radio_up) continue;
+static int rejoin_task(void *) {
+    out_infop("wifi", "The link went down; rejoining.");
+    wifi_autoconnect(/*quiet*/true, /*persist*/false);
+    g_rejoining = false;
+    return 0;
+}
 
-        // TRY the lock, never wait for it. A scan holds it for fifteen seconds
-        // and a download for as long as the download takes; queueing behind
-        // either would mean the watchdog fires minutes after the link died, and
-        // would put this task inside a critical section for the duration.
-        if (!lock_try(&g_net_op)) continue;
-        status_refresh();
-        bool up = g_status.link == CYW43_LINK_UP;
-        lock_release(&g_net_op);
+// --- and WATCH it, which was missing entirely once ---------------------------
+//
+// There was exactly one join attempt in the whole life of the device. No link
+// callback, no poll, no retry. So the first time the access point
+// deauthenticated — a reboot, a roam, a moment of interference — the driver
+// brought its own link down, and nothing above it ever found out. The device
+// sat offline until somebody typed `wifi connect` again, while
+// net_is_connected() went on answering yes from a cache that is only written by
+// a join.
+//
+// Called every quarter second from the governor (core 0, where the radio was
+// started); it looks every WATCH_IDLE_MS. A link found down is rejoined after a
+// backoff, on a task of its own that ends with the join.
+void net_watch_tick(void) {
+    if (!g_watching || g_rejoining) return;
+    uint32_t now = task_now_ms();
+    if ((int32_t)(now - g_watch_next_ms) < 0) return;
+    g_watch_next_ms = now + WATCH_IDLE_MS;
+    if (strcmp(reg_get("WiFi.Auto", "false"), "true") != 0) { g_rejoin_at_ms = 0; return; }
+    if (!g_radio_up) return;
 
-        if (up) { g_backoff_ms = 0; continue; }
+    // TRY the lock, never wait for it. A scan holds it for fifteen seconds and a
+    // download for as long as the download takes; queueing behind either would
+    // stall the governor with it.
+    if (!lock_try(&g_net_op)) return;
+    status_refresh();
+    bool up = g_status.link == CYW43_LINK_UP;
+    lock_release(&g_net_op);
 
-        // Back off, because an access point that is genuinely gone should not
-        // have the radio scanning for it every five seconds forever — that is
-        // the battery and the airtime spent on a question already answered.
+    if (up) { g_backoff_ms = 0; g_rejoin_at_ms = 0; return; }
+
+    // Back off, because an access point that is genuinely gone should not have
+    // the radio scanning for it every five seconds forever — that is the
+    // battery and the airtime spent on a question already answered.
+    if (!g_rejoin_at_ms) {
         if (g_backoff_ms < WATCH_IDLE_MS) g_backoff_ms = WATCH_IDLE_MS;
         else if (g_backoff_ms < WATCH_MAX_MS) g_backoff_ms *= 2;
         if (g_backoff_ms > WATCH_MAX_MS) g_backoff_ms = WATCH_MAX_MS;
-        task_sleep_ms(g_backoff_ms);
-        if (task_should_stop()) break;
-
-        out_infop("wifi", "The link went down; rejoining.");
-        wifi_autoconnect(/*quiet*/true, /*persist*/false);
+        g_rejoin_at_ms = (now + g_backoff_ms) | 1u;
+        return;
     }
-    return ok ? 0 : 1;
+    if ((int32_t)(now - g_rejoin_at_ms) < 0) return;
+    g_rejoin_at_ms = 0;
+    g_rejoining = true;
+    // CORE0, for the reason the boot join is (net_autoconnect).
+    if (task_spawn("wifi-join", "(kernel)", rejoin_task, nullptr,
+                   TASK_STACK_NET, AFFINITY_CORE0) < 0)
+        g_rejoining = false;            // no room for a task now: the next look tries again
 }
 
 void net_autoconnect(void) {

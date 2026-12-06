@@ -685,9 +685,11 @@ static int cmd_sreboot(int, char **) {
 //
 // The situation that matters (a board an hour into use with 100 KB free and no
 // 24 KB block) takes an hour to reach by accident. This reaches it in a second:
-// every free byte is taken in <KB> pieces with a small pin after each, then the
-// pieces are freed and the pins kept, so the free total barely moves and the
-// largest block becomes <KB>. `off` frees the pins. Sudo, and a test aid only.
+// the free heap is taken in <KB> blocks, one after another, and each is then
+// shrunk in place to a 32-byte pin. The rest of each block goes back to the heap
+// but cannot join its neighbour, because the next pin is in the way. So the free
+// total barely moves and the largest block becomes <KB>. `off` frees the pins.
+// Sudo, and a test aid only.
 static void  **g_frag_pins;
 static uint32_t g_frag_n;
 static RpcLock  g_frag_lock;
@@ -710,24 +712,28 @@ static int cmd_memfrag(int argc, char **argv) {
     uint32_t kb = (uint32_t)atoi(argv[1]);
     if (kb < 1 || kb > 256) { out_err("Between 1 and 256 KB."); return 1; }
     frag_release();
-    const uint32_t cap = 512;
+    const uint32_t cap = 1024;
     g_frag_pins = (void **)calloc(cap, sizeof(void *));
-    void **holes = (void **)calloc(cap, sizeof(void *));
-    if (!g_frag_pins || !holes) { free(holes); frag_release(); out_err("No memory to start."); return 1; }
-    uint32_t nh = 0;
-    while (g_frag_n < cap && nh < cap) {
-        void *h = malloc(kb * 1024u);
-        if (!h) break;
-        void *pin = malloc(16);
-        if (!pin) { free(h); break; }
-        holes[nh++] = h;
-        g_frag_pins[g_frag_n++] = pin;
+    if (!g_frag_pins) { out_err("No memory to start."); return 1; }
+    // One block more than a hole, so the pin and the hole together are one block.
+    const uint32_t step = kb * 1024u + 64u;
+    while (g_frag_n < cap) {
+        void *b = malloc(step);
+        if (!b) break;
+        g_frag_pins[g_frag_n++] = b;
     }
-    for (uint32_t i = 0; i < nh; i++) free(holes[i]);
-    free(holes);
+    uint32_t moved = 0;
+    for (uint32_t i = 0; i < g_frag_n; i++) {
+        // Shrinking never moves a block in newlib's allocator; if it ever did,
+        // the old pointer is no longer ours, so keep whichever it returned.
+        void *p = realloc(g_frag_pins[i], 32);
+        if (p && p != g_frag_pins[i]) moved++;
+        if (p) g_frag_pins[i] = p;
+    }
     out_ok("%u holes of %u KB, pinned apart. Free %u KB, largest block %u KB. 'memfrag off' undoes it.",
-           (unsigned)nh, (unsigned)kb, (unsigned)(heap_free() / 1024),
+           (unsigned)g_frag_n, (unsigned)kb, (unsigned)(heap_free() / 1024),
            (unsigned)(largest_block() / 1024));
+    if (moved) out_warn("%u of them moved when shrunk; the holes may have joined.", (unsigned)moved);
     return 0;
 }
 

@@ -285,6 +285,14 @@ static bool is_stock(const mbedtls_x509_crt *c) {
 // DEVICE-UNCONFIRMED: this message itself; the heap ran out earlier, in the
 // handshake, on every attempt to provoke it.
 static volatile bool g_ca_oom;
+// A built-in root WAS found for the chain this handshake. If the chain then still
+// comes out untrusted, the root's signature check failed, and with a root this
+// board ships that is the bignum arithmetic running out of memory (an RSA-4096
+// root, ISRG Root X1, needs several KB of it at once), not a forged chain. Seen on
+// a Pico W with an SSH session open: 41 KB free, "does not lead to a root this
+// board trusts" for raw.githubusercontent.com, which verified seconds later over
+// the console with 48 KB free. Reset at every open, as g_ca_oom is.
+static volatile bool g_ca_found;
 
 static int ca_lookup(void *, mbedtls_x509_crt const *child, mbedtls_x509_crt **out) {
     mbedtls_x509_crt *chain = nullptr;
@@ -301,7 +309,12 @@ static int ca_lookup(void *, mbedtls_x509_crt const *child, mbedtls_x509_crt **o
         const StockCa &r = stock_ca[i];
         if (r.subj_len != want_n || memcmp(r.der + r.subj_off, want, want_n)) continue;
         if (!take()) { g_ca_oom = true; break; }
-        if (mbedtls_x509_crt_parse_der_nocopy(chain, r.der, r.len) == MBEDTLS_ERR_X509_ALLOC_FAILED) g_ca_oom = true;
+        // A built-in root always parses (cacerts_test parses every one on the
+        // host), so any failure here is memory. Only ALLOC_FAILED was counted, and
+        // a shortage deeper down comes back as an ASN.1 error added to a
+        // format error: a Pico W with one SSH session open said "its certificate
+        // does not lead to a root this board trusts" about raw.githubusercontent.com.
+        if (mbedtls_x509_crt_parse_der_nocopy(chain, r.der, r.len) != 0) g_ca_oom = true;
     }
     for (const mbedtls_x509_crt *e = g_extra; e && e->raw.p; e = e->next) {
         if (e->subject_raw.len != want_n || memcmp(e->subject_raw.p, want, want_n)) continue;
@@ -310,6 +323,7 @@ static int ca_lookup(void *, mbedtls_x509_crt const *child, mbedtls_x509_crt **o
     }
     // A chain whose parses all failed is no candidate at all.
     if (chain && !chain->raw.p) { mbedtls_x509_crt_free(chain); mbedtls_free(chain); chain = nullptr; }
+    if (chain) g_ca_found = true;
     *out = chain;
     return 0;
 }
@@ -514,6 +528,7 @@ static int lw_open_once(void *ctx, const char *host, uint16_t port, bool tls, bo
         conn_detach(c);
         memset(c, 0, sizeof(*c));
         g_ca_oom = false;
+        g_ca_found = false;
         c->tls = tls;
         c->free_at_open = heap_free();
         c->gen = net_radio_gen();
@@ -650,7 +665,9 @@ static void nomem_reason(char *out, unsigned cap) {
 static int lw_open(void *ctx, const char *host, uint16_t port, bool tls) {
     int r = lw_open_resumed(ctx, host, port, tls);
     for (int k = 0; k < 16; k++) {
-        bool short_of_memory = r == HTTP_OPEN_NOMEM || (r != 0 && g_ca_oom);
+        bool untrusted_with_root = r != 0 && g_ca_found &&
+                                   (((TcpConn *)ctx)->verify_flags & MBEDTLS_X509_BADCERT_NOT_TRUSTED);
+        bool short_of_memory = r == HTTP_OPEN_NOMEM || (r != 0 && g_ca_oom) || untrusted_with_root;
         if (!short_of_memory || intr_check()) break;
         if (k == 0) {
             char why[120];
@@ -838,6 +855,12 @@ void http_net_last_detail(char *out, unsigned cap) {
         case -11:  why = "the peer aborted"; break;                // ERR_ABRT
         case -1:   why = "out of memory in the network stack"; break;
         default:   why = "lwIP error"; break;
+    }
+    if (g_conn.tls && (g_conn.verify_flags & MBEDTLS_X509_BADCERT_NOT_TRUSTED) && !g_ca_oom && g_ca_found) {
+        snprintf(out, cap, "refused the server: the board has the root its chain names, but the "
+                 "signature check failed (%u KB free; usually too little memory for it). Nothing was sent",
+                 (unsigned)(heap_free() / 1024));
+        return;
     }
     if (g_conn.tls && (g_conn.verify_flags & MBEDTLS_X509_BADCERT_NOT_TRUSTED) && g_ca_oom) {
         snprintf(out, cap, "refused the server: the board trusts its root but had too little memory to read it "

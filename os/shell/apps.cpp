@@ -826,13 +826,12 @@ static SbxAsk sbx_who(void *c) {
 static bool sbx_ask(void *c) {
     SbxCtx *x = (SbxCtx *)c;
     const char *n = x->app->header.name;
-    out_warnp("apps", "There is not enough memory to give '%s' its sandbox, even after "
-                      "unloading the packages nobody was using.", n);
+    out_warnp("apps", "No memory for the sandbox of '%s', even after unloading idle packages.", n);
     out_multi("  The sandbox keeps a package inside its own memory: it cannot read or change");
     out_multi("  the system's memory, other programs, or files it was not given. Without it,");
     out_multi("  '%s' runs with the operating system's full privileges.", n);
     char q[64], a[8];
-    snprintf(q, sizeof(q), "  Run %s without its sandbox? [y/N] ", n);
+    snprintf(q, sizeof(q), "  Run %s without its sandbox? [y/N]", n);
     apps_read_answer(q, a, sizeof(a));
     return sbx_answer_is_yes(a);
 }
@@ -864,11 +863,9 @@ static int sandbox_get(const LoadedApp *app, SandboxAlloc *sa, TaskAppMem *m, bo
             out_errp("apps", "'%s' asked for a task and there was no memory to "
                              "sandbox it, so it was not started.", app->header.name);
         else if (sbx_who(&x) == SBX_ASK_PERSON)
-            out_errp("apps", "'%s' was not run: there is not enough memory for its sandbox.",
-                     app->header.name);
+            out_errp("apps", "'%s' was not run: no memory for its sandbox.", app->header.name);
         else
-            out_errp("apps", "'%s' was not run: there is not enough memory for its sandbox, "
-                             "and nobody here to ask about running it without one.",
+            out_errp("apps", "'%s' was not run: no memory for its sandbox, and nobody to ask.",
                      app->header.name);
         if (!require_sandbox)
             out_multi("  'freeup' shows what is holding memory; 'meminfo -v' how it is split up.");
@@ -1264,6 +1261,7 @@ static RpcLock    g_demand_lock;
 struct DemandLoad {
     const char *name;
     bool        took;       // launch_loaded stored it in use, for this command
+    bool        refused;    // no sandbox for its app_main, and that was said
 };
 
 bool pkg_load_one(const char *name);        // pkg.cpp: the slot, else the file
@@ -1456,18 +1454,18 @@ void apps_housekeep(void) {
     }
 }
 
-bool apps_demand_load(const char *cmd, char *pkg, uint32_t cap) {
-    if (!cmd) return false;
+int apps_demand_load(const char *cmd, char *pkg, uint32_t cap) {
+    if (!cmd) return 0;
     char name[24] = "";
     for (uint32_t i = 0; i < g_demand_n; i++) {
         const DemandCmd *d = g_demand[i];
         if (d && !strcmp(d->cmd, cmd)) { snprintf(name, sizeof(name), "%s", d->pkg); break; }
     }
-    if (!name[0]) return false;
+    if (!name[0]) return 0;
     snprintf(pkg, cap, "%s", name);
-    if (use_begin_name(name)) return true;          // loaded already: one more use
+    if (use_begin_name(name)) return 1;             // loaded already: one more use
 
-    DemandLoad dl{name, false};
+    DemandLoad dl{name, false, false};
     void *prev = task_shell()->demand_load;
     task_shell()->demand_load = &dl;
     bool ok = pkg_load_one(name);
@@ -1475,22 +1473,29 @@ bool apps_demand_load(const char *cmd, char *pkg, uint32_t cap) {
     // working buffers) at once. Pooled sandbox stacks left by the last run sit in
     // the middle of the hole the package itself left, so the second run of a
     // 56 KB-data package failed with 159 KB free. Give them back, then idle
-    // packages one at a time, trying again after each.
-    for (int k = 0; !ok && k < APPS_MAX && apps_make_room_step(); k++)
+    // packages one at a time, trying again after each. Not after a refusal for
+    // the sandbox: making room was already part of that.
+    for (int k = 0; !ok && !dl.refused && k < APPS_MAX && apps_make_room_step(); k++)
         ok = pkg_load_one(name);
     task_shell()->demand_load = prev;
     // Another task loaded it in the same moment and stored its copy first.
     if (ok && !dl.took) ok = use_begin_name(name);
     if (!ok) {
         pkg[0] = 0;                                  // no use held: nothing to end
-        out_err("'%s' could not be loaded for '%s' (not enough memory in one piece?).",
-                name, cmd);
-        return false;
+        if (!dl.refused)
+            out_err("'%s' could not be loaded for '%s' (not enough memory in one piece?).",
+                    name, cmd);
+        return -1;
     }
-    return true;
+    return 1;
 }
 
 void apps_demand_release(const char *pkg) { apps_use_end(pkg); }
+
+bool apps_load_refused(void) {
+    DemandLoad *dl = (DemandLoad *)task_shell()->demand_load;
+    return dl && dl->refused;
+}
 
 bool apps_demand_at(uint32_t i, const char **cmd, const char **help, const char **pkg) {
     if (i >= g_demand_n || !g_demand[i]) return false;
@@ -1551,6 +1556,8 @@ static int launch_loaded(LoadedApp *appp, int arg, bool quiet, uint32_t before) 
     if (refused) {
         // No sandbox could be had and none was agreed to go without: app_main
         // never ran, so there is nothing of it to keep. The reason is on screen.
+        DemandLoad *rdl = (DemandLoad *)task_shell()->demand_load;
+        if (rdl && !strcmp(rdl->name, app.header.name)) rdl->refused = true;
         unload_image(appp);
         return -1;
     }

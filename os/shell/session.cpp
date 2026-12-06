@@ -29,6 +29,7 @@
 #include "ident.h"
 #include "sudo.h"
 #include "imagefeatures.h"
+#include "apps.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -117,6 +118,12 @@ static void read_field_ex(const char *prompt, char *buf, size_t max, bool secret
             // It also lets background tasks run while someone is at the login
             // prompt, which sleeping did not.
             task_yield();
+            // A console at its login prompt is idle too, and a board used only
+            // over SSH sits at it for ever: finished tasks give back their stacks
+            // (the boot's Wi-Fi join, 8 KB) and packages nobody is using go back
+            // to being files from here, as from the shell's own prompt.
+            task_release_finished();
+            apps_housekeep();
             continue;
         }
         // out_write, not putchar/printf: it holds the output lock, and a
