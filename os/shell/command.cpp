@@ -49,6 +49,19 @@ void cmd_remove_owner(void *owner) {
     g_count = w;
 }
 
+void cmd_remove_fn(CommandFn fn) {
+    LockGuard _c(&g_cmd_lock);
+    if (!fn) return;
+    uint32_t w = 0;
+    for (uint32_t r = 0; r < g_count; r++) {
+        if (g_cmds[r].fn != fn) {
+            if (w != r) g_cmds[w] = g_cmds[r];
+            w++;
+        }
+    }
+    g_count = w;
+}
+
 const Command *cmd_find(const char *name) {
     LockGuard _c(&g_cmd_lock);
     for (uint32_t i = 0; i < g_count; i++)

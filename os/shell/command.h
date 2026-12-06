@@ -64,6 +64,11 @@ bool cmd_full(void);
 // Remove every command owned by `owner` (an unloading app). Built-ins, whose
 // owner is nullptr, are never touched.
 void cmd_remove_owner(void *owner);
+// Remove every command that runs `fn`, built-in or not. For firmware code that
+// registers commands as a package does and has to take them back: the
+// WebAssembly runtime built into the ESP32's firmware, whose app commands are
+// built-ins there (an owner would send them to the package loader to run).
+void cmd_remove_fn(CommandFn fn);
 
 // Aliases live in their own table, not the command one. v1's system.lp mapped
 // ~40 extra names onto the same functions (ll/la/dir -> ls, del/rmdir -> rm,

@@ -73,6 +73,24 @@ int main(int argc,char**argv){
         cmd_remove_owner((void*)0x9abc);
     }
 
+    // --- built-ins taken back by their function (the ESP32's built-in wasm runtime) ---
+    // Its app commands have no owner, so only their function names them; the
+    // runtime removes them before it registers the list again.
+    {
+        static int (*appfn)(int,char**)=[](int,char**){return 3;};
+        Command a1{"app1","a",appfn,nullptr}, a2{"app2","a",appfn,nullptr};
+        uint32_t before=cmd_count();
+        ck(cmd_register(&a1)&&cmd_register(&a2),"register two built-ins sharing a function");
+        cmd_remove_fn(appfn);
+        ck(cmd_count()==before,"remove_fn takes both back");
+        ck(cmd_find("app1")==nullptr&&cmd_find("app2")==nullptr,"neither name is found");
+        ck(cmd_find("alpha")!=nullptr,"a built-in with another function stays");
+        ck(cmd_register(&a1),"the name can be registered again");
+        cmd_remove_fn(nullptr);
+        ck(cmd_find("app1")!=nullptr,"remove_fn(nullptr) removes nothing");
+        cmd_remove_fn(appfn);
+    }
+
     // --- greet.app loads against the 1.1 ABI ---
     if(argc>1){
         g_sram=(uint8_t*)mmap((void*)kBase,1<<20,PROT_READ|PROT_WRITE|PROT_EXEC,MAP_PRIVATE|MAP_ANONYMOUS|MAP_FIXED_NOREPLACE,-1,0);
