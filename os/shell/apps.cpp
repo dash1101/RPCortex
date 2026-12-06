@@ -695,8 +695,8 @@ void app_leave(const TaskAppMem *saved, bool had_saved) {
 // nobody is watching to read the warning.
 // A larger heap for one call, when the package's header asks for one
 // (RPC_APP_HEAP_KB) and the board has it: as much of the request as leaves
-// ARENA_SPARE of the heap free AND a block of ARENA_KEEP_BLOCK still in one
-// piece, in 4 KB steps, never less than the default. The second condition is
+// ARENA_SPARE of the heap free AND two blocks of ARENA_KEEP_BLOCK still to be
+// had, in 4 KB steps, never less than the default. The second condition is
 // the one that matters on a fragmented heap: on a Pico 2 W the arena took the
 // largest block, left 24 KB free in pieces, and the full-screen app the
 // package then started could not find the 6 KB its grid needs. Its own
@@ -720,8 +720,13 @@ static bool sandbox_alloc_large(SandboxAlloc *sa, TaskAppMem *m, uint32_t stack_
     if (want > cap) want = cap & ~4095u;
     for (; want > PKG_ARENA_BYTES; want -= 4096u) {
         if (!sandbox_alloc(sa, m, stack_bytes, want)) continue;
-        void *probe = malloc(ARENA_KEEP_BLOCK);
-        if (probe) { free(probe); return true; }
+        // Two, because a full-screen app's grid is two allocations (the frame
+        // it draws and the frame last sent), each 6 KB at 80x24.
+        void *probe1 = malloc(ARENA_KEEP_BLOCK);
+        void *probe2 = probe1 ? malloc(ARENA_KEEP_BLOCK) : nullptr;
+        free(probe2);
+        free(probe1);
+        if (probe2) return true;
         sandbox_free(sa);
     }
     return false;

@@ -1077,7 +1077,7 @@ int fw_vm_write(int h, uint32_t off, const void *buf, uint32_t n);
 //     RPC_APP_VER_FLAGS("wasm", "1.0", RPC_APP_F_ON_DEMAND | RPC_APP_HEAP_KB(64));
 //
 // Each call into the package then gets as much of that as the board can spare,
-// leaving 24 KB of the heap free and an 8 KB block in one piece, never less than
+// leaving 24 KB of the heap free and two 8 KB blocks to be had, never less than
 // the 12 KB default, and gives it back when the call returns. It is a request, not a promise: ask
 // fw_malloc and handle null. Older firmware ignores the bits and gives 12 KB. On
 // an RP2040 a package's fw_malloc is the ordinary heap, and the flag changes

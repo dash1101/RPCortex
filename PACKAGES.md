@@ -424,8 +424,8 @@ at 21 KB, a full-screen Rust app at about 28 KB. `wasm run -v` prints the peak.
 **`RPC_APP_HEAP_KB(kb)`** (firmware v2.0.8xx) is how any sandboxed package asks
 for more than the 12 KB arena: put it beside the other flags in
 `RPC_APP_VER_FLAGS`. Each call into the package then gets as much of that as the
-board can spare, leaving 24 KB of the heap free and an 8 KB block in one piece,
-and never less than 12 KB. It is a request: check what `fw_malloc` returns.
+board can spare, leaving 24 KB of the heap free and two 8 KB blocks to be had
+(a full-screen app's grids), and never less than 12 KB. It is a request: check what `fw_malloc` returns.
 Older firmware ignores it, and on an RP2040 it changes nothing.
 
 ### Testing without a board
