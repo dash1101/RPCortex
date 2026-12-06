@@ -20,8 +20,11 @@ The board the port is developed on, as `rpc esp info` reads it:
 
 Notes that shape the port:
 
-- **GPIO 35, 36 and 37 belong to the octal PSRAM** on an N16R8 and cannot be used.
-  The board profile marks them as taken, the way the Pico W's radio pins are.
+- **GPIO 33 to 37 belong to the octal PSRAM** on an N16R8 (its four upper data
+  lines and its strobe; ESP-IDF's GPIO notes for the S3), and 26 to 32 to the
+  flash and PSRAM bus. The package ABI's GPIO calls refuse them, with 19 and 20
+  (the S3's own USB) and 43 and 44 (the console), the way the Pico W's radio pins
+  are refused (os/esp32/api_gpio_esp32.cpp).
 - **8 MB of PSRAM changes the memory picture.** On this board the swap file and
   most of the memory tricks the Picos need are unnecessary; large packages, a big
   screen buffer and a full TLS stack fit at once. PSRAM is slower than the chip's
@@ -110,10 +113,12 @@ honest (anything the host build needs a stub for is platform code).
      tried on this board.
    - **Not there yet, and each says so**: Bluetooth, the microSD card and the
      add-on drivers ("Not on the ESP32 yet"), `update`, `power`, the CPU clock
-     (`pulse`), the USB drive and keyboard, the network bridge, and packages (an
-     ARM package is refused in `launch_loaded` before anything jumps into it).
-     Seen answering on the board: `bt` and `update`. DEVICE-UNCONFIRMED: the
-     package refusal, `power`, `pulse`, `download`, `hid` and `usbmode`.
+     (`pulse`), the USB drive and keyboard, the network bridge, and native
+     packages (`pkg` refuses an ARM one before downloading it, since this board
+     calls itself `xtensa`, and `launch_loaded` refuses one from a file before
+     anything jumps into it). WebAssembly apps do run: step 6.
+     Seen answering on the board: `bt` and `update`. DEVICE-UNCONFIRMED: both
+     package refusals, `power`, `pulse`, `download`, `hid` and `usbmode`.
    - **Known gaps**: `ps` shows no stack use for spawned tasks (each runs on a
      16 KB FreeRTOS stack, not the one the scheduler allocated, which is
      allocated and unused), and a task killed before it ever ran keeps its
@@ -121,7 +126,9 @@ honest (anything the host build needs a stub for is platform code).
      there is no preemption, so a task that never yields is ended by the
      watchdog restart (DEVICE-UNCONFIRMED: no hang was provoked); `bootloader`
      (the ROM's download mode) is DEVICE-UNCONFIRMED; the power source always
-     reads as USB (no VBUS sense on this board).
+     reads as USB (no VBUS sense on this board); a panic restart
+     (`rst:0xc RTC_SW_CPU_RST`, after a Guru Meditation) is reported at the next
+     boot as "Last restart was the WATCHDOG" (seen 2026-12-06).
 5. **Wi-Fi and the network layer, SSH and TLS** (done, seen on the board
    2026-12-05): `net.cpp`, `netapps.cpp`, `nettcp.cpp`, `httptransport.cpp`,
    `sshd.cpp` and `sshc.cpp` run unchanged.
@@ -129,8 +136,11 @@ honest (anything the host build needs a stub for is platform code).
      `os/esp32/compat/pico/cyw43_arch.h` by `cyw43_esp32.cpp`, on `esp_wifi` and
      `esp_netif`: start the chip, station mode, a scan with a callback per result
      (handed over on the waiting task, not ESP-IDF's event task), an asynchronous
-     join polled for its outcome, and the lwIP lock. lwIP is ESP-IDF's, with core
-     locking; the lock is `LOCK_TCPIP_CORE`, recursive per task as the Pico's is.
+     join polled for its outcome, and the lwIP lock, `LOCK_TCPIP_CORE`, made
+     recursive per task as the Pico's is. **But the build does not turn on
+     ESP-IDF's core locking** (`CONFIG_LWIP_TCPIP_CORE_LOCKING` is unset), and
+     without it `LOCK_TCPIP_CORE()` is empty: the OS's lwIP calls on core 0 are
+     not kept apart from lwIP's own thread on core 1. See Known issues below.
      The bootloader's entropy source is switched off before the radio starts and
      on again when it stops. Seen: first-run setup scanned (two networks), joined
      and turned on autoconnect, and every boot after rejoined by itself; `wifi
@@ -158,11 +168,55 @@ honest (anything the host build needs a stub for is platform code).
      github.com stalled after the handshake; the window is now the Picos' 17.5 KB.
    - **Memory** with Wi-Fi up, after TLS: 8512 KB of heap, 8275 KB free;
      the chip's own RAM about 200 KB free in pieces, the largest 87 KB.
-   - **Next**: the network bridge, which needs its own way to see that a host
-     has gone (no DTR on this board); `https://example.com` is refused because
-     its root (SSL.com's) is not in `ca_certs.pem`, as on the Picos.
-6. **Packages**: the Xtensa slice in fat packages, the loader's relocations for
-   Xtensa, `pkgcheck` for Xtensa.
+   - **Known issues**: the unlocked lwIP above. Seen once (2026-12-06, the
+     fourth HTTPS fetch of a session, a `pkg install`): a LoadProhibited panic
+     on core 1 in `tcpip_thread` → `tcp_input` → `altcp_tcp_recv` →
+     `altcp_mbedtls_lower_recv` → `on_recv` (httptransport.cpp) → `pbuf_cat`,
+     walking a receive chain whose `next` was garbage: `lw_recv` frees the front
+     of `c->rx` on core 0 while the tcpip thread appends to it. Not seen again in
+     more than 50 fetches that followed. `rpc put` of a 7.1 KB and a 7.6 KB file
+     failed with `bad or oversized D line [badreq]`, every time, while files up
+     to 3.9 KB went across (the link over the UART; not looked into).
+   - **Next**: `CONFIG_LWIP_TCPIP_CORE_LOCKING=y` in sdkconfig.defaults, after
+     checking nothing calls into `esp_netif` or `tcpip_api_call` while
+     `cyw43_arch_lwip_begin` is held (ESP-IDF's mutex is not recursive, so that
+     would deadlock), and a full network pass (join, scan, ping, ntp, https,
+     SSH, `wifi off`/`on`); then the network bridge, which needs its own way to
+     see that a host has gone (no DTR on this board); `https://example.com` is
+     refused because its root (SSL.com's) is not in `ca_certs.pem`, as on the
+     Picos.
+6. **Packages.**
+   - **WebAssembly apps** (done, seen on the board 2026-12-06): the same `.wasm`
+     apps as on the Picos install and run here. The runtime (os/apps/wasm, WAMR's
+     classic interpreter) cannot be a package on a board that cannot load one,
+     so its sources are built into this firmware (`RPC_WASM_BUILTIN`, the build
+     description shared through `os/apps/wasm/wamr.cmake`), its `app_main`
+     renamed, and `wasm_builtin.cpp` registers its commands at boot and after
+     every install and removal of an app. The package ABI calls it makes are
+     api.cpp's, the same file as on the Picos with the RP2 peripherals fenced out
+     (`!defined(ESP_PLATFORM)`), and the GPIO calls are
+     `os/esp32/api_gpio_esp32.cpp`'s. `pkg` treats the runtime as installed, so
+     `sudo pkg install hello` fetches the app and nothing else, and `pkg install
+     wasm` says it is built in. An app may use up to 4 MB (module, memory and
+     stack; malloc puts a block over 16 KB in the PSRAM), against 64 KB on a
+     Pico; an installed app's module is still at most 32 KB, so it installs on
+     every board. Seen: `sudo pkg install hello` and `hello-rs` from the
+     repository, both run; `wasm run -v` of a local file; `pkg remove` takes the
+     command away and a reinstall brings it back (15 cycles); an app spinning
+     22 s (past the 16 s task watchdog) stopped by Ctrl+C, exit 130; the
+     benchmark (wasm-sdk/c/examples/bench.c) at 594 ms (fib(20) 44 ms, sieve
+     247, crc32 142, mandel 151), 49, 56, 79 and 28 times the same C compiled
+     natively for this board (0.90, 4.43, 1.79 and 5.43 ms, from a build not
+     kept). Float work is 28 times slower here, not the Picos' 1.3 to 2.3, because
+     native code on the S3 has a single-precision FPU and on a Pico it does its
+     floating point in software. A scratch app's calls answered as on a Pico:
+     GPIO (the refusals, an output's read-back, pull-up and pull-down), file
+     write and read, a write to /os refused without sudo, its own setting, and
+     `http_get` over HTTPS. DEVICE-UNCONFIRMED: the full-screen calls (the
+     full-screen example is 7.6 KB, which `rpc put` would not send), `read_line`,
+     and anything wired to a pin.
+   - **Native packages** (next): the Xtensa slice in fat packages, the loader's
+     relocations for Xtensa, `pkgcheck` for Xtensa.
 7. **Bluetooth LE** (NimBLE) and the link service.
 8. **Preemption and protection** on Xtensa.
 9. `pretest --flash` and `release.py` gain the board; signed images as on the Picos.
@@ -192,5 +246,9 @@ release's notes; no ESP32 image is published yet.
   writes it. On an N16R8 it boots to the same first-run setup and login as a Pico, on
   the board's USB-serial port, with the shell, files, accounts and sudo, an 8 MB
   filesystem, Wi-Fi (joined at first-run setup and again at every boot), HTTPS with
-  the certificate checked, and the SSH server and client. Bluetooth, packages and
-  updates are not there yet, and their commands say so.
+  the certificate checked, and the SSH server and client. Bluetooth, native
+  packages and updates are not there yet, and their commands say so.
+- **WebAssembly apps run on the ESP32-S3**, the same `.wasm` files as on the Picos:
+  `sudo pkg install hello` from the repository, `pkg install app.wasm` from a file,
+  `wasm run`. The runtime is part of the firmware there (nothing to install), and an
+  app can have up to 4 MB of the board's PSRAM.

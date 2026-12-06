@@ -105,8 +105,9 @@ package that fetches from the web while the SSH server and the Bluetooth link ar
 both waiting for connections can run short.
 
 The ESP32-S3 port has started: `./build.sh esp32s3` builds an image with the shell,
-files, accounts, Wi-Fi, HTTPS and SSH, and no Bluetooth or packages yet. It is not in a
-release; ESP32.md has where it is going. v1 still runs there in full.
+files, accounts, Wi-Fi, HTTPS and SSH, and no Bluetooth or native packages yet;
+WebAssembly apps install and run there as on the Picos. It is not in a release;
+ESP32.md has where it is going. v1 still runs there in full.
 
 ## Getting started
 

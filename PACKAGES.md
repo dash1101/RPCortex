@@ -299,7 +299,10 @@ board. The price is speed and room. Integer work runs about 50 times slower
 than the same C compiled natively (a sieve: 52 times on a Pico, 46 on a Pico 2
 W), float-heavy work 1.3 to 2.3 times slower (native code pays for software
 floating point too, and on an RP2350 a supervisor call for every operation),
-and an app has tens of kilobytes rather than hundreds.
+and an app has tens of kilobytes rather than hundreds. On the ESP32-S3 the
+benchmark (wasm-sdk/c/examples/bench.c) runs 49 to 79 times slower than native
+for integer work and 28 times for float work: native code there has a
+single-precision FPU.
 
 `wasm-sdk/` has the header, the Rust crate, the build scripts and the examples.
 
@@ -374,13 +377,16 @@ wasm check|info|list
 validate every function in it, and lists it; `pkg list` marks it
 `WebAssembly`, `pkg remove` takes it out, and a repository entry with `"arch":
 "wasm"` installs one by name. The `wasm` package must be installed first (`pkg
-install wasm`); it is an on-demand package, in memory only while one of its apps
-runs. It registers at most 16 apps, and each takes one of the 32 entries the OS
+install wasm`; installing an app from the repository brings it along); it is an
+on-demand package, in memory only while one of its apps runs. On the ESP32-S3,
+which cannot load a package, the runtime is built into the firmware instead and
+there is nothing to install. It registers at most 16 apps, and each takes one of the 32 entries the OS
 keeps for commands of on-demand packages (a Pico 2 W with twenty packages and
 six apps used 28). When that table is full the runtime stays loaded, holding
 its 75 KB, and the log says so. Installing an app from a repository by name,
-`pkg upgrade` of one, `wasm info` and `wasm list` have not been run on a board
-yet (DEVICE-UNCONFIRMED).
+`wasm info` and `wasm list` have been run on an ESP32-S3 (2026-12-06), not yet
+on a Pico; `pkg upgrade` of an app has not been run on a board
+(DEVICE-UNCONFIRMED).
 
 ### What an app can call (API 1.0)
 
@@ -426,6 +432,12 @@ on a Pico and a Pico 2 W alike; the full-screen Rust example needs about 26 KB.
 - **Pico W**: not enough. Its heap is 93 KB; with nothing running, 43 KB of it was
   free and 38 KB the largest piece (through `rpc exec`), and the runtime's code
   alone is 75 KB.
+- **ESP32-S3** (runtime built into the firmware): up to 4 MB, from the 8 MB of
+  PSRAM, of which 4 MB is the cap and 512 KB is left to the OS; malloc puts a
+  block over 16 KB in the PSRAM and keeps smaller ones in the chip's own RAM. An
+  installed app's module is still at most 32 KB, so that it installs on every
+  board; `wasm run` of a file is limited only by the budget (half of it for the
+  module).
 - **Through `rpc exec`** (and so `rpc install`'s check) neither Pico has the
   room: EXEC holds a quarter of the free heap for its output while the command
   runs. Run apps at the console (over SSH should do too, DEVICE-UNCONFIRMED).
