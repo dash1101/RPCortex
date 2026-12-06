@@ -17,6 +17,7 @@
 #include "sha256.h"
 #include "interrupt.h"
 #include "pkg.h"
+#include "pkgwasm.h"
 #include "registry.h"
 #include "persist.h"
 #include "pkgrepo.h"
@@ -191,6 +192,15 @@ static int fetch_install_once(const char *name, bool last_try) {
         out_err("%s is built for %s; this board is %s.", e.name, e.arch, MY_ARCH);
         out_multi("  A package can list several architectures, or target one deliberately.");
         return 1;
+    }
+
+    // A WebAssembly app needs the runtime that runs it. From the repository it
+    // comes along, as a dependency would: asking for 'hello' and being told to
+    // go and install something else first is not what anybody asked for.
+    if (!strcmp(e.arch, "wasm") && strcmp(e.name, "wasm") != 0 && !pkg_wasm_runtime_installed()) {
+        out_info("%s is a WebAssembly app; installing 'wasm', which runs it, first.", e.name);
+        int r = fetch_install_once("wasm", last_try);
+        if (r != 0) return r;
     }
 
     out_info("Installing %s %s", e.name, e.ver);

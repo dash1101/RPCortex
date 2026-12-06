@@ -100,7 +100,7 @@ static void runtime_reload(bool quiet) {
     pkg_load_one(WASM_PKG);
 }
 
-static bool runtime_installed(void) {
+bool pkg_wasm_runtime_installed(void) {
     bool dir = false;
     return storage_stat(PKG_DIR "/" WASM_PKG ".app", &dir, nullptr) && !dir;
 }
@@ -156,10 +156,10 @@ bool pkg_wasm_install(const char *file, bool quiet, bool consume) {
                 app_exists || !strcmp(name, WASM_PKG) ? "a package" : "a command");
         return false;
     }
-    if (!runtime_installed()) {
+    if (!pkg_wasm_runtime_installed()) {
         free(buf);
         out_err("WebAssembly apps run on the 'wasm' package, which is not installed.");
-        out_multi("  pkg install wasm     then install %s again.", file);
+        out_multi("  'sudo pkg install wasm' adds it; then install this app again.");
         return false;
     }
 

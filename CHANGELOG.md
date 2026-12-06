@@ -14,6 +14,8 @@ Summary:
 
 ### Improved
 
+- `sudo pkg install hello` for a WebAssembly app from the repository installs the `wasm` runtime first when it is missing, instead of stopping and naming a temporary download file. Seen on a Pico 2: the runtime, then the C and Rust examples, installed and ran by name.
+
 ### Fixed
 
 ### Security
