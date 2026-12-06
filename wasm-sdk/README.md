@@ -10,7 +10,7 @@ c/rpc.h                the whole C API: one header, no library
 c/build.sh             c/build.sh app.c -o app.wasm
 c/examples/hello.c     prints a greeting, the board and its arguments
 c/examples/bench.c     the benchmark (nativebench is the same C, native)
-c/examples/count.c     lines, words and bytes in a file, read in pieces
+c/examples/linecount.c lines, words and bytes in a file, read in pieces
 c/examples/spin.c      loops until stopped: Ctrl+C works on any app
 rust/rpc/              the Rust crate (no_std, no allocator)
 rust/build.sh          rust/build.sh <crate dir> -o app.wasm

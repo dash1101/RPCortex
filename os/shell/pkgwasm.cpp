@@ -143,12 +143,14 @@ bool pkg_wasm_install(const char *file, bool quiet, bool consume) {
     const char *name = info.name;
 
     // A name somebody else already answers to: the runtime itself, a native
-    // package, or any command. A reinstall of this same app is fine.
+    // package, or any command, an alias included (`count` is wc's, and an app
+    // called count installed and was never run: the alias answered first). A
+    // reinstall of this same app is fine.
     char app_path[48];
     snprintf(app_path, sizeof(app_path), "%s/%s.app", PKG_DIR, name);
     bool app_exists = storage_stat(app_path, &dir, nullptr);
     bool reinstall = pkg_wasm_installed(name);
-    if (!strcmp(name, WASM_PKG) || app_exists || (!reinstall && cmd_find(name))) {
+    if (!strcmp(name, WASM_PKG) || app_exists || (!reinstall && cmd_resolve(name))) {
         free(buf);
         out_err("'%s' is already the name of %s.", name,
                 app_exists || !strcmp(name, WASM_PKG) ? "a package" : "a command");

@@ -1,10 +1,10 @@
-// count: lines, words and bytes in a file, read a piece at a time, the way a
+// linecount: lines, words and bytes in a file, read a piece at a time, the way a
 // file bigger than the app's whole memory has to be read.
 //
-//   count /home/me/notes.txt
+//   linecount /home/me/notes.txt
 #include "rpc.h"
 
-RPC_APP("count", "1.0", "count the lines, words and bytes in a file");
+RPC_APP("linecount", "1.0", "count the lines, words and bytes in a file");
 
 static char buf[512];
 
@@ -12,11 +12,11 @@ RPC_MAIN {
     char path[128];
     int plen = rpc_arg(1, path, sizeof(path));
     if (plen < 0 || plen >= (int)sizeof(path)) {
-        rpc_print("usage: count <file>   (an absolute path)\n");
+        rpc_print("usage: linecount <file>   (an absolute path)\n");
         return 1;
     }
     if (rpc_file_size(path, plen) < 0) {
-        rpc_print("count: no such file\n");
+        rpc_print("linecount: no such file\n");
         return 1;
     }
     uint32_t at = 0, lines = 0, words = 0;
