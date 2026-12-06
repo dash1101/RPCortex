@@ -8,7 +8,7 @@ good notes is in `RELEASING.md`.
 
 ## Unreleased
 
-Summary: 
+Summary: Installing a WebAssembly app from the repository brings the runtime it needs along with it.
 
 ### New
 
