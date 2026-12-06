@@ -10,9 +10,8 @@ CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
 # anything of 4 KB or more; smaller blocks stay in the chip's own RAM. That RAM
 # is what runs short (ESP32.md, step 4): every task's 16 KB stack has to be
 # there (task_esp32.cpp asks for it by name), and Wi-Fi's buffers are. At 16 KB
-# here, two SSH logins and an HTTPS download left 17 KB of it at the low point,
-# the download stalled and the next SSH session could not start; at 4 KB, 40 KB,
-# and all three ran.
+# here, two SSH logins and an HTTPS download left 17 KB of it at the low point
+# and the next task's stack could not be had; at 4 KB, 40 KB.
 CONFIG_SPIRAM=y
 CONFIG_SPIRAM_MODE_OCT=y
 CONFIG_SPIRAM_SPEED_80M=y

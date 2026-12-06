@@ -111,6 +111,18 @@ honest (anything the host build needs a stub for is platform code).
      Studio after 1.6.0, `rpc exec reboot` returns as soon as the board's boot
      ROM speaks (before, it waited out its timeout). `rpc term` has not been
      tried on this board.
+   - **Files over the console** (`rpc put`, `rpc get`; seen 2026-12-06): 3.8,
+     7.6, 64 and 256 KB put, and 64 KB back with `get`, the SHA-256 the same
+     both ways (five 64 KB round trips in a row), at about 8 KB/s, which is
+     the 115200 baud of the line. Before, anything over about 4 KB failed with
+     `bad or oversized D line`: the UART's receive interrupt was masked while
+     littlefs erased or wrote a block, its 128-byte FIFO overflowed in about
+     11 ms, and bytes went missing from the middle of a D line. The interrupt
+     now runs during flash writes (`CONFIG_UART_ISR_IN_IRAM`), and the
+     driver's buffer holds the link's two-line window (4 KB, internal RAM).
+     There is no flow control on this port, so that buffer is all there is.
+     The interrupt is the fix: three 64 KB puts went across with the old 2 KB
+     buffer and the interrupt alone; the 4 KB is for the window's two lines.
    - **Not there yet, and each says so**: Bluetooth, the microSD card and the
      add-on drivers ("Not on the ESP32 yet"), `update`, `power`, the CPU clock
      (`pulse`), the USB drive and keyboard, the network bridge, and native
@@ -119,16 +131,43 @@ honest (anything the host build needs a stub for is platform code).
      anything jumps into it). WebAssembly apps do run: step 6.
      Seen answering on the board: `bt` and `update`. DEVICE-UNCONFIRMED: both
      package refusals, `power`, `pulse`, `download`, `hid` and `usbmode`.
+   - **A crash** (seen 2026-12-06, on a throwaway image with a command that
+     faulted on purpose): a fault, `abort()` or a failed assert goes through
+     ESP-IDF's panic handler, which prints a Guru Meditation report and
+     restarts (`rst:0xc`, reset reason `ESP_RST_PANIC`). The next boot says
+     `Last restart was a CRASH: LoadProhibited on core 0 at 4201f1e7 (address
+     00000008).` and a `Backtrace:` line, and both go into `logdump` and
+     `/os/crash.log` beside the black box's report; a plain `reboot` after it
+     reports nothing. The handler is wrapped (`-Wl,--wrap=esp_panic_handler`)
+     to keep the exception, core, address and the first eight return
+     addresses in RTC memory; `xtensa-esp32s3-elf-addr2line -e
+     os/build_esp32s3/rpcortex_v2.elf` turns them into lines, and they matched
+     the printed report. An `abort()` is reported with its own message. A task
+     that never yields still reads as the WATCHDOG: the task watchdog sets its
+     own reset reason before it panics (a 22 s spin, 2026-12-06).
+   - **The chip's own RAM** is what runs short, not the PSRAM: about 140 KB
+     free at idle with Wi-Fi up, the largest block 64 to 68 KB. Every task's
+     16 KB FreeRTOS stack has to be there (a flash write needs it), and so do
+     Wi-Fi's buffers. Since 2026-12-06 malloc gives the PSRAM anything of 4 KB
+     or more (`CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL`, 16 KB before), and the
+     block the scheduler allocates beside each task, unused here, comes from
+     the PSRAM. Measured on the board with two SSH logins and a 365 KB HTTPS
+     download: the low point went from 17 KB free to 40 KB, and an SSH login
+     costs about 27 KB of it. Before, two SSH logins beside a download ran it
+     out: tens of KB free with no 16 KB block among them, and the board
+     aborted starting the next task. A task whose stack cannot be had is now a
+     failed spawn (logged as `task: no room for a 16 KB stack: ...`), which an
+     SSH login answers with "cannot start another session". DEVICE-UNCONFIRMED:
+     that refusal itself; with the PSRAM taking the larger blocks the soaks
+     never got there.
    - **Known gaps**: `ps` shows no stack use for spawned tasks (each runs on a
      16 KB FreeRTOS stack, not the one the scheduler allocated, which is
      allocated and unused), and a task killed before it ever ran keeps its
      FreeRTOS task and stack, because its slot is recorded only once it starts;
      there is no preemption, so a task that never yields is ended by the
-     watchdog restart (DEVICE-UNCONFIRMED: no hang was provoked); `bootloader`
-     (the ROM's download mode) is DEVICE-UNCONFIRMED; the power source always
-     reads as USB (no VBUS sense on this board); a panic restart
-     (`rst:0xc RTC_SW_CPU_RST`, after a Guru Meditation) is reported at the next
-     boot as "Last restart was the WATCHDOG" (seen 2026-12-06).
+     watchdog restart (seen, above); `bootloader` (the ROM's download mode) is
+     DEVICE-UNCONFIRMED; the power source always reads as USB (no VBUS sense on
+     this board).
 5. **Wi-Fi and the network layer, SSH and TLS** (done, seen on the board
    2026-12-05): `net.cpp`, `netapps.cpp`, `nettcp.cpp`, `httptransport.cpp`,
    `sshd.cpp` and `sshc.cpp` run unchanged.
@@ -137,10 +176,7 @@ honest (anything the host build needs a stub for is platform code).
      `esp_netif`: start the chip, station mode, a scan with a callback per result
      (handed over on the waiting task, not ESP-IDF's event task), an asynchronous
      join polled for its outcome, and the lwIP lock, `LOCK_TCPIP_CORE`, made
-     recursive per task as the Pico's is. **But the build does not turn on
-     ESP-IDF's core locking** (`CONFIG_LWIP_TCPIP_CORE_LOCKING` is unset), and
-     without it `LOCK_TCPIP_CORE()` is empty: the OS's lwIP calls on core 0 are
-     not kept apart from lwIP's own thread on core 1. See Known issues below.
+     recursive per task as the Pico's is (below, "lwIP's lock").
      The bootloader's entropy source is switched off before the radio starts and
      on again when it stops. Seen: first-run setup scanned (two networks), joined
      and turned on autoconnect, and every boot after rejoined by itself; `wifi
@@ -167,21 +203,50 @@ honest (anything the host build needs a stub for is platform code).
      reply lost. ESP-IDF's 5.7 KB TCP window cannot hold a 16 KB TLS record, so
      github.com stalled after the handshake; the window is now the Picos' 17.5 KB.
    - **Memory** with Wi-Fi up, after TLS: 8512 KB of heap, 8275 KB free;
-     the chip's own RAM about 200 KB free in pieces, the largest 87 KB.
-   - **Known issues**: the unlocked lwIP above. Seen once (2026-12-06, the
-     fourth HTTPS fetch of a session, a `pkg install`): a LoadProhibited panic
-     on core 1 in `tcpip_thread` → `tcp_input` → `altcp_tcp_recv` →
-     `altcp_mbedtls_lower_recv` → `on_recv` (httptransport.cpp) → `pbuf_cat`,
-     walking a receive chain whose `next` was garbage: `lw_recv` frees the front
-     of `c->rx` on core 0 while the tcpip thread appends to it. Not seen again in
-     more than 50 fetches that followed. `rpc put` of a 7.1 KB and a 7.6 KB file
-     failed with `bad or oversized D line [badreq]`, every time, while files up
-     to 3.9 KB went across (the link over the UART; not looked into).
-   - **Next**: `CONFIG_LWIP_TCPIP_CORE_LOCKING=y` in sdkconfig.defaults, after
-     checking nothing calls into `esp_netif` or `tcpip_api_call` while
-     `cyw43_arch_lwip_begin` is held (ESP-IDF's mutex is not recursive, so that
-     would deadlock), and a full network pass (join, scan, ping, ntp, https,
-     SSH, `wifi off`/`on`); then the network bridge, which needs its own way to
+     the chip's own RAM is the scarce part (step 4).
+   - **lwIP's lock** (fixed 2026-12-06). lwIP runs in ESP-IDF's tcpip thread
+     (on core 1 here) and the OS calls it from its tasks on core 0, each call
+     between `cyw43_arch_lwip_begin` and `_end`. ESP-IDF's core locking was
+     off, so `LOCK_TCPIP_CORE()` was empty and nothing kept the two apart. Seen
+     once: a LoadProhibited panic on core 1 in `tcpip_thread` → `tcp_input` →
+     `altcp_tcp_recv` → `altcp_mbedtls_lower_recv` → `on_recv`
+     (httptransport.cpp) → `pbuf_cat`, walking a receive chain whose `next` was
+     garbage, because `lw_recv` freed the front of `c->rx` on core 0 while the
+     tcpip thread appended to it. `CONFIG_LWIP_TCPIP_CORE_LOCKING` is on now,
+     and `cyw43_esp32.cpp` refuses to build without it. ESP-IDF's lock is a
+     FreeRTOS mutex that belongs to a task and does not nest, where the Pico's
+     belongs to a core, so two rules follow: nothing between begin and end
+     may hand the core to another OS task (none of the shell's scopes does:
+     their waits are outside them), and nothing may call `esp_netif` or
+     `tcpip_api_call` while holding it. The join, the one call under `NetLock`
+     that reaches `esp_wifi`, lets go of it for those calls. The proof was a
+     throwaway image with `CONFIG_LWIP_CHECK_THREAD_SAFETY` as well, which
+     stops the board at any lwIP call made without the lock. It found one:
+     the TLS configuration, made once outside the lock, which lwIP's TLS
+     layer asserts on; that call takes the lock now (`tls_esp32.cpp`). A cycle
+     of the soak: a 365 KB and a 119 KB download over HTTPS, `pkg remove` and
+     `pkg install hello`, a `curl` over HTTPS, `hello`, `ping` to the gateway
+     and to google.com, `nslookup`, `ntp sync` and a scan; every third cycle
+     `wifi disconnect` and a rejoin, every fifth `wifi off`, `wifi on`, `radio
+     off`, `radio on` and rejoins; all the while an SSH exec session every 6 s
+     and an interactive SSH login running a command a second, logging in again
+     whenever `wifi off` dropped it. 25 cycles on the checking image (49 of 50
+     downloads, 24 of 25 `ntp sync`, the pool once not answering, everything
+     else every time) and then 100 on the standard one (2026-12-06), with no
+     assert, panic or restart (uptime 42 minutes at the end). The 100: 199 of 200 downloads, 100 of 100
+     installs, removals and curls, 200 of 200 pings, 100 of 100 `nslookup`,
+     `ntp sync` and scans, 33 disconnects and rejoins and 20 rounds of `wifi
+     off`/`on` and `radio off`/`on`, all of them; SSH, 213 of 231 exec
+     sessions (the rest turned away by the server's limits on sessions and
+     connections, or cut by `wifi off`; not told apart) and 45 interactive
+     logins that answered 988 commands.
+   - **Known issues**: an HTTPS download now and then stops partway (`nothing
+     arrived within the read timeout; handshake ok, sent 178, received 920`)
+     and the next one works. Seen most often on the first download after a
+     boot while SSH logins were starting (five times in seven), and once in
+     the middle of the 100-cycle soak after 17305 bytes. Not a lack of memory
+     (40 KB of the chip's RAM free at the low point); not explained yet.
+   - **Next**: the network bridge, which needs its own way to
      see that a host has gone (no DTR on this board); `https://example.com` is
      refused because its root (SSL.com's) is not in `ca_certs.pem`, as on the
      Picos.
@@ -207,14 +272,22 @@ honest (anything the host build needs a stub for is platform code).
      benchmark (wasm-sdk/c/examples/bench.c) at 594 ms (fib(20) 44 ms, sieve
      247, crc32 142, mandel 151), 49, 56, 79 and 28 times the same C compiled
      natively for this board (0.90, 4.43, 1.79 and 5.43 ms, from a build not
-     kept). Float work is 28 times slower here, not the Picos' 1.3 to 2.3, because
-     native code on the S3 has a single-precision FPU and on a Pico it does its
-     floating point in software. A scratch app's calls answered as on a Pico:
+     kept). 605 ms (46, 250, 143, 154) since malloc gives the PSRAM blocks of
+     4 KB and more (step 4), most likely because the app's 8 KB of memory is
+     in the PSRAM now. Float work is 28 times slower here, not the Picos' 1.3
+     to 2.3, because native code on the S3 has a single-precision FPU and on a
+     Pico it does its floating point in software. A scratch app's calls answered as on a Pico:
      GPIO (the refusals, an output's read-back, pull-up and pull-down), file
      write and read, a write to /os refused without sudo, its own setting, and
-     `http_get` over HTTPS. DEVICE-UNCONFIRMED: the full-screen calls (the
-     full-screen example is 7.6 KB, which `rpc put` would not send), `read_line`,
-     and anything wired to a pin.
+     `http_get` over HTTPS. The full-screen calls, with wasm-sdk's Rust
+     example (`keys`, 7.4 KB, put with `rpc put`) driven over the console:
+     `tui_begin` took the screen and asked the terminal's size, `tui_box` and
+     `tui_text` drew the box and the marker, `tui_present` sent it, `tui_poll`
+     gave the arrows as 256 to 259 and `x` as 120, each moving the marker as
+     it should, `millis` and `sleep_ms` ran the clock line, and `q` left through
+     `tui_end` back to the prompt (2026-12-06). DEVICE-UNCONFIRMED: `tui_fill`
+     and `tui_refresh` (the example does not call them), `read_line`, and
+     anything wired to a pin.
    - **Native packages** (next): the Xtensa slice in fat packages, the loader's
      relocations for Xtensa, `pkgcheck` for Xtensa.
 7. **Bluetooth LE** (NimBLE) and the link service.
