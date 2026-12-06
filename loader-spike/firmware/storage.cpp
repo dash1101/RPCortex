@@ -278,7 +278,12 @@ static void bump(void) { g_generation++; }
 // held it FS_YIELD_US. g_fs_lock is a task lock, so the filesystem stays this
 // task's while it waits: only work that is not using it runs meanwhile. Before
 // the scheduler is up task_yield does nothing, which is what boot needs.
-#define FS_YIELD_US 5000u
+//
+// 20 ms, not less: at 5 ms a Pico W loading htop from its file took 28 ms
+// instead of 20 and selftest's file test ran 7% slower, because every few reads
+// handed the core to the radio's work. At 20 a package load is not interrupted
+// and a hold is still bounded by one erase (36 ms) plus this.
+#define FS_YIELD_US 20000u
 static inline void fs_breathe(void) {
     if (task_slice_us() >= FS_YIELD_US) task_yield();
 }
