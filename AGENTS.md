@@ -69,6 +69,10 @@ os/patches/     Patches the build applies to COPIES of SDK files in the build
                 directory, never to sdk/ itself (os/CMakeLists.txt says how).
 os/uzlib/       The uzlib inflater, from MicroPython (zlib licence), for the
                 radio firmware; tinflate.c carries one fix, marked as such.
+os/wamr/        WAMR's WebAssembly interpreter (Apache 2.0), vendored for the
+                wasm package (os/apps/wasm); two patches, listed in its README.
+wasm-sdk/       What a WebAssembly app's author uses: rpc.h, the Rust crate,
+                build scripts, examples (PACKAGES.md, "WebAssembly apps").
 os/host/        Host test suites. run_all.sh builds and runs them all.
 loader-spike/firmware/
                 storage.cpp (littlefs, the filesystem lock, sinks and sources),

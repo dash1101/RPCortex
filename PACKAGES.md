@@ -257,9 +257,8 @@ own memory: an address can be computed at run time from anything, and
 `test_pkgcheck.py` keeps a case that shows exactly that getting through. This
 catches mistakes and the plain kind of malice. On an RP2350 the hardware enforces
 the rest. On an RP2040, the complete answer to a package nobody vouches for is
-not to run it natively. A WebAssembly interpreter is the route planned for that:
-an untrusted package would run checked by construction, slower, and on any chip,
-including the ESP32 port, which cannot run ARM code at all.
+not to run it natively: write it as a WebAssembly app instead (below), which runs
+checked by construction, slower, and on any board.
 
 `havoc`, the fault-injection package, writes to flash on purpose and is the one
 package let through by name (`DELIBERATE` in `tools/pkgcheck.py`), with its
@@ -286,6 +285,155 @@ drew. The emulator (`emu/`) runs the real firmware on an emulated RP2040 for
 anything that needs the scheduler, the filesystem or the loader;
 `emu/README.md` covers what it can and cannot model. `TESTING.md` covers the
 host suite.
+
+## WebAssembly apps
+
+A WebAssembly app is the other way to write software for RPCortex: one `.wasm`
+file, built from C or Rust (or anything else that targets wasm32), that runs on
+every board the same way. Nothing in it is machine code. The `wasm` package
+interprets it, and everything it can do outside its own memory is one of the
+calls of the `rpc` import module, each of which checks the app's pointers
+against that memory. So an app cannot corrupt the OS by any instruction it can
+contain, on an RP2040 as on an RP2350, and the author builds once for every
+board. The price is speed and room: an interpreted loop is 50 to 90 times slower
+than the same native code, and an app has tens of kilobytes rather than
+hundreds.
+
+`wasm-sdk/` has the header, the Rust crate, the build scripts and the examples.
+
+### Building one
+
+In C, with [wasi-sdk](https://github.com/WebAssembly/wasi-sdk/releases) unpacked
+anywhere and `WASI_SDK_PATH` pointing at it:
+
+```c
+#include "rpc.h"
+
+RPC_APP("hello", "1.0", "say hello from WebAssembly");
+
+RPC_MAIN {
+    rpc_print("hello\n");
+    return 0;
+}
+```
+
+```
+wasm-sdk/c/build.sh hello.c -o hello.wasm
+```
+
+In Rust, with `rustup target add wasm32-unknown-unknown`, a `no_std` cdylib
+crate that depends on `wasm-sdk/rust/rpc` (`examples/hello` is the template):
+
+```rust
+#![no_std]
+use core::fmt::Write;
+rpc::app!("hello-rs", "1.0", "say hello from Rust");
+
+#[no_mangle]
+pub extern "C" fn rpc_main() -> i32 {
+    let _ = writeln!(rpc::Out, "hello, {} arguments", rpc::arg_count());
+    0
+}
+```
+
+```
+wasm-sdk/rust/build.sh path/to/crate -o hello-rs.wasm
+```
+
+- **`RPC_APP` / `rpc::app!`** names the app: its command name (lower case, up to
+  19 characters), its version and a help line. It becomes the module's
+  `rpc_app` custom section, which `pkg` reads as it reads an `.app`'s header.
+- **`rpc_main`** is the entry point; its return value is the exit status.
+- The build scripts set what a board needs: the WebAssembly 2.0 instruction set
+  ("lime1") and nothing newer, a 4 KB stack, and the linker's `__heap_base` and
+  `__data_end` exported, which is what lets the runtime give the app the memory
+  it uses instead of whole 64 KB pages.
+- **No `printf`, no `malloc`** (no `std` and no `alloc` in Rust). Both would
+  import WASI, which the OS does not provide, and the module is refused at
+  install; and an allocator grows memory 64 KB at a time. Static buffers,
+  `rpc_print` and the small formatters in `rpc.h` (or `core::fmt` in Rust) do the
+  job.
+- `tools/wasmcheck.py app.wasm` checks what the package index checks: a
+  well-formed module, its `rpc_app` section, imports only from `rpc` with the
+  signatures the runtime gives them, an entry point, the memory markers, at most
+  32 KB.
+
+### Installing and running
+
+```
+rpc install hello.wasm           from a computer
+pkg install hello.wasm           on the board (sudo), from a file there
+hello one two                    it is a command now
+wasm run -v /home/me/hello.wasm  run one without installing it, with its numbers
+wasm check|info|list
+```
+
+`pkg install` reads the module, puts it in `/os/pkg`, has the runtime load and
+validate every function in it, and lists it; `pkg list` marks it
+`WebAssembly`, `pkg remove` takes it out, and a repository entry with `"arch":
+"wasm"` installs one by name. The `wasm` package must be installed first (`pkg
+install wasm`); it is an on-demand package, in memory only while one of its apps
+runs.
+
+### What an app can call (API 1.0)
+
+Strings are always a pointer and a length, never NUL-terminated. A pointer or a
+length outside the app's memory stops the app with `trapped: rpc.<call>: buffer
+outside the app's memory`; nothing behind the call runs.
+
+| Area | Calls |
+|---|---|
+| Console | `write`, `read_line`, `log` |
+| Arguments | `arg_count`, `arg` (0 is the command's name) |
+| Time and control | `millis`, `micros`, `sleep_ms` (cut short by Ctrl+C), `should_stop`, `yield`, `exit`, `time`, `random`, `board`, `api_version` |
+| Files | `file_read` (at an offset), `file_write`, `file_append`, `file_size`, `file_remove`, `file_rename`, `mkdir`, `dir_count`, `dir_entry`: absolute paths, with the rights of whoever runs the app |
+| Full screen | `tui_begin`, `tui_end`, `tui_size`, `tui_clear`, `tui_text`, `tui_box`, `tui_fill`, `tui_present`, `tui_poll`, `tui_refresh`: the grid native packages draw on, closed for the app if it ends without `tui_end` |
+| Network | `http_get` (verified HTTPS; the network bridge on a board without Wi-Fi) |
+| Settings | `reg_get`, `reg_set`: kept as `Wasm.<app>.<key>`, so an app sees only its own |
+| GPIO | `gpio_usable`, `gpio_init`, `gpio_pull`, `gpio_put`, `gpio_get`: the pins the board keeps for itself are refused |
+
+`wasm-sdk/c/rpc.h` gives each one's arguments; the Rust crate has the same names.
+A new call is a new name and a minor version: an app that imports one the board's
+runtime does not have is refused before it starts, naming it. Changing what a
+name does would be a new module, `rpc2`.
+
+An app that loops without calling anything is still stopped by Ctrl+C or
+`kill`, and still lets the other tasks on its core run: the interpreter asks
+every 4096 branches.
+
+### Memory
+
+An app's module, the runtime's structures for it, its linear memory and the
+interpreter's 6 KB stack come from one budget: what the board has free less
+16 KB for the OS, at most 64 KB. A hello in C peaks at 17 KB, the same in Rust
+at 21 KB, a full-screen Rust app at about 28 KB. `wasm run -v` prints the peak.
+
+- **Pico (RP2040)**: the package's 75 KB of code is copied into RAM while an app
+  runs. At the console a Pico has room for it and about 40 KB for the app.
+- **Pico 2, Pico 2 W (RP2350)**: the package runs sandboxed, and its heap is the
+  arena its header asks for (`RPC_APP_HEAP_KB(72)`, below). A Pico 2 has room to
+  spare; a Pico 2 W with Wi-Fi, Bluetooth and a dozen packages had about 30 KB for
+  an app at the console.
+- **Pico W**: not enough. Its heap is 93 KB; with nothing running, 43 KB of it was
+  free and 38 KB the largest piece (through `rpc exec`), and the runtime's code
+  alone is 75 KB.
+- **Through `rpc exec`** (and so `rpc install`'s check) neither Pico has the
+  room: EXEC holds a quarter of the free heap for its output while the command
+  runs. Run apps at the console or over SSH.
+
+**`RPC_APP_HEAP_KB(kb)`** (firmware v2.0.8xx) is how any sandboxed package asks
+for more than the 12 KB arena: put it beside the other flags in
+`RPC_APP_VER_FLAGS`. Each call into the package then gets as much of that as the
+board can spare, leaving 24 KB of the heap free and an 8 KB block in one piece,
+and never less than 12 KB. It is a request: check what `fw_malloc` returns.
+Older firmware ignores it, and on an RP2040 it changes nothing.
+
+### Testing without a board
+
+`os/host/wasmrt_test.cpp` runs the real interpreter and the real `rpc` module
+against a fake of the firmware, with modules built byte by byte; run it with a
+file (`wasmrt_test app.wasm args`) to run an app on the computer, which prints
+what it printed and its memory peak.
 
 ## Gaps worth knowing about before starting
 

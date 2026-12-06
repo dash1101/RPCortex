@@ -346,6 +346,19 @@ being honest, not lazy. The index already carries `arch`, and refusing to
 install where it cannot run is better than faulting later. Compatibility is a
 default to make easy, not a rule to enforce.
 
+**WebAssembly is the third answer, and it exists now** (`os/apps/wasm`, PACKAGES.md
+"WebAssembly apps"). Where a fat package carries a slice per instruction set, a
+`.wasm` app carries none: the `wasm` package interprets it, so the one file runs
+on every board that has the runtime, and on an RP2040 it is the way to run a
+program nobody vouches for, since every call it makes is checked against its own
+memory. It is 50 to 90 times slower than native code and has tens of kilobytes,
+so it suits tools and small apps rather than drivers; native packages stay for
+what needs speed or the whole ABI. The runtime is WAMR's classic interpreter,
+measured against wasm3 before it was chosen (smaller code, whole-module
+validation at load, no C recursion per wasm call, memory shrunk to what a module
+uses). It compiles for the ESP32-S3 (82 KB of Xtensa code), where it will have to
+be built into the firmware until packages load there.
+
 **The ABI is the other half, and it already exists.** `RpcAppHeader` carries the
 API major and minor a package was built against, and the exported services are a
 stated compatibility commitment — adding one is a minor bump, changing one is a
