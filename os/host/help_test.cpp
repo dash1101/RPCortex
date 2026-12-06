@@ -396,6 +396,9 @@ int main(int argc, char **argv) {
     ck(has(apps, "'apps' is a command too"), "a topic that is also a command says how to reach the command");
     ck(has(run("man apps"), "Usage:") && has(run("man apps"), "apps [-v]"), "man apps is the command's page");
     ck(has(run("help packages"), "privileges"), "packages warns where packages are not sandboxed");
+    ck(has(run("help jobs"), "'jobs' is another name for ps"), "help jobs is ps (an alias beats a topic's other word)");
+    ck(has(run("help wasm"), "run WebAssembly apps"), "help wasm is the wasm command, not the apps topic");
+    ck(has(run("help webassembly"), "[:] Apps"), "help webassembly is still the apps topic");
 
     // --- a command's page ---------------------------------------------------------
     std::string sw = run("help swap");

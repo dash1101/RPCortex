@@ -989,9 +989,11 @@ static int cmd_help(int argc, char **argv) {
         if (!q) { out_multi("Usage: help -s <word>   commands about a word"); return 1; }
         return do_search(q, false);
     }
-    // `help x` is the topic when x is both; `man x` is the command.
+    // `help x` is the topic when x is a topic's own name and a command too;
+    // `man x` is the command. A topic's other words (jobs, wasm) give way to a
+    // command or another name that is spelt the same.
     const Topic *t = find_topic(w);
-    if (t && !man) { topic_page(t, w); return 0; }
+    if (t && !man && (!strcmp(w, t->key) || !exists(w))) { topic_page(t, w); return 0; }
     if (detail(w)) return 0;
     if (t) { topic_page(t, nullptr); return 0; }
     return do_search(w, true);
