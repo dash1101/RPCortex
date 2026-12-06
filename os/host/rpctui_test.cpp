@@ -53,6 +53,8 @@ int fw_tui_poll(FwTuiEvent *out) {
     *out = script[at++];
     return 1;
 }
+static int g_stop;          // the task has been asked to stop
+int fw_task_should_stop(void) { return g_stop; }
 void fw_task_sleep_ms(uint32_t) {
     // Only reached when a dialog waits and the script has run out.
     printf("    FAIL a dialog waited for an event the test never sent\n");
@@ -199,6 +201,26 @@ static void test_dialogs(void) {
     ok(rt_confirm("Delete", "Sure?") == 1, "Tab to Yes, then Enter");
     wipe(); events_clear(); key(FW_KEY_ESC);
     ok(rt_confirm("Delete", "Sure?") == 0, "Escape is No");
+
+    // Asked to stop with a dialog open and no key coming (the SSH connection the
+    // app was drawn on has gone): every dialog gives up as if Escape was pressed,
+    // instead of waiting for ever. With no stop, these would reach the
+    // fw_task_sleep_ms above and fail.
+    {
+        g_stop = 1;
+        wipe(); events_clear();
+        ok(rt_confirm("Quit", "Leave?") == 0, "a stopped task's confirm is No");
+        wipe(); events_clear();
+        rt_message("About", "text");
+        ok(true, "a stopped task's message returns");
+        static const char *const items[] = {"one", "two"};
+        wipe(); events_clear();
+        ok(rt_menu("Pick", items, 2, 0) == -1, "a stopped task's menu is cancelled");
+        char buf[16] = "";
+        wipe(); events_clear();
+        ok(rt_prompt("Name", "Name:", buf, sizeof(buf), 0) == 0, "a stopped task's prompt is cancelled");
+        g_stop = 0;
+    }
 
     // A click on Yes: draw once to find it, then send the click.
     {
