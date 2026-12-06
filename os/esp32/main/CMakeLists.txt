@@ -14,7 +14,7 @@ set(LFS    ${OS}/../littlefs)
 set(RPC_CORE
     path repoindex tui tuikey tuilist iostat rps cmdline interrupt advice stagesink
     svcpolicy powerpolicy framebuf task lock logring crashlog idle residency sbxladder clockcfg
-    secret protect blackbox joblist detach perms sudo lineedit fmt pkgindex wasmcheck
+    secret protect blackbox phasetrace joblist detach perms sudo lineedit fmt pkgindex wasmcheck
     textcore history sha256 sha512 ed25519 relsig imagecheck b64 linkreq
     registry users ident persist out banner vmem arena mpu ptrcheck governor
     # The HTTP client is in every image; only its transport is Wi-Fi.

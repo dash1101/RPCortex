@@ -14,6 +14,7 @@
 #include "apps.h"
 #include "out.h"
 #include "blackbox.h"
+#include "phasetrace.h"
 #include "kernel.h"
 #include "storage.h"
 #include "session.h"
@@ -74,11 +75,43 @@ uint32_t apps_memory_report(void);
 // holding both kinds is refused rather than run as something else. As in bash,
 // `time a ; b` times only a. The figure goes on the status channel, so
 // `time ls > f` puts only the listing in f.
+static uint32_t pt_clock(void) { return time_us_32(); }
+static int      pt_self(void)  { return task_self(); }
+
+// The checkpoints a `time -v` collected, with the gap before each: the gap is
+// the time the PREVIOUS stage took.
+static void time_print_trace(uint64_t total_us) {
+    uint32_t n = pt_count(), prev = 0;
+    for (uint32_t i = 0; i < n; i++) {
+        const PtEntry *e = pt_at(i);
+        if (!e) break;
+        uint32_t gap = e->t_us - prev;
+        if (e->repeats > 1)
+            out_multi("  %6lu.%01lu ms  +%5lu.%01lu  %s  (x%lu, to %lu.%01lu)",
+                      (unsigned long)(e->t_us / 1000u), (unsigned long)((e->t_us / 100u) % 10u),
+                      (unsigned long)(gap / 1000u), (unsigned long)((gap / 100u) % 10u), e->what,
+                      (unsigned long)e->repeats,
+                      (unsigned long)(e->last_us / 1000u), (unsigned long)((e->last_us / 100u) % 10u));
+        else
+            out_multi("  %6lu.%01lu ms  +%5lu.%01lu  %s",
+                      (unsigned long)(e->t_us / 1000u), (unsigned long)((e->t_us / 100u) % 10u),
+                      (unsigned long)(gap / 1000u), (unsigned long)((gap / 100u) % 10u), e->what);
+        prev = e->last_us;
+    }
+    uint32_t tail = (uint32_t)total_us - prev;
+    out_multi("  %6lu.%01lu ms  +%5lu.%01lu  (done)",
+              (unsigned long)(total_us / 1000u), (unsigned long)((total_us / 100u) % 10u),
+              (unsigned long)(tail / 1000u), (unsigned long)((tail / 100u) % 10u));
+    if (pt_dropped()) out_multi("  (%lu more checkpoints did not fit)", (unsigned long)pt_dropped());
+}
+
 static int cmd_time(int argc, char **argv) {
-    if (argc < 2) { help_usage("time"); return 1; }
+    bool verbose = argc >= 2 && !strcmp(argv[1], "-v");
+    int first = verbose ? 2 : 1;
+    if (argc <= first) { help_usage("time"); return 1; }
     char line[200];
     uint32_t o = 0;
-    for (int i = 1; i < argc; i++) {
+    for (int i = first; i < argc; i++) {
         const char *a = argv[i];
         bool plain = *a != 0 && !strpbrk(a, " ;&|><") && *a != '"' && *a != '\'';
         const char *q = "";
@@ -87,13 +120,27 @@ static int cmd_time(int argc, char **argv) {
             else if (!strchr(a, '"')) q = "\"";
             else { out_err("time cannot pass on an argument with both kinds of quote in it."); return 1; }
         }
-        int n = snprintf(line + o, sizeof(line) - o, "%s%s%s%s", i > 1 ? " " : "", q, a, q);
+        int n = snprintf(line + o, sizeof(line) - o, "%s%s%s%s", i > first ? " " : "", q, a, q);
         if (n < 0 || (uint32_t)n >= sizeof(line) - o) { out_err("That line is too long to time."); return 1; }
         o += (uint32_t)n;
+    }
+    bool tracing = false;
+    if (verbose) {
+        static const PtHooks hooks{pt_clock, pt_self};
+        pt_set_hooks(&hooks);
+        tracing = pt_start();
+        if (tracing) bb_set_phase_listener(pt_note);
+        else out_warn("Another 'time -v' is running; timing this one without the detail.");
     }
     uint64_t t0 = time_us_64();
     int rc = shell_run_line_now(line);
     uint64_t us = time_us_64() - t0;
+    if (tracing) {
+        pt_stop();
+        bb_set_phase_listener(nullptr);
+        time_print_trace(us);
+        pt_free();
+    }
     out_info("real %lu.%03lu s", (unsigned long)(us / 1000000u), (unsigned long)((us / 1000u) % 1000u));
     return rc;
 }

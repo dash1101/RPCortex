@@ -101,6 +101,7 @@ declare -A SRC=(
     [crashlog_test]="$CORE/crashlog.cpp $CORE/logring.cpp $CORE/task.cpp $CORE/blackbox.cpp host_task_stub.cpp"
     [idle_test]="$CORE/idle.cpp"
     [residency_test]="$CORE/residency.cpp $CORE/sbxladder.cpp"
+    [phasetrace_test]="$CORE/phasetrace.cpp"
     [clockcfg_test]="$CORE/clockcfg.cpp"
     [governor_test]="$CORE/governor.cpp"
     [advice_test]="$CORE/advice.cpp"

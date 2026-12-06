@@ -97,6 +97,10 @@ void bb_note_stuck(uint8_t why);
 // this survives the reboot, so the last checkpoint reached names the exact step
 // that did not finish. Exposed to packages as fw_progress.
 void bb_note_phase(const char *what);
+// Something that also wants every checkpoint as it happens (core/phasetrace.h,
+// for `time -v`). Called after the note is stored, on the same stack and core,
+// so it must be as cheap and as safe as the note itself. Null for none.
+void bb_set_phase_listener(void (*fn)(const char *what));
 // What the last note said. For a diagnostic that wants to report where the
 // machine got to without clearing it.
 const char *bb_phase(void);

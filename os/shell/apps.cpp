@@ -816,8 +816,14 @@ static bool sbx_try(void *c) {
         return true;
     return sandbox_acquire(x->sa, x->m, x->pooled, x->stack_bytes);
 }
-static uint32_t sbx_reclaim(void *) { return apps_pool_reclaim(); }
-static uint32_t sbx_evict(void *) { return apps_evict_one(); }
+static uint32_t sbx_reclaim(void *) {
+    bb_note_phase("apps: sandbox: giving back the pool");
+    return apps_pool_reclaim();
+}
+static uint32_t sbx_evict(void *) {
+    bb_note_phase("apps: sandbox: unloading an idle package");
+    return apps_evict_one();
+}
 static SbxAsk sbx_who(void *c) {
     SbxCtx *x = (SbxCtx *)c;
     if (x->require_sandbox || g_loading_at_boot) return SBX_ASK_NOBODY;
@@ -853,8 +859,10 @@ static int sandbox_get(const LoadedApp *app, SandboxAlloc *sa, TaskAppMem *m, bo
     if (!require_sandbox && task_shell()->unboxed_ok == app->image)
         return sbx_try(&x) ? 1 : 0;
     SbxSteps st{&x, sbx_try, sbx_reclaim, sbx_evict, sbx_who, sbx_ask};
+    bb_note_phase("apps: getting a sandbox");
     switch (sbx_obtain(&st)) {
     case SBX_BOXED:
+        bb_note_phase("apps: sandboxed");
         return 1;
     case SBX_UNBOXED_ASKED:
         task_shell()->unboxed_ok = app->image;
@@ -1091,6 +1099,7 @@ bool app_run_owner(const void *owner, int (*fn)(int, char **), int argc,
                                  "can hold.", a->header.name);
                 *ret = 1;
             } else {
+                bb_note_phase("apps: entering the command");
                 *ret = sandbox_enter((void *)fn, argc, boxed_argv,
                                      (uint8_t *)sa.stack + top,
                                      app_return_gate(a), app_enter_gate(a),
@@ -1396,12 +1405,17 @@ void apps_use_end(const char *pkg) {
         if (g_use[i].uses) g_use[i].uses--;
         g_use[i].last_ms = task_now_ms();
         ResState st = state_of(i);
-        if (res_after_use(&st)) { unload_locked(i); released = true; }
+        if (res_after_use(&st)) {
+            bb_note_phase("apps: unloading after use");
+            unload_locked(i);
+            released = true;
+        }
     }
     // And the sandbox stacks its run left pooled: they would otherwise sit
     // inside the hole the package leaves, which is exactly where its next load
     // wants to go.
     if (released) apps_pool_reclaim();
+    bb_note_phase("apps: use ended");
 }
 
 // Unload the idle package that matters least. The bytes it held, or 0 when no
@@ -1475,7 +1489,11 @@ int apps_demand_load(const char *cmd, char *pkg, uint32_t cap) {
     }
     if (!name[0]) return 0;
     snprintf(pkg, cap, "%s", name);
-    if (use_begin_name(name)) return 1;             // loaded already: one more use
+    if (use_begin_name(name)) {                      // loaded already: one more use
+        bb_note_phase("demand: already loaded");
+        return 1;
+    }
+    bb_note_phase("demand: loading");
 
     DemandLoad dl{name, false, false};
     void *prev = task_shell()->demand_load;
@@ -1487,8 +1505,11 @@ int apps_demand_load(const char *cmd, char *pkg, uint32_t cap) {
     // 56 KB-data package failed with 159 KB free. Give them back, then idle
     // packages one at a time, trying again after each. Not after a refusal for
     // the sandbox: making room was already part of that.
-    for (int k = 0; !ok && !dl.refused && k < APPS_MAX && apps_make_room_step(); k++)
+    for (int k = 0; !ok && !dl.refused && k < APPS_MAX && apps_make_room_step(); k++) {
+        bb_note_phase("demand: made room, loading again");
         ok = pkg_load_one(name);
+    }
+    bb_note_phase("demand: loaded");
     task_shell()->demand_load = prev;
     // Another task loaded it in the same moment and stored its copy first.
     if (ok && !dl.took) ok = use_begin_name(name);
@@ -1658,6 +1679,7 @@ static int launch_loaded(LoadedApp *appp, int arg, bool quiet, uint32_t before) 
 int apps_launch(const char *file, int arg, bool quiet) {
     AppSource src;
     void *handle = nullptr;
+    bb_note_phase("load: opening the file");
     if (!storage_open_source(file, &src, &handle)) {
         if (!quiet) out_err("No such app: %s", file);
         return -1;
@@ -1842,6 +1864,7 @@ static void load_give(void) { lock_release(&g_load_lock); }
 
 void apps_register(void) {
     loader_set_lock(load_take, load_give);
+    loader_set_phase(bb_note_phase);
     static const Command cmds[] = {
         {"apps",   "list loaded packages (-v: what each holds)", cmd_apps, nullptr},
         {"unload", "unload a package",        cmd_unload, nullptr, LEVEL_ADMIN},

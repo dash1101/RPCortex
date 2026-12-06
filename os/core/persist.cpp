@@ -3,6 +3,7 @@
 #include "users.h"
 #include "storage.h"
 #include "lock.h"
+#include "blackbox.h"
 
 #include <stdlib.h>
 #include <stdio.h>
@@ -137,12 +138,14 @@ void persist_load_all(void) {
 // the flag again and the next save picks it up.
 void persist_save_registry(void) {
     LockGuard _p(&g_persist_lock);
+    bb_note_phase("persist: saving the registry");
     reg_mark_clean();
     save_one(REG_FILE, reg_serialize);
     save_one(REG_BACKUP, reg_serialize);
 }
 void persist_save_users(void) {
     LockGuard _p(&g_persist_lock);
+    bb_note_phase("persist: saving the accounts");
     users_mark_clean();
     save_one(USERS_FILE, users_serialize);
     save_one(USERS_BACKUP, users_serialize);
@@ -177,6 +180,7 @@ void persist_save_scope(void) {
     // created, but a factory reset wipes /home wholesale and the next save
     // would land nowhere. Cheap to be sure.
     char dir[64];
+    bb_note_phase("persist: saving the user's settings");
     snprintf(dir, sizeof(dir), "/home/%s", user);
     storage_mkdir(dir);
     LockGuard _p(&g_persist_lock);

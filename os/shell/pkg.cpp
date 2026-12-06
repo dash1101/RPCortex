@@ -4,6 +4,7 @@
 #include "command.h"
 #include "help.h"
 #include "out.h"
+#include "blackbox.h"
 #include "kernel.h"
 #include "loader.h"
 #include "storage.h"
@@ -911,6 +912,7 @@ static void load_cb(void *, const char *name, const char *) {
     // so the device comes up and the package is still there to look at. The
     // check is here rather than in the index so the record of what is installed
     // stays separate from the decision to load it.
+    bb_note_phase("pkg: checking it may load");
     if (pkg_is_disabled(name)) {
         out_warnp("pkg", "'%s' is disabled and was not loaded.", name);
         return;
@@ -937,6 +939,7 @@ static void load_cb(void *, const char *name, const char *) {
     // when it can: the heap has one large contiguous block at this point, which
     // is the difference between a 184 KB image fitting and not. Mid-session the
     // same load would fail.
+    bb_note_phase("pkg: looking in the flash slot");
     int slot = slot_holding(name);
     SlotView *v = slot >= 0 ? slot_view((uint32_t)slot) : nullptr;
     if (v && v->status == PKGSLOT_OK) {
@@ -951,6 +954,7 @@ static void load_cb(void *, const char *name, const char *) {
         out_warnp("pkg", "'%s' is in the flash slot but did not load from it.", name);
         out_multi("  Loading the copy on the filesystem into RAM instead.");
     }
+    bb_note_phase("pkg: loading the file");
     apps_launch(path, 0, /*quiet*/true);
 }
 

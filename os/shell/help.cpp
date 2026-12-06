@@ -257,7 +257,7 @@ H("script", "t", "batch file commands",
   "Runs a file of shell commands, one per line. A path ending in .rps runs on its own too.",
   "", "run startup")
 H("sleep", "t", "pause delay", "sleep <seconds>", "", "", "watch")
-H("time", "t", "benchmark measure duration", "time <command>", "", "", "")
+H("time", "t", "benchmark measure duration slow profile", "time <command>\ntime -v <command>\tand where the time went, step by step", "", "time -v calc 1+1", "ps")
 // network
 H("wifi", "n", "wlan internet connect network ssid hotspot",
   "wifi status\tconnection status\n"

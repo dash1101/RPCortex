@@ -119,6 +119,7 @@ add_executable(rpcortex_v2
     ${OS_ROOT}/core/secret.cpp
     ${OS_ROOT}/core/protect.cpp
     ${OS_ROOT}/core/blackbox.cpp
+    ${OS_ROOT}/core/phasetrace.cpp
     ${OS_ROOT}/core/joblist.cpp
     ${OS_ROOT}/core/detach.cpp
     ${OS_ROOT}/core/perms.cpp

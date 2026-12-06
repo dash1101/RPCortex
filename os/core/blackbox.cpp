@@ -96,9 +96,14 @@ void bb_note_command(const char *line) {
     copy_into(g_bb.cmd, sizeof(g_bb.cmd), line);
 }
 
+static void (*volatile g_phase_listener)(const char *);
+void bb_set_phase_listener(void (*fn)(const char *)) { g_phase_listener = fn; }
+
 void bb_note_phase(const char *what) {
     if (g_bb.magic != BB_MAGIC) bb_init();
     copy_into(g_bb.phase, sizeof(g_bb.phase), what);
+    void (*fn)(const char *) = g_phase_listener;
+    if (fn) fn(what);
 }
 
 const char *bb_phase(void) {

@@ -51,6 +51,10 @@ void loader_set_allocator(LoaderAlloc a, LoaderFree f) {
 static LoaderLockFn g_lock_take, g_lock_give;
 void loader_set_lock(LoaderLockFn take, LoaderLockFn give) { g_lock_take = take; g_lock_give = give; }
 
+static LoaderPhaseFn g_phase;
+void loader_set_phase(LoaderPhaseFn fn) { g_phase = fn; }
+static inline void phase(const char *what) { if (g_phase) g_phase(what); }
+
 // The parse workspace: the windows into the ELF and the per-section tables.
 //
 // About 21 KB together, and used only while a package is being read: by
@@ -536,6 +540,7 @@ LoadResult app_peek(const AppSource &src, RpcAppHeader *out) {
 LoadResult app_load(const AppSource &src, LoadedApp *out) {
     WorkGuard work;
     if (!work.ok) return LOAD_ERR_OOM;
+    phase("load: reading the header");
     memset(out, 0, sizeof(*out));
 
     Elf32_Ehdr eh;
@@ -598,6 +603,7 @@ LoadResult app_load(const AppSource &src, LoadedApp *out) {
     // the whole file is: this runs on the shell's 8 KB stack, and two kilobytes
     // of it is a third of what a command has to play with.
 
+    phase("load: counting imports");
     // --- size the GOT (position-independent packages only) -------------------
     //
     // A package built -fPIC -msingle-pic-base reaches every global through a GOT
@@ -668,6 +674,7 @@ LoadResult app_load(const AppSource &src, LoadedApp *out) {
         }
     }
 
+    phase("load: laying out");
     // --- lay the allocatable sections out in two halves, and TWO allocations.
     //
     // Everything the app may not write to first, everything it must be able to
@@ -783,6 +790,7 @@ LoadResult app_load(const AppSource &src, LoadedApp *out) {
     // tell whether that worked without knowing which one ran out.
     uint8_t *image_raw = nullptr, *data_raw = nullptr;
     bool data_first = data_bytes > text_bytes;
+    phase("load: allocating");
     for (int step = 0; step < 2; step++) {
         bool want_data = (step == 0) == data_first;
         if (want_data) {
@@ -851,6 +859,7 @@ LoadResult app_load(const AppSource &src, LoadedApp *out) {
     out->bytes_allocated = (text_bytes ? text_bytes : APP_BLOCK_ALIGN) + data_bytes +
                            veneer_bytes + (data_raw ? 3 : 2) * APP_BLOCK_ALIGN;
 
+    phase("load: copying sections");
     for (int i = 0; i < eh.e_shnum; i++) {
         if (!map[i].loaded) continue;
         // REBASE PER HALF. The offsets were laid out as though the two were one
@@ -871,6 +880,7 @@ LoadResult app_load(const AppSource &src, LoadedApp *out) {
         }
     }
 
+    phase("load: reading symbols");
     // --- symbols
     int symtab_idx = -1;
     for (int i = 0; i < eh.e_shnum; i++)
@@ -1041,6 +1051,7 @@ LoadResult app_load(const AppSource &src, LoadedApp *out) {
         return true;
     };
 
+    phase("load: relocating");
     for (int i = 0; i < eh.e_shnum && rc == LOAD_OK; i++) {
         if (sh[i].sh_type != SHT_REL) continue;
         uint32_t target_sec = sh[i].sh_info;
@@ -1250,6 +1261,7 @@ LoadResult app_load(const AppSource &src, LoadedApp *out) {
     // What the GOT actually cost, for the same accounting the veneer counts get.
     out->got_count = got_used;
 
+    phase("load: relocated");
     // --- entry point
     if (rc == LOAD_OK) {
         rc = LOAD_ERR_NO_ENTRY;

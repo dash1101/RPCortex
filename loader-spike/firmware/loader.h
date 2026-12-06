@@ -160,6 +160,11 @@ void loader_set_allocator(LoaderAlloc a, LoaderFree f);
 typedef void (*LoaderLockFn)(void);
 void loader_set_lock(LoaderLockFn take, LoaderLockFn give);
 
+// Told each stage of a load as it starts ("load: relocating"), for `time -v`
+// (the firmware passes bb_note_phase). Null, the default, says nothing.
+typedef void (*LoaderPhaseFn)(const char *what);
+void loader_set_phase(LoaderPhaseFn fn);
+
 // Load, relocate and resolve. Does not run anything.
 // The header alone: name, version and ABI, with no image loaded and nothing
 // relocated. The only allocation is the section-name strings, freed before it
