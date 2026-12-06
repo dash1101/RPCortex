@@ -12,6 +12,8 @@ Summary:
 
 ### New
 
+- **Widgets for full-screen packages** (`include/rpc_tui.h`): a scrolling list, a line of text to type into, a menu, a yes/no box, a prompt, a message, a progress bar and a key-hint bar, drawn from the screen's size every frame so a resized window just works. A header a package includes; no new firmware call, so it works with the firmware already out. tuidemo 1.2 is rewritten on it as the example to start from.
+
 ### Improved
 
 ### Fixed

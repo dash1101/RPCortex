@@ -76,6 +76,7 @@ declare -A SRC=(
     [excframe_test]="$CORE/excframe.cpp"
     [tui_test]="$CORE/tui.cpp"
     [vmem_test]="$CORE/vmem.cpp"
+    [rpctui_test]=""
     [swapcard_test]="$CORE/swapcard.cpp $CORE/vmem.cpp"
     [tuilist_test]="$CORE/tuilist.cpp $CORE/tui.cpp"
     [rps_test]="$CORE/rps.cpp"

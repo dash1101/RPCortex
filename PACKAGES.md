@@ -137,6 +137,34 @@ common `str*` functions and `snprintf`. There is **no** `operator new`, no
 `atoi`/`strtol` and no `sprintf`/`vsnprintf`; a package that needs to parse a
 number writes the few lines it takes.
 
+## Full-screen apps: rpc_tui.h
+
+The `fw_tui_*` calls give a package text, boxes, fills and events. `include/rpc_tui.h`
+is the layer on top that every full-screen app otherwise writes for itself:
+
+| | |
+|---|---|
+| `RtList` | a scrolling list that keeps its selection on screen: arrows, Page Up/Down, Home/End, the mouse wheel, a click to select and a second click to open, a scrollbar when it does not fit. It holds no items; a callback names item *i* |
+| `RtInput` | one line of text to type into: cursor keys, Home/End, Backspace/Delete, Ctrl+U, a secret mode that shows stars |
+| `rt_menu` | pick one of a few things |
+| `rt_confirm` | Yes or No, with No first, so Enter on its own is the safe answer |
+| `rt_prompt` | a line of text in a box |
+| `rt_message` | a note with OK, wrapped to fit |
+| `rt_progress`, `rt_hints` | a progress bar, and the key hints along the bottom |
+
+It is a header, included in one `.cpp`. It adds no firmware call, so it works on every
+firmware with the TUI, and only the widgets a package uses take any room in it.
+
+Widgets are drawn every frame from a rectangle the app works out from `fw_tui_size`,
+rather than remembering where they were put. When the window changes size
+(`FW_EV_RESIZE` over SSH, Ctrl+L on a serial line), the next frame simply comes out at
+the new size. Event handlers say what happened: `RT_NONE` (not this widget's),
+`RT_USED`, `RT_CHOSEN` (Enter, or a second click) or `RT_CANCEL` (Escape). The dialogs
+run their own loop and return the answer.
+
+`apps/tuidemo` is the worked example: a list with all of the dialogs on top of it, in
+about 150 lines. `os/host/rpctui_test.cpp` tests every widget against a pretend screen.
+
 ## Rules that are not obvious
 
 **Memory.** On an RP2350 a package runs sandboxed, and `fw_malloc` hands out

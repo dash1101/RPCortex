@@ -1,253 +1,132 @@
-// tuidemo — a worked example of a full-screen package, and a way to check that
-// the TUI actually behaves on a real terminal.
+// tuidemo: a worked example of a full-screen package, built on rpc_tui.h.
 //
-// It exists for two audiences. Someone writing a package gets a complete app
-// that is short enough to read in one sitting: draw, present, poll, repeat.
-// Someone testing a board gets every input path exercised at once — arrows,
-// page keys, Home and End, Escape, and the mouse, with what arrived shown on
-// screen so a terminal that reports something unexpected says so immediately.
-//
-// The mouse is the part most worth seeing work. Clicking a row selects it, the
-// wheel scrolls, and both come down the same serial line as the keys.
+// What a package author would copy: a list of things down the middle, a title
+// along the top, key hints along the bottom, and the usual dialogs on top of
+// it (a menu of actions, a yes/no question, a line of text, a message, a
+// progress bar). Everything is drawn again every frame from the screen's size,
+// so a window that changes size (FW_EV_RESIZE over SSH, Ctrl+L on a serial
+// line) simply comes out right on the next frame.
 
 #include "rpc_app.h"
+#include "rpc_tui.h"
 
-RPC_APP_VER("tuidemo", "1.1");
+RPC_APP_VER("tuidemo", "1.2");
 
-#define ITEMS 40
+#define MAXITEMS 40
 
-// --- a scrolling list, kept deliberately small ------------------------------
-//
-// The firmware has a list widget, but a package cannot call it — the ABI
-// exposes drawing, not widgets. Doing the arithmetic here is the honest example
-// of what writing a package involves today, and it is about fifteen lines.
-typedef struct {
-    int count, sel, top, rows;
-} List;
+static char g_names[MAXITEMS][24];
+static int  g_count;
 
-static void list_clamp(List *l) {
-    if (l->sel < 0) l->sel = l->count - 1;
-    if (l->sel >= l->count) l->sel = 0;
-    if (l->sel < l->top) l->top = l->sel;
-    if (l->sel >= l->top + l->rows) l->top = l->sel - l->rows + 1;
-    int max_top = l->count - l->rows;
-    if (max_top < 0) max_top = 0;
-    if (l->top > max_top) l->top = max_top;
-    if (l->top < 0) l->top = 0;
+static void label(void *, int i, char *out, unsigned cap) {
+    snprintf(out, cap, "%-22s %5d bytes", g_names[i], (i * 977 + 123) % 40000);
 }
 
-static void list_scroll(List *l, int d) {
-    int max_top = l->count - l->rows;
-    if (max_top < 0) max_top = 0;
-    l->top += d;
-    if (l->top < 0) l->top = 0;
-    if (l->top > max_top) l->top = max_top;
+static void draw(RtList *list, RtRect *body, const char *status) {
+    int w = 0, h = 0;
+    fw_tui_size(&w, &h);
+    fw_tui_clear();
+    fw_tui_fill(0, 0, w, 1, ' ', FW_ATTR_REVERSE, 0);
+    rt_text(1, 0, w - 2, "tuidemo - widgets from rpc_tui.h", FW_ATTR_REVERSE | FW_ATTR_BOLD, 0);
+    *body = RtRect{0, 1, w, h - 3};
+    rt_list_draw(list, *body, label, nullptr);
+    rt_text(1, h - 2, w - 2, status, FW_ATTR_DIM, 0);
+    rt_hints(h - 1, w, "Enter actions  n new  p progress  ? about  ^L redraw  q quit");
+    fw_tui_present();
 }
 
-// --- small helpers ----------------------------------------------------------
-
-static void num_to_str(int v, char *out) {
-    char tmp[12];
-    int n = 0;
-    if (v == 0) tmp[n++] = '0';
-    while (v > 0) { tmp[n++] = (char)('0' + v % 10); v /= 10; }
-    int i = 0;
-    while (n > 0) out[i++] = tmp[--n];
-    out[i] = 0;
+// A pretend copy, to show the bar. The app's own frame stays behind it.
+static void progress(void) {
+    unsigned long total = 64 * 1024;
+    for (unsigned long done = 0; done <= total; done += 2048) {
+        RtRect r = rt_center(50, 5);
+        fw_tui_fill(r.x, r.y, r.w, r.h, ' ', FW_ATTR_NORMAL, 0);
+        fw_tui_box(r.x, r.y, r.w, r.h, "Copying", FW_ATTR_BOLD, 6);
+        rt_progress(r.x + 2, r.y + 2, r.w - 4, done, total, "demo.bin");
+        fw_tui_present();
+        FwTuiEvent e;
+        if (fw_tui_poll(&e) && e.kind == RT_EV_KEY && e.key == FW_KEY_ESC) return;
+        fw_task_sleep_ms(40);
+    }
 }
 
-static void str_copy(char *dst, const char *src) {
-    while (*src) *dst++ = *src++;
-    *dst = 0;
+static void actions(RtList *list, char *status, unsigned cap) {
+    static const char *const items[] = {"Rename", "Delete", "Details"};
+    int i = list->sel;
+    if (i < 0 || i >= g_count) return;
+    switch (rt_menu(g_names[i], items, 3, 0)) {
+    case 0: {
+        char name[24];
+        snprintf(name, sizeof(name), "%s", g_names[i]);
+        if (rt_prompt("Rename", "New name:", name, sizeof(name), 0) && name[0]) {
+            snprintf(status, cap, "Renamed %s to %s.", g_names[i], name);
+            snprintf(g_names[i], sizeof(g_names[i]), "%s", name);
+        }
+        break;
+    }
+    case 1: {
+        char q[64];
+        snprintf(q, sizeof(q), "Delete %s? It is only pretend.", g_names[i]);
+        if (rt_confirm("Delete", q)) {
+            snprintf(status, cap, "Deleted %s.", g_names[i]);
+            for (int k = i; k < g_count - 1; k++) memcpy(g_names[k], g_names[k + 1], sizeof(g_names[k]));
+            g_count--;
+            list->count = g_count;
+        }
+        break;
+    }
+    case 2: {
+        char m[96];
+        snprintf(m, sizeof(m), "%s\nItem %d of %d.\nNothing here is real; it shows the widgets.", g_names[i], i + 1, g_count);
+        rt_message("Details", m);
+        break;
+    }
+    default: break;
+    }
 }
-
-static void str_append(char *dst, const char *src) {
-    while (*dst) dst++;
-    str_copy(dst, src);
-}
-
-// --- the app ----------------------------------------------------------------
-
-static const char *KIND[] = {"press", "release", "drag", "wheel up", "wheel down"};
 
 static int cmd_tuidemo(int, char **) {
-    int w = 80, h = 24;
-    char last_event[64];
-    str_copy(last_event, "nothing yet - press a key or click");
-
     fw_tui_begin();
+    int w = 0, h = 0;
     fw_tui_size(&w, &h);
     if (w <= 0) { fw_tui_end(); return 1; }   // refused; the reason is printed
-    if (w < 20) { w = 80; h = 24; }
 
-    List list;
-    list.count = ITEMS;
-    list.sel = 0;
-    list.top = 0;
-    // Fill the window it was actually given: everything between the header and
-    // the status bar. A fixed row count either wastes a maximised terminal or
-    // draws past the bottom of a small one.
-    list.rows = h - 6;
-    if (list.rows < 1) list.rows = 1;
+    g_count = 24;
+    for (int i = 0; i < g_count; i++) snprintf(g_names[i], sizeof(g_names[i]), "file-%02d.txt", i + 1);
+    RtList list; rt_list_init(&list, g_count);
+    RtRect body;
+    char status[80] = "Arrows or the mouse move; a second click opens.";
 
-    // Measured, not guessed. A number on screen settles "is it fast now"
-    // without anyone having to describe how it feels.
-    unsigned frames = 0, fps = 0;
-    unsigned fps_at = fw_millis();
-    unsigned draw_ms = 0;
-
-    int running = 1;
-    int dirty = 1;                 // draw the first frame, then only on change
-    while (running) {
-        // Redraw only when something moved. An unchanged frame still costs a
-        // full comparison of every cell, and at this loop rate that is the
-        // difference between responsive and not.
-        if (dirty) {
-        dirty = 0;
-        unsigned t0 = fw_millis();
-
-        // --- draw -----------------------------------------------------------
-        fw_tui_clear();
-        fw_tui_box(0, 0, w, h - 1, "tuidemo - the TUI, exercised", FW_ATTR_NORMAL, 6);
-
-        fw_tui_text(2, 1, "arrows move.  click a row.  wheel scrolls.  ^L after resizing.  q quits.",
-                    FW_ATTR_DIM, 0);
-
-        for (int r = 0; r < list.rows; r++) {
-            int idx = list.top + r;
-            int y = r + 3;
-            if (idx >= list.count) continue;
-
-            int selected = (idx == list.sel);
-            unsigned char attr = selected ? FW_ATTR_REVERSE : FW_ATTR_NORMAL;
-
-            // Fill first, then write over it, so the highlight reaches the full
-            // width instead of stopping where the text does.
-            fw_tui_fill(2, y, w - 4, 1, ' ', attr, 0);
-
-            char line[64];
-            str_copy(line, "  item ");
-            char n[12]; num_to_str(idx, n);
-            str_append(line, n);
-            if (idx % 7 == 0) str_append(line, "   (every seventh, for colour)");
-            fw_tui_text(2, y, line, attr, (unsigned char)(idx % 7 == 0 ? 3 : 0));
-        }
-
-        // A scrollbar, so the wheel visibly does something.
-        if (list.count > list.rows) {
-            int span = list.rows;
-            int thumb = (list.top * span) / list.count;
-            for (int r = 0; r < span; r++)
-                fw_tui_text(w - 3, r + 3, r == thumb ? "#" : "|", FW_ATTR_DIM, 0);
-        }
-
-        char status[96];
-        str_copy(status, " last: ");
-        str_append(status, last_event);
-        fw_tui_fill(0, h - 1, w, 1, ' ', FW_ATTR_REVERSE, 0);
-        fw_tui_text(0, h - 1, status, FW_ATTR_REVERSE, 0);
-        // Frames drawn in the last second, and how long the last one took.
-        char perf[40];
-        char n2[12];
-        str_copy(perf, "");
-        num_to_str(fps, n2);   str_append(perf, n2); str_append(perf, " fps  ");
-        num_to_str(draw_ms, n2); str_append(perf, n2); str_append(perf, " ms   q quits");
-        fw_tui_text(w - 26, h - 1, perf, FW_ATTR_REVERSE, 0);
-
-        fw_tui_present();
-        draw_ms = fw_millis() - t0;
-        frames++;
-        }   // if (dirty)
-
-        // Once a second, so the figure is readable rather than flickering.
-        unsigned now = fw_millis();
-        if (now - fps_at >= 1000) {
-            fps = frames;
-            frames = 0;
-            fps_at = now;
-            dirty = 1;
-        }
-
-        // --- input ----------------------------------------------------------
+    for (;;) {
+        draw(&list, &body, status);
         FwTuiEvent e;
-        int busy = 0;
-        while (fw_tui_poll(&e)) {
-            busy = 1;
-            dirty = 1;
-            if (e.kind == 1) {                      // key
-                char n[12];
-                switch (e.key) {
-                    case FW_KEY_UP:    list.sel--; list_clamp(&list); str_copy(last_event, "key up"); break;
-                    case FW_KEY_DOWN:  list.sel++; list_clamp(&list); str_copy(last_event, "key down"); break;
-                    case FW_KEY_PGUP:  list.sel -= list.rows - 1; if (list.sel < 0) list.sel = 0;
-                                       list_clamp(&list); str_copy(last_event, "page up"); break;
-                    case FW_KEY_PGDN:  list.sel += list.rows - 1; if (list.sel >= list.count) list.sel = list.count - 1;
-                                       list_clamp(&list); str_copy(last_event, "page down"); break;
-                    case FW_KEY_HOME:  list.sel = 0; list.top = 0; str_copy(last_event, "home"); break;
-                    case FW_KEY_END:   list.sel = list.count - 1; list_clamp(&list); str_copy(last_event, "end"); break;
-                    case FW_KEY_LEFT:  str_copy(last_event, "key left"); break;
-                    case FW_KEY_RIGHT: str_copy(last_event, "key right"); break;
-                    case FW_KEY_ESC:   str_copy(last_event, "escape (its timeout works)"); break;
-                    case 'q': case 3:  running = 0; break;
-                    case 12:           // Ctrl+L — after resizing the window
-                        if (fw_tui_refresh()) {
-                            fw_tui_size(&w, &h);
-                            list.rows = h - 6;
-                            if (list.rows < 1) list.rows = 1;
-                            list_clamp(&list);
-                        }
-                        str_copy(last_event, "refreshed");
-                        break;
-                    default:
-                        // Anything else: show the byte, so a terminal sending
-                        // something unexpected reports itself instead of
-                        // appearing to do nothing.
-                        str_copy(last_event, "key 0x");
-                        num_to_str(e.key, n);
-                        str_append(last_event, n);
-                        if (e.ctrl)  str_append(last_event, " +ctrl");
-                        if (e.shift) str_append(last_event, " +shift");
-                        if (e.alt)   str_append(last_event, " +alt");
-                        break;
-                }
-            } else if (e.kind == 2) {               // mouse
-                char n[12];
-                str_copy(last_event, "mouse ");
-                str_append(last_event, e.mouse < 5 ? KIND[e.mouse] : "?");
-                str_append(last_event, " at ");
-                num_to_str(e.x, n); str_append(last_event, n);
-                str_append(last_event, ",");
-                num_to_str(e.y, n); str_append(last_event, n);
-
-                if (e.mouse == 3) list_scroll(&list, -3);
-                else if (e.mouse == 4) list_scroll(&list, 3);
-                else if (e.mouse == 0) {
-                    // A click on a list row selects it. Rows start at y=3, which
-                    // is the one piece of arithmetic a click has to get right.
-                    int row = (int)e.y - 3;
-                    if (row >= 0 && row < list.rows) {
-                        int idx = list.top + row;
-                        if (idx < list.count) {
-                            list.sel = idx;
-                            str_append(last_event, "  -> selected");
-                        }
-                    }
-                }
+        if (!fw_tui_poll(&e)) { fw_task_sleep_ms(10); continue; }
+        if (e.kind == FW_EV_RESIZE) continue;                         // drawn again at its new size
+        int r = rt_list_event(&list, body, &e);
+        if (r == RT_CHOSEN) { actions(&list, status, sizeof(status)); continue; }
+        if (r != RT_NONE) continue;
+        if (e.kind != RT_EV_KEY) continue;
+        if (e.key == 'q' || e.key == FW_KEY_ESC) {
+            if (rt_confirm("Quit", "Leave tuidemo?")) break;
+        } else if (e.key == 'n' && g_count < MAXITEMS) {
+            char name[24] = "";
+            if (rt_prompt("New", "Name:", name, sizeof(name), 0) && name[0]) {
+                snprintf(g_names[g_count++], sizeof(g_names[0]), "%s", name);
+                list.count = g_count;
+                list.sel = g_count - 1;
+                snprintf(status, sizeof(status), "Added %s.", name);
             }
+        } else if (e.key == 'p') {
+            progress();
+            snprintf(status, sizeof(status), "Copied (not really).");
+        } else if (e.key == '?') {
+            rt_message("About", "tuidemo shows the widgets in rpc_tui.h: a list, a menu, a yes/no box, a line of text, a message and a progress bar. Its source is the place to start a full-screen package.");
+        } else if (e.key == 12) {                                     // Ctrl+L: a serial line has no resize event
+            fw_tui_refresh();
         }
-
-        // Yield rather than spin. This is a foreground app on a cooperative
-        // scheduler: without it nothing else on the device gets a turn, and the
-        // watchdog would eventually have opinions.
-        //
-        // Short while keys are arriving so a held arrow moves smoothly, longer
-        // when idle so the rest of the device gets the core back.
-        fw_task_sleep_ms(busy ? 1 : 5);
     }
 
     // ALWAYS. A terminal left in mouse-reporting mode sends escape sequences to
-    // the shell for every click afterwards, which looks like the device has
-    // started typing by itself.
+    // the shell for every click afterwards, which looks like the device typing.
     fw_tui_end();
     fw_printf("tuidemo: finished.\n");
     return 0;
