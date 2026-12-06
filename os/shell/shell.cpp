@@ -1171,7 +1171,7 @@ int shell_run_line_now(char *line) {
     int rc = run_line(line, /*top*/false);
     if (rc == 0 && out_had_error()) rc = 1;
     out_restore_error(outer_error);
-    persist_save_dirty();
+    persist_save_soon();         // written behind: core/persist.h
     return rc;
 }
 
@@ -1226,7 +1226,7 @@ static int run_line(char *line, bool top) {
                 last_status = 130;          // 128 + SIGINT, the usual convention
                 intr_clear();
             }
-            persist_save_dirty();
+            persist_save_soon();     // written behind: core/persist.h
         }
         kind = next_kind;
     }

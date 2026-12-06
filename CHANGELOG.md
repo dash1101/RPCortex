@@ -13,6 +13,7 @@ Summary: Free memory stays in one piece. The Pico boards have a new memory alloc
 ### New
 
 - `meminfo -v` says where the free memory is: the free middle, and how much sits in holes below and above it.
+- `time -v <command>` says where the time went: every step of loading and running a package, with how long each took.
 - A measuring build that records every memory allocation for a computer to replay (`cmake -DRPC_HEAPTRACE=ON` and `tools/heaptrace.py`), for finding what breaks memory into pieces.
 - `help` is rebuilt so things can be found. On its own it shows eleven topics (files, memory, system, tasks, network, packages, users, devices, recovery, shell, apps) with a few key commands each, on one 80x24 screen. `help <topic>` lists a topic's commands; `help <command>` shows every form, who may run it (from the command's own sudo rules), its other names, related commands and examples. Anything else is a search: `help paging`, `help page` and `help memory` all lead to `swap`, `help delete` to `rm`. `help -s <word>` and `apropos <word>` search on purpose, `help -a` lists everything, and a typo gets "Did you mean swap?", at the prompt too.
 - Installed packages' commands and WebAssembly apps are listed under `help apps`, each with its help line, and `help <command>` answers for them without loading the package.
@@ -22,6 +23,8 @@ Summary: Free memory stays in one piece. The Pico boards have a new memory alloc
 - Packages can read the same figures with `fw_storage_io` (ABI 1.32). htop 1.3 and sysmon 2.4 use it.
 
 ### Improved
+
+- Commands that change a setting no longer wait for the flash. The registry is written a second after the command, while the prompt is idle, instead of before the prompt comes back: `calc 1+1` on a Pico 2 W went from 172 ms to 28 ms, and htop's exit no longer pauses for 128 ms. Setting a value to what it already is writes nothing at all. A restart or update writes anything waiting first. Pulling the power within about a second of changing a setting can lose that one change; passwords, accounts, autonomy and Wi-Fi settings are still written at once.
 
 - Memory no longer breaks into pieces with use. On a Pico 2 W running htop in one SSH session while another runs three benches, a package update, HTTPS, browse and two WebAssembly apps, the largest free block was as little as half of what was free and is now 94 to 96% of it (with htop open: 87 of 170 KB before, 161 of 168 KB now). The Pico 2 and the Pico keep 97 to 100% through an hour of use.
 - The top of the heap is no longer split in two. newlib's allocator gave memory back to the system and asked for it again in a way that left free space either side of a line it could not use as one block; a 94 KB request could fail with 131 KB free there.

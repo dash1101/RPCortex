@@ -151,10 +151,44 @@ void persist_save_users(void) {
     save_one(USERS_BACKUP, users_serialize);
 }
 
+// When the oldest unsaved change was first asked about; 0 while nothing waits.
+// A plain word: a lost update between two tasks costs one save's timing, never a
+// save, because the dirty flags themselves are what decides whether to write.
+static uint32_t (*g_clock)(void);
+static volatile uint32_t g_wait_since;
+static volatile bool     g_waiting;
+
+void persist_set_clock(uint32_t (*now_ms)(void)) { g_clock = now_ms; }
+
+bool persist_pending(void) { return reg_dirty() || users_dirty() || reg_scope_dirty(); }
+
 void persist_save_dirty(void) {
+    g_waiting = false;
     if (reg_dirty())       persist_save_registry();
     if (users_dirty())     persist_save_users();
     if (reg_scope_dirty()) persist_save_scope();
+}
+
+void persist_flush(void) { if (persist_pending()) persist_save_dirty(); else g_waiting = false; }
+
+void persist_save_soon(void) {
+    if (!persist_pending()) return;
+    if (!g_clock) { persist_save_dirty(); return; }
+    uint32_t now = g_clock();
+    if (!g_waiting) { g_wait_since = now; g_waiting = true; return; }
+    if ((uint32_t)(now - g_wait_since) >= PERSIST_MAX_MS) persist_save_dirty();
+}
+
+bool persist_flush_due(void) {
+    if (!persist_pending()) { g_waiting = false; return false; }
+    if (!g_clock) { persist_save_dirty(); return true; }
+    uint32_t now = g_clock();
+    // A change nobody asked to save (a reg_set with no save after it) is picked
+    // up here too, and waits its delay from the moment it is first seen.
+    if (!g_waiting) { g_wait_since = now; g_waiting = true; return false; }
+    if ((uint32_t)(now - g_wait_since) < PERSIST_DELAY_MS) return false;
+    persist_save_dirty();
+    return true;
 }
 
 // --- the signed-in user's own settings ----------------------------------------

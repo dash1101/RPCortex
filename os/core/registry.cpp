@@ -94,6 +94,10 @@ int32_t reg_get_int(const char *key, int32_t def) {
 // device could never read one back, which is a file that quietly does nothing.
 static bool device_put(const char *key, const char *value) {
     int i = find(key);
+    // The same value again is not a change. Saving one costs two flash file
+    // writes (about 140 ms on a Pico 2 W), and packages write their settings
+    // back on every exit whether they changed or not (htop's refresh rate).
+    if (i >= 0 && strcmp(g_reg[i].val, value) == 0) return true;
     if (i < 0) {
         if (g_count >= REG_MAX) return false;
         i = (int)g_count++;
@@ -120,6 +124,7 @@ bool reg_set(const char *key, const char *value) {
         // caller's own default stand.
         if (!g_scope[0]) return false;
         int i = find_user(key);
+        if (i >= 0 && strcmp(g_user[i].val, value) == 0) return true;   // unchanged
         if (i < 0) {
             if (g_user_count >= REG_USER_MAX) return false;
             i = (int)g_user_count++;

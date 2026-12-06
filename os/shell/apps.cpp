@@ -4,6 +4,7 @@
 #include "storage.h"
 #include "kernel.h"
 #include "blackbox.h"
+#include "persist.h"
 #include "mpu.h"
 #include "arena.h"
 #include "sandbox.h"
@@ -1458,6 +1459,9 @@ void apps_pool_release_idle(uint32_t now_ms);
 // stacks and heaps kept for a task that has stopped running packages go back to
 // the heap.
 void apps_housekeep(void) {
+    // Settings changed by the last command reach the flash here, in idle time,
+    // and not on the way back to the prompt (core/persist.h).
+    persist_flush_due();
     static uint32_t s_last;        // a rate limit only; a lost update costs a second
     uint32_t now = task_now_ms();
     if ((uint32_t)(now - s_last) < 1000u) return;

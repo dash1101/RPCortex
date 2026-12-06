@@ -19,6 +19,7 @@
 #include "pico/stdlib.h"
 #include "kernel.h"
 #include "task.h"
+#include "persist.h"
 #include "shell.h"
 #include "session.h"
 #include "pkg.h"
@@ -241,6 +242,8 @@ int main(void) {
     loader_set_veneer_mode(sandbox_supported() ? LOADER_VENEER_SVC
                                                : LOADER_VENEER_DIRECT);
     task_init("init");
+    // Routine registry saves are written behind from here on (core/persist.h).
+    persist_set_clock(task_now_ms);
     bool prior = log_init();
 
     banner_print();

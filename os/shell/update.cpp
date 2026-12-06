@@ -278,6 +278,7 @@ bool update_ab_switch_back(bool at_boot) {
     reg_set("System.Update_From", RPC_OS_LONG);
     reg_set("System.Update_To", ver);
     persist_save_registry();
+    persist_flush();
     if (!at_boot) {
         out_ok("Restarting into %s.", ver);
         out_flush();
@@ -463,6 +464,7 @@ bool update_apply_file(const char *path, const char *to_version, bool at_boot) {
             out_multi("  the boot ROM then clears the other partition, and no copy is kept.");
         }
         persist_save_registry();
+        persist_flush();          // and the accounts and per-user settings, if waiting
         log_addf(LOG_K_WARN, "update: partition %c written (%lu bytes), restarting",
                  'A' + (1 - storage_ab_part()), (unsigned long)size);
         out_ok("Restarting into the new firmware.");
@@ -581,7 +583,9 @@ bool update_apply_file(const char *path, const char *to_version, bool at_boot) {
     // every restart is how a real crash gets scrolled past.
     //
     // Before the write rather than after, because there is no after: the code
-    // that would run it has been erased by then.
+    // that would run it has been erased by then. The same goes for settings
+    // still waiting to be written behind (core/persist.h).
+    persist_flush();
     if (!at_boot) sshd_restart_notice();
     bb_note_clean_exit();
     kboot_expect_reboot();

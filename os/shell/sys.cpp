@@ -15,6 +15,7 @@
 #include "out.h"
 #include "blackbox.h"
 #include "phasetrace.h"
+#include "persist.h"
 #include "kernel.h"
 #include "storage.h"
 #include "session.h"
@@ -673,6 +674,7 @@ bool sys_on_core0(void) {
 }
 
 void sys_reboot(void) {
+    persist_flush();             // settings written behind (core/persist.h) go first
     sshd_restart_notice();       // SSH clients told and disconnected, not left hanging
     bb_note_clean_exit();        // on purpose, so the next boot does not report it
     kboot_expect_reboot();       // ...nor announce the watchdog that carries it out
@@ -705,6 +707,7 @@ static int cmd_bootloader(int, char **) {
     out_info("Rebooting into the bootloader...");
     out_multi("  The serial port will drop and an RPI-RP2 drive will appear.");
     out_multi("  Copy a .uf2 onto it, or power-cycle to come back.");
+    persist_flush();        // settings written behind (core/persist.h)
     sleep_ms(400);          // let the message reach the terminal before USB goes
 
     // Stop core 1 first. The bootrom takes over the whole chip, and leaving a

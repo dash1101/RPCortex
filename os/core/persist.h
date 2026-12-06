@@ -6,6 +6,8 @@
 #ifndef RPC_PERSIST_H
 #define RPC_PERSIST_H
 
+#include <stdint.h>
+
 // What the last load had to repair, if anything.
 //
 // Read after persist_load_all so the boot can SAY that a shadow copy was used.
@@ -22,7 +24,45 @@ const PersistRepair *persist_repair_report(void);
 void persist_load_all(void);     // registry + users, at boot
 void persist_save_registry(void);
 void persist_save_users(void);
-void persist_save_dirty(void);   // save whichever changed; called after commands
+void persist_save_dirty(void);   // save whichever changed, now
+
+// --- write-behind ---------------------------------------------------------------
+//
+// Saving the registry is two littlefs file writes, the file and its shadow, and
+// on a Pico 2 W that measured 144 ms: most of the 172 ms `calc 1+1` took, because
+// calc keeps its last answer in the registry. The shell used to save after every
+// command that changed anything, on the task that ran it, so the prompt came back
+// late after any such command and a package's exit waited for the flash.
+//
+// So the routine saves are written behind: a command that changed a setting asks
+// for a save soon (persist_save_soon), and the save runs from the prompt's idle
+// wait (persist_flush_due, from apps_housekeep) once PERSIST_DELAY_MS has passed
+// since the first unsaved change. A board where no prompt ever idles still saves:
+// a request PERSIST_MAX_MS old is written at once by the next persist_save_soon.
+// A deliberate restart writes what is pending first (persist_flush).
+//
+// What is NOT written behind: the saves that guard access to the device (an
+// account, a password, autonomy, Wi-Fi, SSH keys). Those call persist_save_*
+// directly and stay immediate. The cost of the delay is that pulling the power
+// within about a second of changing a setting can lose that change.
+#define PERSIST_DELAY_MS 1000u
+#define PERSIST_MAX_MS   10000u
+
+// The clock the delay is measured on. Without one (the host suites that do not
+// set it), persist_save_soon saves at once, as before.
+void persist_set_clock(uint32_t (*now_ms)(void));
+
+// A change was made that should reach the flash soon.
+void persist_save_soon(void);
+
+// From idle time: write what has waited PERSIST_DELAY_MS. True when it saved.
+bool persist_flush_due(void);
+
+// Write anything unsaved now, before a restart or anything that takes the flash.
+void persist_flush(void);
+
+// Something is changed in memory and not yet on the flash.
+bool persist_pending(void);
 
 // --- the signed-in user's own settings ----------------------------------------
 //

@@ -487,7 +487,10 @@ extern "C" int fw_reg_has(const char *key) {
 
 extern "C" void fw_reg_save(void) {
     task_alive();
-    persist_save_registry();
+    // Written behind, like the shell's own saves (core/persist.h): a package
+    // saving its settings on exit no longer holds its caller for the flash write,
+    // and one that saves an unchanged value writes nothing at all.
+    persist_save_soon();
 }
 
 // Which board this is — "pico2_w", "pico_w", "pico2", "pico" (API 1.19).
