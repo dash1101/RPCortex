@@ -1017,6 +1017,7 @@ bool apps_resident(const char *name) {
     return name && find(name) != nullptr;
 }
 
+
 bool apps_unload(const char *name) {
     TableGuard held;
     LoadedApp *a = find(name);
@@ -1569,4 +1570,34 @@ extern "C" void fault_report_stacks(uint32_t sp, int quiet) {
              (unsigned long)(sp >= base && sp < top ? sp - base : 0),
              (unsigned long)(m.stack_size - untouched),
              (unsigned long)m.stack_size);
+}
+
+// The commands package `name` gives the shell, comma-separated into `out`: the
+// ones it loads for (on demand), and the ones a resident package registered.
+// How many were found.
+uint32_t apps_commands_of(const char *name, char *out, uint32_t cap) {
+    if (!out || !cap) return 0;
+    out[0] = 0;
+    uint32_t n = 0;
+    // A resident package's commands are also noted for demand loading, so each
+    // name is added once.
+    const char *seen[DEMAND_MAX + 8];
+    uint32_t nseen = 0;
+    auto add = [&](const char *c) {
+        for (uint32_t k = 0; k < nseen; k++) if (!strcmp(seen[k], c)) return;
+        if (nseen < sizeof(seen) / sizeof(seen[0])) seen[nseen++] = c;
+        size_t l = strlen(out);
+        snprintf(out + l, cap - l, "%s%s", l ? ", " : "", c);
+        n++;
+    };
+    for (uint32_t i = 0; i < g_demand_n; i++)
+        if (!strcmp(g_demand[i].pkg, name)) add(g_demand[i].cmd);
+    LoadedApp *a = find(name);
+    if (a) {
+        for (uint32_t i = 0; i < cmd_count(); i++) {
+            const Command *c = cmd_at(i);
+            if (c && c->owner == a->image) add(c->name);
+        }
+    }
+    return n;
 }

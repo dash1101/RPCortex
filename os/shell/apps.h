@@ -69,6 +69,8 @@ bool apps_demand_at(uint32_t i, const char **cmd, const char **help, const char 
 // owns, which reads as four packages failing when nothing is wrong with any of
 // them.
 bool apps_resident(const char *name);
+// The commands package `name` gives the shell, comma-separated; how many.
+uint32_t apps_commands_of(const char *name, char *out, uint32_t cap);
 
 // The pid of a task sitting inside this package right now, or -1.
 //

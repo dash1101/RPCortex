@@ -34,6 +34,8 @@
 #include "registry.h"
 #include "persist.h"
 #include "pkgrepo.h"
+#include "apps.h"
+#include "pkgwasm.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -267,12 +269,33 @@ static int do_search(const char *query) {
     return 0;
 }
 
+// What to type to run an installed package: its commands, or for a WebAssembly
+// app its own name. Nothing printed for a package that is not installed.
+static void info_commands(const char *name) {
+    char cmds[160];
+    if (apps_commands_of(name, cmds, sizeof(cmds)))
+        out_multi("  Commands %s", cmds);
+    else if (pkg_wasm_installed(name))
+        out_multi("  Commands %s  (a WebAssembly app)", name);
+}
+
 static int do_info(const char *name) {
-    char *buf; uint32_t len;
-    if (!require_index(&buf, &len)) return 1;
-    free(buf);
     RepoEntry e;
-    if (!find_in_any_repo(name, &e)) { out_err("No package called '%s'.", name); return 1; }
+    char *buf; uint32_t len;
+    bool listed = false;
+    buf = load_cache(&len);                  // quietly: an installed package needs no list
+    if (buf) { free(buf); listed = find_in_any_repo(name, &e); }
+    char installed[24];
+    bool have = pkg_installed_version(name, installed, sizeof(installed));
+    if (!listed) {
+        if (!have && !buf && !require_index(&buf, &len)) return 1;   // says to run pkg update
+        if (!have) { out_err("No package called '%s'.", name); return 1; }
+        // Installed from a file, or from a repository no longer configured.
+        out_info("%s %s", name, installed);
+        out_multi("  Installed here; no repository lists it.");
+        info_commands(name);
+        return 0;
+    }
 
     out_info("%s %s", e.name, e.ver);
     if (e.desc[0])   out_multi("  %s", e.desc);
@@ -283,11 +306,15 @@ static int do_info(const char *name) {
     if (e.size)      out_multi("  Size     %lu bytes", (unsigned long)e.size);
     out_multi("  Verified %s", e.sha256[0] ? "yes, SHA-256" : "NO - the index publishes no hash");
 
-    char installed[24];
     if (pkg_installed_version(e.name, installed, sizeof(installed))) {
         int c = repo_version_cmp(e.ver, installed);
         if (c > 0) out_multi("  Installed %s - an update is available", installed);
         else       out_multi("  Installed %s - up to date", installed);
+        info_commands(e.name);
+    } else if (!strcmp(e.arch, "wasm")) {
+        out_multi("  Commands %s, once installed", e.name);
+    } else {
+        out_multi("  Commands listed here once it is installed ('sudo pkg install %s').", e.name);
     }
     return 0;
 }
