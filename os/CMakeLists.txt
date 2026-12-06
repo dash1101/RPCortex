@@ -1396,21 +1396,10 @@ rpc_add_app(sysmon)
 rpc_add_app(selftest)
 rpc_add_app(htop)
 # The WebAssembly runtime (os/apps/wasm): WAMR's classic interpreter, vendored in
-# os/wamr, with the "rpc" import module. RPC_WAMR_SOURCES and RPC_WAMR_FLAGS are
-# the one description of that build; the ESP32-S3, which cannot load packages,
-# builds the same files into its firmware from them.
-set(RPC_WAMR_ROOT ${OS_ROOT}/wamr/core)
-# Every C file vendored there is built; os/wamr holds only what this build uses.
-file(GLOB_RECURSE RPC_WAMR_SOURCES CONFIGURE_DEPENDS ${RPC_WAMR_ROOT}/*.c)
-list(SORT RPC_WAMR_SOURCES)
-# What WAMR is built with is one header, forced into every file:
-# apps/wasm/platform/rpc_wamr_config.h.
-set(RPC_WAMR_FLAGS
-    -include ${OS_ROOT}/apps/wasm/platform/rpc_wamr_config.h
-    -I${OS_ROOT}/apps/wasm/platform -I${RPC_WAMR_ROOT}/shared/platform/include
-    -I${RPC_WAMR_ROOT}/shared/utils -I${RPC_WAMR_ROOT}/shared/mem-alloc
-    -I${RPC_WAMR_ROOT}/iwasm/include -I${RPC_WAMR_ROOT}/iwasm/common
-    -I${RPC_WAMR_ROOT}/iwasm/interpreter -I${RPC_WAMR_ROOT})
+# os/wamr, with the "rpc" import module. RPC_WAMR_SOURCES and RPC_WAMR_FLAGS
+# (apps/wasm/wamr.cmake) are the one description of that build; the ESP32-S3,
+# which cannot load packages, builds the same files into its firmware from them.
+include(${OS_ROOT}/apps/wasm/wamr.cmake)
 # The interpreter's dispatch loop at -O2: measured on a Pico, 20 to 35% faster
 # for 3.3 KB.
 rpc_add_app(wasm GC C_SOURCES ${RPC_WAMR_SOURCES} FLAGS ${RPC_WAMR_FLAGS}
