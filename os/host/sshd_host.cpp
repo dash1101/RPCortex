@@ -211,6 +211,7 @@ bool net_tcp_drained(int h) {
     return ioctl(F(h), SIOCOUTQ, &q) != 0 || q == 0;
 }
 void net_tcp_adopt(int) {}
+void net_tcp_nodelay(int) {}
 void net_tcp_peer(int, char *out, unsigned cap) { snprintf(out, cap, "127.0.0.1"); }
 // Every handle handed out is counted until it is closed: on the device a
 // handle never closed is one of six slots gone for good, so the test checks the

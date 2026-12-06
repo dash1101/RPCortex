@@ -25,6 +25,8 @@ int  net_tcp_read_now(int handle, void *buf, unsigned cap);
 int  net_tcp_write_now(int handle, const void *buf, unsigned len);
 bool net_tcp_drained(int handle);
 void net_tcp_adopt(int handle);
+// Nagle off: small writes go at once (an interactive session).
+void net_tcp_nodelay(int handle);
 void net_tcp_peer(int handle, char *out, unsigned cap);   // "192.168.1.5"
 // Resolve and connect, waiting up to timeout_ms (Ctrl+C gives up). A handle or -1.
 int  net_tcp_connect(const char *host, unsigned port, uint32_t timeout_ms);

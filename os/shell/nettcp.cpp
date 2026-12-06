@@ -616,6 +616,21 @@ void net_tcp_adopt(int handle) {
     if (s) s->owner = task_slot_index();
 }
 
+// Send small writes at once instead of holding them for the peer's ack
+// (Nagle's algorithm off), for a connection a person types into. A terminal
+// frame goes out as several SSH packets; with Nagle on, each one after the first
+// waits for the acknowledgement of the one before, and a client that delays its
+// acks (Windows: up to 200 ms) turns one screen into a pause of that many
+// round trips. OpenSSH sets TCP_NODELAY on interactive sessions for the same
+// reason.
+void net_tcp_nodelay(int handle) {
+    TcpOwn own;
+    if (!own.ok) return;
+    LwipLock lk;
+    TcpSlot *s = slot_of(handle, false);
+    if (s && s->pcb) tcp_nagle_disable(s->pcb);
+}
+
 // An outbound connection. lwIP's raw API, the way the slots above use it, with
 // the name resolved by the one resolver net.cpp owns.
 static err_t on_connected_slot(void *arg, struct tcp_pcb *, err_t err) {

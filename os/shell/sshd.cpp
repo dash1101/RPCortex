@@ -689,6 +689,7 @@ static void accept_one(int h, uint32_t now) {
     s->t_heard = now;
     snprintf(s->peer, sizeof(s->peer), "%s", ip);
     net_tcp_adopt(h);
+    net_tcp_nodelay(h);          // a terminal: each screen goes out at once (nettcp.cpp)
     LockGuard g(&g_slots_lock);
     g_slot[slot] = s;
 }
