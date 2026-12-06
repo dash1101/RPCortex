@@ -548,6 +548,17 @@ int task_spawn(const char *name, const char *path, TaskFn fn, void *arg,
     t->released = false;
 
     t->sp    = task_ctx_init((uint8_t *)stack + stack_bytes, task_trampoline);
+#if defined(ESP_PLATFORM)
+    // The ESP32's context is a FreeRTOS task with its own stack in the chip's
+    // RAM (task_esp32.cpp), which can run out where the RP2's cannot fail at
+    // all. Then the spawn fails, as when the block above could not be had.
+    if (!t->sp) {
+        t->stack = t->stack_raw = nullptr;
+        free(raw);
+        t->info.state = TASK_FREE;
+        return -1;
+    }
+#endif
 
     if ((uint32_t)(t - g_tasks) + 1 > g_used) g_used = (uint32_t)(t - g_tasks) + 1;
     // READY last, and only once everything it needs is in place — the instant

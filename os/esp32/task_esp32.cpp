@@ -101,17 +101,18 @@ extern "C" void *task_ctx_init(void *stack_top, TaskEntry entry) {
     StackType_t *stack = (StackType_t *)heap_caps_malloc(TASK_STACK_ESP32,
                                                          MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
     if (!c || !stack) {
-        // task.cpp has no way to be told; the task would never run. Say so
-        // rather than return a context that cannot be switched to.
-        // With what the chip's own RAM had left, so the report says how short
-        // it was; as the panic's own message, so the boot after it logs it.
-        static char why[96];
-        snprintf(why, sizeof(why), "no memory for a task: %u KB free in the chip's RAM, largest %u",
+        // The chip's own RAM is what runs out here (ESP32.md, step 4), and in
+        // pieces: tens of KB can be free with no 16 KB block among them. The
+        // spawn fails, as when the heap is short on a Pico (task.cpp checks for
+        // null on this platform), and the caller says so: an SSH login answers
+        // "cannot start another session". Logged with what was left.
+        log_addf(LOG_K_WARN, "task: no room for a %u KB stack: %u KB free in the chip's RAM, largest %u",
+                 (unsigned)(TASK_STACK_ESP32 / 1024),
                  (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) / 1024),
                  (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
-        out_panic_mode();
-        printf("\n[!] task_ctx_init: %s\n", why);
-        esp_system_abort(why);
+        free(c);
+        free(stack);
+        return nullptr;
     }
     c->go    = xSemaphoreCreateBinaryStatic(&c->go_buf);
     c->stack = stack;
