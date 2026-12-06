@@ -8,7 +8,7 @@ good notes is in `RELEASING.md`.
 
 ## Unreleased
 
-Summary: 
+Summary: WebAssembly apps, written once in C or Rust and run on every Pico but the Pico W; widgets for full-screen packages; a board starts its services and SSH before the login prompt; an overlong command line is refused instead of cut short.
 
 ### New
 
@@ -29,6 +29,9 @@ Summary:
 ### Changed
 
 ### Known issues
+
+- A Pico W is short of memory for HTTPS from inside a package while its SSH server is on, even through RPC Studio's network bridge: about 38 KB is left in one piece and a TLS connection needs more. `ssh server off` gives it back. `wget` from the shell is not affected.
+- WebAssembly apps do not run on a Pico W: its free memory (about 43 KB) is less than the runtime (75 KB of code, loaded while an app runs).
 
 - **WebAssembly apps do not start through `rpc exec` on a Pico or Pico 2 W.** EXEC keeps a quarter of the free memory for its output while the command runs, and what is left does not hold the runtime and an app. At the console they run. `rpc install` of a `.wasm` works, but cannot have the runtime check it first; running it does.
 
