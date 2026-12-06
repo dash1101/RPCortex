@@ -438,6 +438,19 @@ int main(void) {
     ck(g_log[strlen(g_log) - 1] == 'k', "it ran its own cleanup on the way out");
     task_reap(f);
 
+    // --- how long this task has had the core (storage.cpp yields on it) --------
+    {
+        int other = task_spawn("o", nullptr, task_sleeper, nullptr, ST, AFFINITY_ANY);
+        g_now = 20000;
+        task_yield();                         // switches to `o` and back: a new slice
+        uint32_t a = task_slice_us();
+        g_now += 7;                           // 7 ms later, still on the core
+        ck(task_slice_us() >= a + 7000, "the slice grows while the task keeps the core");
+        for (int i = 0; i < 80 && task_find(other)->state != TASK_DONE; i++) { g_now += 1; task_yield(); }
+        task_reap(other);
+        g_now = 0;
+    }
+
     // --- how long a stop request has been ignored -----------------------------
     // sandbox_svc takes a package's call back once this passes STOP_GRACE_MS.
     {

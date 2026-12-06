@@ -271,6 +271,9 @@ uint32_t task_now_us(void);
 // Forget the longest slice and wait of every task, and the list ps -s prints
 // (core/latency.h), to measure from now.
 void task_latency_reset(void);
+// How long the task running on this core has had it since it was switched in,
+// in microseconds; 0 for none. Read from the preemption tick, without a lock.
+uint32_t task_slice_us(void);
 
 // How many cores the scheduler may use. 1 on a single-core part, or when
 // multicore is disabled. Called once by task_init.

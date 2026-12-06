@@ -1289,3 +1289,9 @@ void task_latency_reset(void) {
     lock_hw_exit();
     lat_reset();
 }
+
+uint32_t task_slice_us(void) {
+    if (!g_up) return 0;
+    Task *t = cur();
+    return t ? task_now_us() - t->entered_us : 0;
+}

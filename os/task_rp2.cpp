@@ -351,6 +351,8 @@ extern "C" void preempt_tick(uint32_t *frame) {
     // stores, and no formatting — see the note above.
     // frame[6] is the stacked PC — the layout the redirect below relies on.
     bb_note_stall(stall, crit_active(), frame ? frame[6] : 0);
+    uint32_t held = task_slice_us();
+    if (held >= 100000u && frame) bb_note_hold(held / 1000u, frame[6], frame[5], crit_active());
     if (stall < STALL_KILL_MS) { g_acted = false; return; }
     if (g_acted) return;
 

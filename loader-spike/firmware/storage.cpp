@@ -266,9 +266,27 @@ uint32_t storage_generation(void) { return g_generation; }
 // indicate it.
 static void bump(void) { g_generation++; }
 
+// LET THE REST OF THE CORE RUN between flash operations.
+//
+// A littlefs call runs start to finish under g_fs_lock without yielding, and
+// one write is a run of erases (36 ms each), programs and reads with CRC
+// checks. A shell line writing a few files held core 0 for over a second: `ps
+// -s` on a Pico 2 caught 1.4 s, with the PC sampled in fs_erase, fs_prog,
+// fs_read and lfs_crc, while the USB task, the governor (and on a wireless
+// board the radio's and SSH's work) waited behind it. That is the "it hangs now
+// and then". So each block-device call gives the core away once the task has
+// held it FS_YIELD_US. g_fs_lock is a task lock, so the filesystem stays this
+// task's while it waits: only work that is not using it runs meanwhile. Before
+// the scheduler is up task_yield does nothing, which is what boot needs.
+#define FS_YIELD_US 5000u
+static inline void fs_breathe(void) {
+    if (task_slice_us() >= FS_YIELD_US) task_yield();
+}
+
 static int fs_read(const struct lfs_config *c, lfs_block_t block,
                    lfs_off_t off, void *buffer, lfs_size_t size) {
     (void)c;
+    fs_breathe();
 #if defined(ESP_PLATFORM)
     // Through the flash driver: the partition is not mapped into memory here
     // (storage_flash_ptr above).
@@ -342,12 +360,14 @@ static int fs_prog(const struct lfs_config *c, lfs_block_t block,
                    lfs_off_t off, const void *buffer, lfs_size_t size) {
     (void)c;
     ProgArgs a{FS_OFFSET + block * FS_BLOCK_SIZE + off, (const uint8_t *)buffer, size};
+    fs_breathe();
     return guarded_prog(&a) == 0 ? 0 : LFS_ERR_IO;
 }
 
 static int fs_erase(const struct lfs_config *c, lfs_block_t block) {
     (void)c;
     EraseArgs a{FS_OFFSET + block * FS_BLOCK_SIZE, FS_BLOCK_SIZE};
+    fs_breathe();
     return guarded_erase(&a) == 0 ? 0 : LFS_ERR_IO;
 }
 

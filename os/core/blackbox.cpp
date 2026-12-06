@@ -123,6 +123,16 @@ void bb_note_hw_twice(uint8_t core, uint32_t pc) {
     g_bb.hw_twice++;
 }
 
+// Plain statics, not in the record that survives a reset: its layout is fixed
+// by BB_MAGIC, and this is only for looking at the run in progress.
+static uint32_t g_live_ms, g_live_pc, g_live_lr;
+static bool     g_live_crit;
+
+void bb_note_hold(uint32_t ms, uint32_t pc, uint32_t lr, bool crit) {
+    if (ms <= g_live_ms) return;
+    g_live_ms = ms; g_live_pc = pc; g_live_lr = lr; g_live_crit = crit;
+}
+
 void bb_note_stall(uint32_t ms, bool crit, uint32_t pc) {
     if (g_bb.magic != BB_MAGIC) return;    // too early to matter, and not worth a reset
     if (ms <= g_bb.max_stall_ms) return;
@@ -130,6 +140,15 @@ void bb_note_stall(uint32_t ms, bool crit, uint32_t pc) {
     g_bb.stall_crit   = crit ? 1 : 0;
     g_bb.max_stall_pc = pc;
 }
+
+void bb_hold_live(uint32_t *ms, uint32_t *pc, uint32_t *lr, bool *crit) {
+    if (ms) *ms = g_live_ms;
+    if (pc) *pc = g_live_pc;
+    if (lr) *lr = g_live_lr;
+    if (crit) *crit = g_live_crit;
+}
+
+void bb_hold_live_reset(void) { g_live_ms = g_live_pc = g_live_lr = 0; g_live_crit = false; }
 
 void bb_note_yield(uint32_t now_ms) {
     g_bb.last_yield_ms = now_ms;

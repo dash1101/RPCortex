@@ -971,6 +971,10 @@ static int run_one(char *seg, bool *sudo_ran) {
     // calling it directly would jump into the heap, privileged and unsandboxed.
     int rc = 0;
     if (!c->owner) {
+        // Named for the black box and `ps -s`: a stall inside a built-in used to
+        // be reported under whatever package checkpoint came before it.
+        snprintf(phase, sizeof(phase), "running '%s'", c->name);
+        bb_note_phase(phase);
         rc = c->fn(argc, argv);
     } else if (!app_run_owner(c->owner, c->fn, argc, argv, &rc)) {
         out_err("'%s' was unloaded before it could run.", c->name);
@@ -1233,6 +1237,9 @@ static int run_line(char *line, bool top) {
                 intr_clear();
             }
             persist_save_soon();     // written behind: core/persist.h
+            // Between two commands of one line, let anything waiting for this
+            // core run: a line of commands ran back to back with no yield.
+            if (rest && task_slice_us() >= 5000u) task_yield();
         }
         kind = next_kind;
     }

@@ -121,6 +121,14 @@ void bb_note_hw_twice(uint8_t core, uint32_t pc);
 // going. For a core spinning in a wait loop those are the same thing, and that
 // is exactly the case this exists to name.
 void bb_note_stall(uint32_t ms, bool crit, uint32_t pc);
+// For this run, read live (ps -s): the longest any task has held core 0 since it
+// was given it, sampled by the same tick, with the stacked PC and LR (so a wait
+// inside a library function still names its caller). Measured from the switch,
+// not from the stall clock above, which task_alive() resets without yielding and
+// which therefore cannot see a long loop that keeps calling it. Reset starts over.
+void bb_note_hold(uint32_t ms, uint32_t pc, uint32_t lr, bool crit);
+void bb_hold_live(uint32_t *ms, uint32_t *pc, uint32_t *lr, bool *crit);
+void bb_hold_live_reset(void);
 
 // Read what the previous run left behind. Returns null when there is nothing —
 // a cold boot, or a firmware update that moved this struct about.

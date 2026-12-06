@@ -13,6 +13,7 @@
 #include "fmt.h"
 #include "ident.h"
 #include "latency.h"
+#include "blackbox.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -47,6 +48,7 @@ static void print_ms(char *out, unsigned cap, uint32_t us) {
 static int ps_stalls(int argc, char **argv) {
     if (argc >= 3 && !strcmp(argv[2], "reset")) {
         task_latency_reset();
+        bb_hold_live_reset();
         out_ok("Stall records cleared.");
         return 0;
     }
@@ -69,6 +71,14 @@ static int ps_stalls(int argc, char **argv) {
         out_multi("    %10s  %-12s core %u  at %lus  after %s  %s", a, e->who, (unsigned)e->core,
                   (unsigned long)(e->at_ms / 1000u), e->other, e->what);
     }
+    // Core 0, sampled by the preemption tick every 100 ms: where the code was
+    // while the core was held. `addr2line -e rpcortex_v2.elf <pc> <lr>` names it.
+    uint32_t sms = 0, spc = 0, slr = 0; bool scrit = false;
+    bb_hold_live(&sms, &spc, &slr, &scrit);
+    if (sms >= 100)
+        out_multi("  Core 0's longest hold seen by the tick: %lu ms at pc 0x%08lx, lr 0x%08lx%s",
+                  (unsigned long)sms, (unsigned long)spc, (unsigned long)slr,
+                  scrit ? " (a lock held)" : "");
     out_multi("  Per task, the longest slice and the longest wait:");
     for (uint32_t i = 0; i < task_count(); i++) {
         const TaskInfo *t = task_at(i);
