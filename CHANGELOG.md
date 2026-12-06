@@ -43,6 +43,7 @@ Summary: Free memory stays in one piece. The Pico boards have a new memory alloc
 - The editor leaves when it is asked to stop (`kill`, a closed SSH login), rather than waiting for keys that are never coming.
 
 - Colours in full-screen apps were one step off: red came out black, green red, cyan magenta, so htop's green header was red and sysmon's warnings the wrong colour. They are the colours the apps ask for now.
+- A full-screen package that ignores requests to stop can no longer outlive its SSH session or a `kill`. tuidemo left on a dropped connection kept running for good, using a sixth of a core, and its session's memory was never given back. Now a package still running two seconds after it was asked to stop has its command ended, and the screen it held is given back. tuidemo 1.4 and the dialogs in `rpc_tui.h` stop by themselves.
 
 ### Security
 

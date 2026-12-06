@@ -31,6 +31,7 @@ struct Task {
     uint32_t entered_ms;    // when it last got the core, for cpu_ms
     uint32_t entered_us;    // the same in microseconds, for its slice (core/latency.h)
     uint32_t ready_us;      // when it was last parked still runnable, for its wait
+    uint32_t stop_at_ms;    // when it was first asked to stop (task_stop_ignored_ms)
 
     // True while this task's context is ON a core — from the moment a core
     // claims it until its stack pointer has actually been written away.
@@ -1010,6 +1011,7 @@ bool task_kill(int pid) {
     // Cooperative: the task stops itself at its next yield point, where it is by
     // definition not holding a lock or part-way through a flash write. Tearing
     // it down here would corrupt whatever it was doing.
+    if (!t->info.kill_requested) t->stop_at_ms = task_now_ms();
     t->info.kill_requested = true;
     if (t->info.state == TASK_SLEEPING) {        // wake it so it notices
         t->wake_at_ms = task_now_ms();
@@ -1022,6 +1024,13 @@ bool task_kill(int pid) {
 bool task_should_stop(void) {
     Task *t = cur();
     return t && t->info.kill_requested;
+}
+
+uint32_t task_stop_ignored_ms(void) {
+    Task *t = cur();
+    if (!t || !t->info.kill_requested) return 0;
+    uint32_t d = task_now_ms() - t->stop_at_ms;
+    return d ? d : 1;
 }
 
 void task_clear_stop(void) {

@@ -163,6 +163,10 @@ extern "C" int app_call_direct(void *fn, int a0, void *a1, uint32_t) {
 }
 #endif
 
+// The package ABI's (api.cpp): ends this task's full-screen app if it has one.
+// A no-op for the host suites, which have no terminal.
+extern "C" __attribute__((weak)) void fw_tui_end(void) {}
+
 // --- entering package code --------------------------------------------------
 
 static void describe(const LoadedApp *a, TaskAppMem *m) {
@@ -1130,13 +1134,24 @@ bool app_run_owner(const void *owner, int (*fn)(int, char **), int argc,
         bb_note_phase("apps: sandbox released");
         app_leave(&saved, had_saved);
         bb_note_phase("apps: left the package");
+        // A full-screen app's screen is the task's, not the package's: one that
+        // was stopped, faulted, or simply returned without fw_tui_end left it
+        // claimed, and every later full-screen app anywhere was refused ("already
+        // open on another terminal"). Given back here when this task still has it.
+        fw_tui_end();
         if (sandbox_took_call_back()) {
-            // The handler recorded and returned; this is where it gets read
-            // out. Nothing was printed inside the fault itself, on purpose —
-            // see the note on fault_report_contained.
-            fault_report_contained();
-            out_errp("apps", "'%s' was stopped. The shell is fine.",
-                     a->header.name);
+            if (task_stop_ignored_ms())
+                // Taken back by sandbox_svc: asked to stop and did not.
+                out_errp("apps", "'%s' did not stop when asked, so its command was ended.",
+                         a->header.name);
+            else {
+                // The handler recorded and returned; this is where it gets read
+                // out. Nothing was printed inside the fault itself, on purpose —
+                // see the note on fault_report_contained.
+                fault_report_contained();
+                out_errp("apps", "'%s' was stopped. The shell is fine.",
+                         a->header.name);
+            }
         }
         return true;
     }

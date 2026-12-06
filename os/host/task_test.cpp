@@ -253,6 +253,18 @@ static int task_forever(void *) {
     return 42;
 }
 
+// A task that ignores the stop request, recording how long it has been
+// ignoring it (task_stop_ignored_ms), and giving up on its own after a while.
+static uint32_t g_ignored_seen;
+static int task_ignorer(void *) {
+    for (int i = 0; i < 50; i++) {
+        uint32_t d = task_stop_ignored_ms();
+        if (d) g_ignored_seen = d;
+        task_yield();
+    }
+    return 7;
+}
+
 int main(void) {
     // Big stacks: ucontext needs far more than a Cortex-M does, and task_spawn
     // hands task_ctx_init the top of whatever it allocated.
@@ -425,6 +437,30 @@ int main(void) {
     ck(task_find(f)->exit_code == 42, "and exits with its own status");
     ck(g_log[strlen(g_log) - 1] == 'k', "it ran its own cleanup on the way out");
     task_reap(f);
+
+    // --- how long a stop request has been ignored -----------------------------
+    // sandbox_svc takes a package's call back once this passes STOP_GRACE_MS.
+    {
+        ck(task_stop_ignored_ms() == 0, "nobody asked this task to stop: 0");
+        g_ignored_seen = 0;
+        g_now = 10000;
+        int ig = task_spawn("ig", nullptr, task_ignorer, nullptr, ST, AFFINITY_ANY);
+        task_yield();
+        ck(g_ignored_seen == 0, "not asked yet: 0");
+        task_kill(ig);
+        task_yield();
+        ck(g_ignored_seen >= 1 && g_ignored_seen < 100, "asked just now: a moment, not 0");
+        g_now = 12500;
+        task_yield();
+        ck(g_ignored_seen >= 2500, "and it counts from the first request");
+        task_kill(ig);                    // asked again: still from the first time
+        g_now = 12600;
+        task_yield();
+        ck(g_ignored_seen >= 2600, "a second request does not restart the count");
+        for (int i = 0; i < 60 && task_find(ig)->state != TASK_DONE; i++) task_yield();
+        task_reap(ig);
+        g_now = 0;
+    }
 
     // --- a task finishing when nothing else can run --------------------------
     //

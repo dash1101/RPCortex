@@ -262,8 +262,19 @@ static inline int rt_input_event(RtInput *in, const FwTuiEvent *e) {
 // Each runs until it is answered. A resize while one is open moves it back to the
 // middle; whatever the app had on screen is left as it was behind the box.
 
+// Asked to stop (Ctrl+C, `kill`, or the SSH connection the app was drawn on has
+// gone) while a dialog is open: it is answered as Esc, which every dialog takes
+// as "cancel". Waiting for a key that can no longer come kept a full-screen app
+// running on a dead session for good, using a sixth of a core.
 static inline int rt__wait(FwTuiEvent *e) {
-    while (!fw_tui_poll(e)) fw_task_sleep_ms(15);
+    while (!fw_tui_poll(e)) {
+        if (fw_task_should_stop()) {
+            e->kind = RT_EV_KEY;
+            e->key = FW_KEY_ESC;
+            return 1;
+        }
+        fw_task_sleep_ms(15);
+    }
     return 1;
 }
 

@@ -102,3 +102,9 @@ extern "C" uint32_t sandbox_finish_call(void);
 extern "C" bool sandbox_abandon_call(uint32_t *frame);
 // Whether a call was taken back since this was last asked. Cleared on read.
 extern "C" bool sandbox_took_call_back(void);
+
+// A sandboxed package asked to stop (kill, its SSH connection gone) that is still
+// making ABI calls this long after has its call taken back (sandbox_svc).
+#define STOP_GRACE_MS 2000u
+// How many calls were taken back that way since boot.
+uint32_t sandbox_stops_forced(void);

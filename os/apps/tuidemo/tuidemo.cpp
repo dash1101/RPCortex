@@ -10,7 +10,7 @@
 #include "rpc_app.h"
 #include "rpc_tui.h"
 
-RPC_APP_VER_FLAGS("tuidemo", "1.3", RPC_APP_F_ON_DEMAND);
+RPC_APP_VER_FLAGS("tuidemo", "1.4", RPC_APP_F_ON_DEMAND);
 
 #define MAXITEMS 40
 
@@ -99,7 +99,13 @@ static int cmd_tuidemo(int, char **) {
     for (;;) {
         draw(&list, &body, status);
         FwTuiEvent e;
-        if (!fw_tui_poll(&e)) { fw_task_sleep_ms(10); continue; }
+        if (!fw_tui_poll(&e)) {
+            // Every loop that waits checks this: Ctrl+C, `kill`, and the SSH
+            // connection dropping all arrive here, and nothing else would end it.
+            if (fw_task_should_stop()) break;
+            fw_task_sleep_ms(10);
+            continue;
+        }
         if (e.kind == FW_EV_RESIZE) continue;                         // drawn again at its new size
         int r = rt_list_event(&list, body, &e);
         if (r == RT_CHOSEN) { actions(&list, status, sizeof(status)); continue; }

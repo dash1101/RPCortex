@@ -165,6 +165,9 @@ extern "C" uint32_t sandbox_kernel_sp(void) {
 //
 // `svc #0` — a package asking for an ABI function by index.
 // `svc #1` — a package's app_main or command has returned.
+static uint32_t g_stops_forced;
+uint32_t sandbox_stops_forced(void) { return g_stops_forced; }
+
 extern "C" void sandbox_svc(uint32_t *frame, uint32_t which) {
     SandboxState *s = state_of_current();
 
@@ -203,6 +206,22 @@ extern "C" void sandbox_svc(uint32_t *frame, uint32_t which) {
     // nothing to hand back. Leave the stacked LR exactly as the package set it
     // and the firmware function returns straight to the caller.
     bool boxed = s && s->depth;
+
+    // ASKED TO STOP, AND STILL CALLING. A package that never checks
+    // fw_task_should_stop() kept running after `kill` and after the SSH
+    // connection it was drawn on had gone: tuidemo waiting in a dialog on a dead
+    // session used a sixth of a core for good, and the session's memory was kept
+    // because its shell never ended. The watchdog only acts on a task that stops
+    // yielding, and this one yields politely all the time. So a sandboxed task
+    // that has ignored a stop request for STOP_GRACE_MS has its package call
+    // taken back here, at its next ABI call, exactly as a contained fault is:
+    // the command returns -1, the firmware cleans up behind it (apps.cpp), and
+    // the task carries on to end the way it was asked to. The grace leaves time
+    // for a package that does check to save what it was doing.
+    if (boxed && task_stop_ignored_ms() >= STOP_GRACE_MS && sandbox_abandon_call(frame)) {
+        g_stops_forced++;
+        return;
+    }
 
     if (exc_frame_enter_firmware(frame, target,
                                  boxed ? (uint32_t)(uintptr_t)&sandbox_syscall_return
@@ -481,6 +500,7 @@ extern "C" bool sandbox_guard_stack(int, void **, unsigned *) { return false; }
 
 extern "C" bool sandbox_abandon_call(uint32_t *) { return false; }
 extern "C" bool sandbox_took_call_back(void) { return false; }
+uint32_t sandbox_stops_forced(void) { return 0; }
 
 bool sandbox_in_package(void) { return false; }
 void sandbox_release_for_kill(void) {}

@@ -167,6 +167,10 @@ bool task_kill(int pid);
 // Whether the CURRENT task has been asked to stop. Long-running work checks this
 // the same way it checks for Ctrl+C — in fact intr_check() folds it in.
 bool task_should_stop(void);
+// How long ago this task was first asked to stop (kill, or its SSH connection
+// going) and has not: 0 when it has not been asked. A package that ignores the
+// request this long has its call taken back at its next ABI call (sandbox_rp2.cpp).
+uint32_t task_stop_ignored_ms(void);
 
 // Clear the current task's stop request.
 //
