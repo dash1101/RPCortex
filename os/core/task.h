@@ -133,6 +133,8 @@ struct TaskInfo {
     uint32_t    heap_bytes;       // attributed allocations, if the task reports them
     uint32_t    cpu_ms;           // accumulated run time
     uint32_t    switches;         // how many times it has been scheduled
+    uint32_t    max_slice_us;     // longest it has run without yielding (ps -s)
+    uint32_t    max_wait_us;      // longest it was runnable and not run (ps -s)
     int         exit_code;
     bool        kill_requested;
 };
@@ -261,6 +263,10 @@ uint32_t task_now_ms(void);
 // because task_now_ms needs a 64-bit division, which is far too expensive for
 // something on the hot path of every ABI call.
 uint32_t task_now_us(void);
+
+// Forget the longest slice and wait of every task, and the list ps -s prints
+// (core/latency.h), to measure from now.
+void task_latency_reset(void);
 
 // How many cores the scheduler may use. 1 on a single-core part, or when
 // multicore is disabled. Called once by task_init.

@@ -12,6 +12,7 @@
 #include "kernel.h"   // heap_free
 #include "fmt.h"
 #include "ident.h"
+#include "latency.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -37,7 +38,52 @@ static const char *state_colour(TaskState s) {
     }
 }
 
+static void print_ms(char *out, unsigned cap, uint32_t us) {
+    snprintf(out, cap, "%lu.%lu ms", (unsigned long)(us / 1000u), (unsigned long)((us / 100u) % 10u));
+}
+
+// ps -s: what held a core longest without yielding, and who waited longest for
+// one (core/latency.h). `ps -s reset` starts the measurement again.
+static int ps_stalls(int argc, char **argv) {
+    if (argc >= 3 && !strcmp(argv[2], "reset")) {
+        task_latency_reset();
+        out_ok("Stall records cleared.");
+        return 0;
+    }
+    char a[16];
+    out_multi("  Longest without yielding (each task once; core, uptime, what it was doing):");
+    if (!lat_at(LAT_SLICE, 0)) out_multi("    none over %u ms", (unsigned)(LAT_MIN_US / 1000u));
+    for (unsigned i = 0; i < LAT_KEEP; i++) {
+        const LatEvent *e = lat_at(LAT_SLICE, i);
+        if (!e) break;
+        print_ms(a, sizeof(a), e->us);
+        out_multi("    %10s  %-12s core %u  at %lus  %s", a, e->who, (unsigned)e->core,
+                  (unsigned long)(e->at_ms / 1000u), e->what);
+    }
+    out_multi("  Longest waits to run (who held that core just before):");
+    if (!lat_at(LAT_WAIT, 0)) out_multi("    none over %u ms", (unsigned)(LAT_MIN_US / 1000u));
+    for (unsigned i = 0; i < LAT_KEEP; i++) {
+        const LatEvent *e = lat_at(LAT_WAIT, i);
+        if (!e) break;
+        print_ms(a, sizeof(a), e->us);
+        out_multi("    %10s  %-12s core %u  at %lus  after %s  %s", a, e->who, (unsigned)e->core,
+                  (unsigned long)(e->at_ms / 1000u), e->other, e->what);
+    }
+    out_multi("  Per task, the longest slice and the longest wait:");
+    for (uint32_t i = 0; i < task_count(); i++) {
+        const TaskInfo *t = task_at(i);
+        if (!t) break;
+        char b[16];
+        print_ms(a, sizeof(a), t->max_slice_us);
+        print_ms(b, sizeof(b), t->max_wait_us);
+        out_multi("    %-4d %-12s slice %10s   wait %10s", t->pid, t->name, a, b);
+    }
+    return 0;
+}
+
 static int cmd_ps(int argc, char **argv) {
+    if (argc >= 2 && (!strcmp(argv[1], "-s") || !strcmp(argv[1], "--stalls")))
+        return ps_stalls(argc, argv);
     bool wide = (argc >= 2 && (!strcmp(argv[1], "-l") || !strcmp(argv[1], "--long")));
 
     // CPU% is an estimate: each task's share of one core over a quarter of a

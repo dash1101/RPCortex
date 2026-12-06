@@ -235,7 +235,7 @@ H("features", "s", "variant build options",
 H("tips", "s", "advice recommend suggestions todo",
   "tips\ntips dismiss <id>\ntips reset", "", "", "")
 // tasks
-H("ps", "t", "processes top", "ps [-l]\t-l: where each was started from", "", "", "kill bg")
+H("ps", "t", "processes top stalls hangs latency slow", "ps [-l]\t-l: where each was started from\nps -s [reset]\tthe longest a task held a core, and waited for one", "", "", "kill bg time")
 H("kill", "t", "end terminate process", "kill <pid> [pid...]",
   "The task stops at its next yield point, where it is not part-way through "
   "a write. One that never yields cannot be stopped.", "", "ps")

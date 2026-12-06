@@ -75,7 +75,7 @@ declare -A SRC=(
     [fatro_test]="$CORE/fatro.cpp"
     [sdproto_test]="$CORE/sdproto.cpp"
     [blockcache_test]="$CORE/blockcache.cpp"
-    [ptrcheck_test]="$CORE/ptrcheck.cpp $CORE/task.cpp $CORE/blackbox.cpp host_task_stub.cpp"
+    [ptrcheck_test]="$CORE/ptrcheck.cpp $CORE/task.cpp $CORE/latency.cpp $CORE/blackbox.cpp host_task_stub.cpp"
     [excframe_test]="$CORE/excframe.cpp"
     [tui_test]="$CORE/tui.cpp"
     [vmem_test]="$CORE/vmem.cpp"
@@ -94,14 +94,15 @@ declare -A SRC=(
     # through http_fetch against a fake host, and the console's input door.
     [bridge_test]="$CORE/bridge.cpp $CORE/b64.cpp $CORE/httpfetch.cpp $CORE/httpparse.cpp"
     [cmdline_test]="$CORE/cmdline.cpp"
-    [lineedit_test]="$CORE/lineedit.cpp $CORE/interrupt.cpp $CORE/task.cpp $CORE/blackbox.cpp host_task_stub.cpp"
+    [lineedit_test]="$CORE/lineedit.cpp $CORE/interrupt.cpp $CORE/task.cpp $CORE/latency.cpp $CORE/blackbox.cpp host_task_stub.cpp"
     [fmt_test]="$CORE/fmt.cpp"
     [blackbox_test]="$CORE/blackbox.cpp"
-    [logring_test]="$CORE/logring.cpp $CORE/task.cpp $CORE/blackbox.cpp host_task_stub.cpp"
-    [crashlog_test]="$CORE/crashlog.cpp $CORE/logring.cpp $CORE/task.cpp $CORE/blackbox.cpp host_task_stub.cpp"
+    [logring_test]="$CORE/logring.cpp $CORE/task.cpp $CORE/latency.cpp $CORE/blackbox.cpp host_task_stub.cpp"
+    [crashlog_test]="$CORE/crashlog.cpp $CORE/logring.cpp $CORE/task.cpp $CORE/latency.cpp $CORE/blackbox.cpp host_task_stub.cpp"
     [idle_test]="$CORE/idle.cpp"
     [residency_test]="$CORE/residency.cpp $CORE/sbxladder.cpp"
     [phasetrace_test]="$CORE/phasetrace.cpp"
+    [latency_test]="$CORE/latency.cpp"
     [clockcfg_test]="$CORE/clockcfg.cpp"
     [governor_test]="$CORE/governor.cpp"
     [advice_test]="$CORE/advice.cpp"
@@ -114,12 +115,12 @@ declare -A SRC=(
     # The same for the package loader, which reads ELF objects somebody else built.
     # Needs the packages build.sh produces as its seeds, like realapp_test.
     [fuzz_loader_test]="$SPIKE/loader.cpp $SPIKE/pkgslot.cpp"
-    [fuzz_test]="$CORE/httpparse.cpp $CORE/repoindex.cpp $CORE/pkgindex.cpp $CORE/fatro.cpp $CORE/cmdline.cpp $CORE/lineedit.cpp $CORE/clockcfg.cpp $CORE/linkreq.cpp $CORE/b64.cpp $CORE/path.cpp $CORE/interrupt.cpp $CORE/task.cpp $CORE/blackbox.cpp host_task_stub.cpp"
+    [fuzz_test]="$CORE/httpparse.cpp $CORE/repoindex.cpp $CORE/pkgindex.cpp $CORE/fatro.cpp $CORE/cmdline.cpp $CORE/lineedit.cpp $CORE/clockcfg.cpp $CORE/linkreq.cpp $CORE/b64.cpp $CORE/path.cpp $CORE/interrupt.cpp $CORE/task.cpp $CORE/latency.cpp $CORE/blackbox.cpp host_task_stub.cpp"
     [secret_test]="$CORE/secret.cpp $CORE/sha256.cpp"
     [protect_test]="$CORE/protect.cpp $CORE/path.cpp"
-    [fsguard_test]="$SHELL_DIR/fsguard.cpp $CORE/ident.cpp $CORE/protect.cpp $CORE/path.cpp $CORE/out.cpp $CORE/lock.cpp $CORE/task.cpp $CORE/blackbox.cpp $CORE/logring.cpp host_task_stub.cpp"
-    [task_test]="$CORE/task.cpp $CORE/blackbox.cpp"
-    [smp_test]="$CORE/task.cpp $CORE/blackbox.cpp"
+    [fsguard_test]="$SHELL_DIR/fsguard.cpp $CORE/ident.cpp $CORE/protect.cpp $CORE/path.cpp $CORE/out.cpp $CORE/lock.cpp $CORE/task.cpp $CORE/latency.cpp $CORE/blackbox.cpp $CORE/logring.cpp host_task_stub.cpp"
+    [task_test]="$CORE/task.cpp $CORE/latency.cpp $CORE/blackbox.cpp"
+    [smp_test]="$CORE/task.cpp $CORE/latency.cpp $CORE/blackbox.cpp"
     [calc_test]=""
     [pio_test]=""
     [wav_test]="$CORE/wav.cpp"
@@ -192,28 +193,28 @@ declare -A SRC=(
     [ducky_test]="$CORE/ducky.cpp"
     [usbmode_test]=""
     [packages_test]="fakehw.cpp"
-    [lock_test]="$CORE/lock.cpp $CORE/task.cpp $CORE/blackbox.cpp"
-    [interrupt_test]="$CORE/interrupt.cpp $CORE/task.cpp $CORE/blackbox.cpp host_task_stub.cpp"
+    [lock_test]="$CORE/lock.cpp $CORE/task.cpp $CORE/latency.cpp $CORE/blackbox.cpp"
+    [interrupt_test]="$CORE/interrupt.cpp $CORE/task.cpp $CORE/latency.cpp $CORE/blackbox.cpp host_task_stub.cpp"
     [pkgindex_test]="$CORE/pkgindex.cpp"
     [joblist_test]="$CORE/joblist.cpp"
     [detach_test]="$CORE/detach.cpp"
-    [textcore_test]="$CORE/textcore.cpp $CORE/interrupt.cpp $CORE/task.cpp $CORE/blackbox.cpp host_task_stub.cpp"
+    [textcore_test]="$CORE/textcore.cpp $CORE/interrupt.cpp $CORE/task.cpp $CORE/latency.cpp $CORE/blackbox.cpp host_task_stub.cpp"
     [history_test]="$CORE/history.cpp"
-    [core_test]="$CORE/sha256.cpp $CORE/registry.cpp $CORE/users.cpp $CORE/lock.cpp $CORE/task.cpp $CORE/blackbox.cpp host_task_stub.cpp"
+    [core_test]="$CORE/sha256.cpp $CORE/registry.cpp $CORE/users.cpp $CORE/lock.cpp $CORE/task.cpp $CORE/latency.cpp $CORE/blackbox.cpp host_task_stub.cpp"
     # Saving the registry while another task changes it: persist.cpp is included.
-    [persist_test]="$CORE/sha256.cpp $CORE/registry.cpp $CORE/users.cpp $CORE/lock.cpp $CORE/task.cpp $CORE/blackbox.cpp host_task_stub.cpp"
-    [out_test]="$CORE/out.cpp $CORE/lock.cpp $CORE/task.cpp $CORE/blackbox.cpp $CORE/logring.cpp host_task_stub.cpp"
+    [persist_test]="$CORE/sha256.cpp $CORE/registry.cpp $CORE/users.cpp $CORE/lock.cpp $CORE/task.cpp $CORE/latency.cpp $CORE/blackbox.cpp host_task_stub.cpp"
+    [out_test]="$CORE/out.cpp $CORE/lock.cpp $CORE/task.cpp $CORE/latency.cpp $CORE/blackbox.cpp $CORE/logring.cpp host_task_stub.cpp"
     # host_describe.cpp is what makes the region checks bind to the real thing:
     # it includes shell/apps.cpp so realapp_test can call describe() and compare
     # its own shadow of the protection map against it. Everything after it is
     # what apps.cpp needs to link, and nothing this test calls.
-    [realapp_test]="$SPIKE/loader.cpp $CORE/mpu.cpp $SPIKE/pkgslot.cpp host_describe.cpp $CORE/residency.cpp $CORE/sbxladder.cpp $CORE/arena.cpp host_sandbox_stub.cpp $SHELL_DIR/command.cpp $CORE/out.cpp $CORE/lock.cpp $CORE/task.cpp $CORE/blackbox.cpp $CORE/logring.cpp host_task_stub.cpp"
+    [realapp_test]="$SPIKE/loader.cpp $CORE/mpu.cpp $SPIKE/pkgslot.cpp host_describe.cpp $CORE/residency.cpp $CORE/sbxladder.cpp $CORE/arena.cpp host_sandbox_stub.cpp $SHELL_DIR/command.cpp $CORE/out.cpp $CORE/lock.cpp $CORE/task.cpp $CORE/latency.cpp $CORE/blackbox.cpp $CORE/logring.cpp host_task_stub.cpp"
     # The flash slot a package runs from: the format, and the write order that
     # makes an interrupted install safe. Proved against a fake chip, because the
     # interesting cases all involve losing power at a chosen moment.
     [pkgslot_test]="$SPIKE/pkgslot.cpp $SPIKE/loader.cpp"
-    [os_test]="$SHELL_DIR/command.cpp $CORE/lock.cpp $CORE/task.cpp $CORE/blackbox.cpp host_task_stub.cpp $SPIKE/loader.cpp"
-    [apps_test]="$CORE/mpu.cpp $CORE/arena.cpp $CORE/detach.cpp host_sandbox_stub.cpp $SHELL_DIR/command.cpp $SHELL_DIR/apps.cpp $CORE/residency.cpp $CORE/sbxladder.cpp $CORE/out.cpp $CORE/lock.cpp $CORE/task.cpp $CORE/blackbox.cpp $CORE/logring.cpp host_task_stub.cpp $SPIKE/loader.cpp"
+    [os_test]="$SHELL_DIR/command.cpp $CORE/lock.cpp $CORE/task.cpp $CORE/latency.cpp $CORE/blackbox.cpp host_task_stub.cpp $SPIKE/loader.cpp"
+    [apps_test]="$CORE/mpu.cpp $CORE/arena.cpp $CORE/detach.cpp host_sandbox_stub.cpp $SHELL_DIR/command.cpp $SHELL_DIR/apps.cpp $CORE/residency.cpp $CORE/sbxladder.cpp $CORE/out.cpp $CORE/lock.cpp $CORE/task.cpp $CORE/latency.cpp $CORE/blackbox.cpp $CORE/logring.cpp host_task_stub.cpp $SPIKE/loader.cpp"
 )
 
 # Extra flags for tests that need them. smp_test runs two real threads.
@@ -242,7 +243,7 @@ if [ -d "$SDK_DIR/lib/mbedtls/library" ]; then
     fi
 fi
 SSH_FLAGS="-DRPC_HAS_SSH=1 $MBED_CFG -I$SDK_DIR/lib/mbedtls/include"
-SSH_CORE="$CORE/sshwire.cpp $CORE/sshcrypto.cpp $CORE/ed25519.cpp $CORE/sha512.cpp $CORE/sshtrans.cpp $CORE/sshserver.cpp $CORE/sshclient.cpp $CORE/sshkeys.cpp $CORE/lock.cpp $CORE/task.cpp $CORE/blackbox.cpp host_task_stub.cpp"
+SSH_CORE="$CORE/sshwire.cpp $CORE/sshcrypto.cpp $CORE/ed25519.cpp $CORE/sha512.cpp $CORE/sshtrans.cpp $CORE/sshserver.cpp $CORE/sshclient.cpp $CORE/sshkeys.cpp $CORE/lock.cpp $CORE/task.cpp $CORE/latency.cpp $CORE/blackbox.cpp host_task_stub.cpp"
 # The protocol core against published vectors and a misbehaving peer.
 SRC[ssh_test]="$SSH_CORE $CORE/sshsess.cpp $CORE/sha256.cpp $OUT/libmbed.a"
 FLAGS[ssh_test]="$SSH_FLAGS"
@@ -261,22 +262,22 @@ NEEDS_MBED="ssh_test ssh_fuzz_test ed25519_test blechan_test"
 # in over SSH is a guest whoever is at the console, and the other way round.
 # The real ident, users, perms, fsguard, protect and interrupt code, on real
 # task switches (its own ucontext seam, like task_test).
-SRC[identity_test]="$SHELL_DIR/fsguard.cpp $CORE/ident.cpp $CORE/users.cpp $CORE/sha256.cpp $CORE/perms.cpp $CORE/protect.cpp $CORE/path.cpp $CORE/out.cpp $CORE/logring.cpp $CORE/interrupt.cpp $CORE/lock.cpp $CORE/task.cpp $CORE/blackbox.cpp"
+SRC[identity_test]="$SHELL_DIR/fsguard.cpp $CORE/ident.cpp $CORE/users.cpp $CORE/sha256.cpp $CORE/perms.cpp $CORE/protect.cpp $CORE/path.cpp $CORE/out.cpp $CORE/logring.cpp $CORE/interrupt.cpp $CORE/lock.cpp $CORE/task.cpp $CORE/latency.cpp $CORE/blackbox.cpp"
 # What each command needs (user, admin, or sudo), the commands whose level
 # depends on their arguments, the settings that decide who gets in, and that
 # each rule is attached to its command in the shell's own sources.
-SRC[perms_test]="$CORE/perms.cpp $CORE/users.cpp $CORE/sha256.cpp $CORE/lock.cpp $CORE/task.cpp $CORE/blackbox.cpp host_task_stub.cpp"
+SRC[perms_test]="$CORE/perms.cpp $CORE/users.cpp $CORE/sha256.cpp $CORE/lock.cpp $CORE/task.cpp $CORE/latency.cpp $CORE/blackbox.cpp host_task_stub.cpp"
 # help: every command the shell's sources register has a topic, search words and
 # a description, every page fits 80 columns, and search finds swap for "paging".
 # shell/help.cpp is included by the test; the nodetail run is the RP2040 build.
-HELP_SRC="$SHELL_DIR/command.cpp $CORE/perms.cpp $CORE/users.cpp $CORE/sha256.cpp $CORE/out.cpp $CORE/logring.cpp $CORE/lock.cpp $CORE/task.cpp $CORE/blackbox.cpp host_task_stub.cpp host_sandbox_stub.cpp"
+HELP_SRC="$SHELL_DIR/command.cpp $CORE/perms.cpp $CORE/users.cpp $CORE/sha256.cpp $CORE/out.cpp $CORE/logring.cpp $CORE/lock.cpp $CORE/task.cpp $CORE/latency.cpp $CORE/blackbox.cpp host_task_stub.cpp host_sandbox_stub.cpp"
 SRC[help_test]="$HELP_SRC"
 SRC[help_nodetail_test]="$HELP_SRC"
 # sudo end to end: the gate, the password, the grace, who can be asked (the
 # console, a background job, a service, SSH with and without a pty, link's
 # AUTH), the maintenance boot, and the file guard's line between a user's
 # command and the OS's own writes. Real tasks on ucontext, like identity_test.
-SRC[sudo_test]="$CORE/sudo.cpp $CORE/perms.cpp $SHELL_DIR/fsguard.cpp $CORE/ident.cpp $CORE/users.cpp $CORE/sha256.cpp $CORE/protect.cpp $CORE/path.cpp $CORE/out.cpp $CORE/logring.cpp $CORE/interrupt.cpp $CORE/lock.cpp $CORE/task.cpp $CORE/blackbox.cpp $CORE/registry.cpp $CORE/persist.cpp"
+SRC[sudo_test]="$CORE/sudo.cpp $CORE/perms.cpp $SHELL_DIR/fsguard.cpp $CORE/ident.cpp $CORE/users.cpp $CORE/sha256.cpp $CORE/protect.cpp $CORE/path.cpp $CORE/out.cpp $CORE/logring.cpp $CORE/interrupt.cpp $CORE/lock.cpp $CORE/task.cpp $CORE/latency.cpp $CORE/blackbox.cpp $CORE/registry.cpp $CORE/persist.cpp"
 
 # --- the radio firmware, stored deflated ---------------------------------------
 #

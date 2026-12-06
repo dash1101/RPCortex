@@ -109,6 +109,7 @@ add_executable(rpcortex_v2
     ${OS_ROOT}/core/powerpolicy.cpp
     ${OS_ROOT}/core/framebuf.cpp
     ${OS_ROOT}/core/task.cpp
+    ${OS_ROOT}/core/latency.cpp
     ${OS_ROOT}/core/lock.cpp
     ${OS_ROOT}/core/logring.cpp
     ${OS_ROOT}/core/crashlog.cpp

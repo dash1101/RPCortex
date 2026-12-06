@@ -1,4 +1,5 @@
 #include "task.h"
+#include "latency.h"
 #include "lock.h"
 #include "blackbox.h"
 
@@ -28,6 +29,8 @@ struct Task {
     void    *arg;
     uint32_t wake_at_ms;    // for TASK_SLEEPING
     uint32_t entered_ms;    // when it last got the core, for cpu_ms
+    uint32_t entered_us;    // the same in microseconds, for its slice (core/latency.h)
+    uint32_t ready_us;      // when it was last parked still runnable, for its wait
 
     // True while this task's context is ON a core — from the moment a core
     // claims it until its stack pointer has actually been written away.
@@ -368,6 +371,7 @@ void task_init(const char *name) {
     // report something real for the task that runs every command.
     t.info.stack_size = task_main_stack_size();
     t.entered_ms    = task_now_ms();
+    t.entered_us    = task_now_us();
     t.live          = true;                // it is running: this call is on its stack
     t.crit          = 0;
     snprintf(t.info.name, sizeof(t.info.name), "%s", name ? name : "init");
@@ -563,6 +567,7 @@ int task_spawn(const char *name, const char *path, TaskFn fn, void *arg,
     if ((uint32_t)(t - g_tasks) + 1 > g_used) g_used = (uint32_t)(t - g_tasks) + 1;
     // READY last, and only once everything it needs is in place — the instant
     // this is set, the other core may pick it up and run it.
+    t->ready_us = task_now_us();
     t->info.state = TASK_READY;
     return t->info.pid;
 }
@@ -651,7 +656,16 @@ static void reschedule(TaskState park_as) {
         }
     }
 
+    uint32_t now_us = task_now_us();
     if (me) {
+        // How long it held the core this time (core/latency.h). Only the long
+        // ones are written anywhere; the test is one subtraction.
+        uint32_t slice = now_us - me->entered_us;
+        if (slice > me->info.max_slice_us) me->info.max_slice_us = slice;
+        if (slice >= LAT_MIN_US)
+            lat_note(LAT_SLICE, (uint8_t)core, me->info.name, nullptr, bb_phase(), slice,
+                     task_now_ms());
+        if (park_as == TASK_READY) me->ready_us = now_us;
         me->info.cpu_ms += task_now_ms() - me->entered_ms;
         // A finished task already recorded its high-water mark in task_exit;
         // recomputing it here would overwrite the real figure.
@@ -704,6 +718,7 @@ static void reschedule(TaskState park_as) {
         if (me && me->info.state == TASK_READY) {
             me->info.state = TASK_RUNNING;
             me->entered_ms = task_now_ms();
+            me->entered_us = task_now_us();
             lock_hw_exit();
             return;
         }
@@ -736,6 +751,7 @@ static void reschedule(TaskState park_as) {
                 if ((int32_t)(task_now_ms() - wake) >= 0) {
                     me->info.state = TASK_RUNNING;
                     me->entered_ms = task_now_ms();
+                    me->entered_us = task_now_us();
                     lock_hw_exit();
                     return;
                 }
@@ -793,10 +809,25 @@ static void reschedule(TaskState park_as) {
     if (me && next == me) {
         me->info.state = TASK_RUNNING;
         me->entered_ms = task_now_ms();
+        me->entered_us = task_now_us();
         lock_hw_exit();
         return;
     }
 
+    {
+        // How long it had been runnable. A sleeper became runnable at its
+        // deadline (whole milliseconds), anything else when it was parked.
+        uint32_t t_us = task_now_us(), waited = t_us - next->ready_us;
+        if (next->info.state == TASK_SLEEPING) {
+            int32_t late_ms = (int32_t)(task_now_ms() - next->wake_at_ms);
+            uint32_t late = late_ms > 0 ? (uint32_t)late_ms * 1000u : 0;
+            if (late < waited) waited = late;
+        }
+        if (waited > next->info.max_wait_us) next->info.max_wait_us = waited;
+        if (waited >= LAT_MIN_US && next->info.pid != 1)
+            lat_note(LAT_WAIT, (uint8_t)core, next->info.name, me ? me->info.name : "(idle)",
+                     bb_phase(), waited, task_now_ms());
+    }
     next->info.state    = TASK_RUNNING;   // claims it; no other core will pick it
     next->live          = true;           // ...and holds the claim past the unlock
     next->info.core     = (uint8_t)core;
@@ -805,6 +836,7 @@ static void reschedule(TaskState park_as) {
                      next->info.stack_used, next->info.stack_size);
     next->info.switches++;
     next->entered_ms    = task_now_ms();
+    next->entered_us    = task_now_us();
     g_current[core]     = next->info.pid;
     lock_hw_exit();
 
@@ -981,6 +1013,7 @@ bool task_kill(int pid) {
     t->info.kill_requested = true;
     if (t->info.state == TASK_SLEEPING) {        // wake it so it notices
         t->wake_at_ms = task_now_ms();
+        t->ready_us = task_now_us();
         t->info.state = TASK_READY;
     }
     return true;
@@ -1236,4 +1269,14 @@ void task_app_mem_clear(void) {
     task_app_mem_apply(nullptr);
     if (!t) return;
     t->app_mem_set = false;
+}
+
+void task_latency_reset(void) {
+    lock_hw_enter();
+    for (uint32_t i = 0; i < TASK_MAX; i++) {
+        g_tasks[i].info.max_slice_us = 0;
+        g_tasks[i].info.max_wait_us = 0;
+    }
+    lock_hw_exit();
+    lat_reset();
 }
