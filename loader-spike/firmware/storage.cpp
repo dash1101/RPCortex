@@ -920,11 +920,17 @@ bool storage_copy(const char *from, const char *to) {
     }
     uint8_t chunk[256];
     bool ok = true;
-    while (true) {
+    for (uint32_t i = 1;; i++) {
         lfs_ssize_t n = lfs_file_read(&g_lfs, &in, chunk, sizeof(chunk));
         if (n < 0) { ok = false; break; }
         if (n == 0) break;
         if (lfs_file_write(&g_lfs, &out, chunk, n) != n) { ok = false; break; }
+        // Let the rest of this core run every 4 KB. A 200 KB copy on a fullish
+        // filesystem held its core for 5.5 s without a yield: everything else on
+        // that core (another tab's screen, an SSH login's keys) stood still, and
+        // the watchdog asked the copy's task to stop. The lock stays held, so
+        // nothing else reaches the filesystem part-way through.
+        if ((i & 15) == 0) task_yield();
     }
     lfs_file_close(&g_lfs, &in);
     lfs_file_close(&g_lfs, &out);
