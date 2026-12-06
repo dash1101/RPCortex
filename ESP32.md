@@ -244,8 +244,12 @@ honest (anything the host build needs a stub for is platform code).
      arrived within the read timeout; handshake ok, sent 178, received 920`)
      and the next one works. Seen most often on the first download after a
      boot while SSH logins were starting (five times in seven), and once in
-     the middle of the 100-cycle soak after 17305 bytes. Not a lack of memory
-     (40 KB of the chip's RAM free at the low point); not explained yet.
+     the middle of the 100-cycle soak after 17305 bytes. It is older than the
+     lock: a throwaway image with core locking off stalled 3 times in 3 (twice
+     after the headers, once after 212 KB), the standard image 2 in 3, with
+     the same trigger (a reboot, then two SSH logins and the boot's first
+     download together). Not a lack of memory (40 KB of the chip's RAM free
+     at the low point); not explained yet.
    - **Next**: the network bridge, which needs its own way to
      see that a host has gone (no DTR on this board); `https://example.com` is
      refused because its root (SSL.com's) is not in `ca_certs.pem`, as on the
