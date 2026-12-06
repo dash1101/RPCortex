@@ -82,7 +82,16 @@ static void door_locked(void) {
     }
 }
 
+#ifdef RPC_HEAPTRACE
+void heap_trace_pump(void);
+#endif
+
 void netport_pump(void) {
+#ifdef RPC_HEAPTRACE
+    // A measuring build: the port carries the heap trace (heaptrace_rp2.cpp).
+    heap_trace_pump();
+    return;
+#endif
     if (!g_cs_ready) { critical_section_init(&g_cs); g_cs_ready = true; }
     if (!tud_ready()) return;
     uint8_t tmp[64];

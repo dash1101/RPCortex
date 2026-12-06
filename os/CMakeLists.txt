@@ -1085,6 +1085,20 @@ target_compile_definitions(rpcortex_v2 PRIVATE
 # The consequence is the one that matters: the image under the emulator differs
 # from the image on the bench by ONE enabled output, not by a different console
 # stack. That is what makes what happens here worth believing about there.
+# The heap trace (core/heaptrace.h): every allocation recorded and drained to a
+# computer through the USB network port, which then carries nothing else. A
+# measuring build only, never a release: the ring costs 8 KB (RP2040) or 64 KB
+# of RAM, and the bridge is off while it runs. tools/heaptrace.py reads it.
+option(RPC_HEAPTRACE "Record every heap allocation (a measuring build)" OFF)
+if(RPC_HEAPTRACE)
+    target_sources(rpcortex_v2 PRIVATE ${OS_ROOT}/core/heaptrace.cpp ${OS_ROOT}/heaptrace_rp2.cpp)
+    target_compile_definitions(rpcortex_v2 PRIVATE RPC_HEAPTRACE=1)
+    target_link_options(rpcortex_v2 PRIVATE
+        -Wl,--wrap=_malloc_r -Wl,--wrap=_free_r -Wl,--wrap=_realloc_r -Wl,--wrap=_calloc_r
+        -Wl,--wrap=_sbrk)
+    message(WARNING "RPC_HEAPTRACE: a measuring build; the network port carries the heap trace")
+endif()
+
 option(RPC_CONSOLE_UART "Also put the console on UART0, for emulation" OFF)
 pico_enable_stdio_usb(rpcortex_v2 1)
 if(RPC_CONSOLE_UART)

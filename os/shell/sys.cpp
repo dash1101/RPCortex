@@ -277,6 +277,9 @@ static int cmd_meminfo(int argc, char **argv) {
     // than on a ratio that is alarming by construction.
     out_multi("  Largest block : %u KB", (unsigned)(big / 1024));
     if (verbose) free_blocks();
+#ifdef RPC_HEAPTRACE
+    heap_trace_mark(free, big, 0);
+#endif
     if (big < 32 * 1024)
         out_warn("The largest single block is under 32 KB. A large allocation "
                  "will fail even though there is free memory.");

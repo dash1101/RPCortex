@@ -101,4 +101,10 @@ uint32_t heap_free(void);
 // Total heap arena, for reporting a used/total figure.
 uint32_t heap_total(void);
 
+#ifdef RPC_HEAPTRACE
+// A labelled point in the heap trace (core/heaptrace.h): what meminfo saw, so
+// the computer replaying the trace can check its picture of the heap against it.
+void heap_trace_mark(uint32_t free_bytes, uint32_t largest, uint32_t blocks);
+#endif
+
 #endif  // RPC_KERNEL_H

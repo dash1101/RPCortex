@@ -62,6 +62,7 @@ declare -A SRC=(
     [editor_test]=""
     [sysmon_test]=""
     [arena_test]="$CORE/arena.cpp"
+    [heaptrace_test]="$CORE/heaptrace.cpp"
     [fatview_test]="$CORE/fatview.cpp"
     [fatimage_test]="$CORE/fatview.cpp"
     [fat12_test]="$CORE/fat12.cpp $CORE/fatview.cpp"
