@@ -87,6 +87,8 @@ declare -A SRC=(
     [linkreq_test]="$CORE/linkreq.cpp"
     [tuikey_test]="$CORE/tuikey.cpp"
     [iostat_test]="$CORE/iostat.cpp host_task_stub.cpp"
+    [vterm_test]="$CORE/vterm.cpp"
+    [tabbar_test]="$CORE/tabbar.cpp"
     [httpfetch_test]="$CORE/httpfetch.cpp $CORE/httpparse.cpp"
     # The network bridge (LINK.md protocol 3): the device's transport driven
     # through http_fetch against a fake host, and the console's input door.
