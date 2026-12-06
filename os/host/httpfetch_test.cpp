@@ -386,7 +386,20 @@ int main(void) {
             fwrite(payload, 1, sizeof(payload), fp);
             fclose(fp);
 
+            // A port nobody is using: asked of the system rather than derived from
+            // the pid, which two runs at once (or any other server) could share, and
+            // the probe below would then reach the wrong server.
             int port = 18080 + (getpid() % 900);
+            {
+                int s = socket(AF_INET, SOCK_STREAM, 0);
+                sockaddr_in a{}; a.sin_family = AF_INET; a.sin_port = 0;
+                inet_pton(AF_INET, "127.0.0.1", &a.sin_addr);
+                socklen_t al = sizeof(a);
+                if (s >= 0 && bind(s, (sockaddr *)&a, sizeof(a)) == 0 &&
+                    getsockname(s, (sockaddr *)&a, &al) == 0)
+                    port = ntohs(a.sin_port);
+                if (s >= 0) close(s);
+            }
             // Flush first: fork() duplicates whatever is still buffered, and
             // the child would print this run's output a second time.
             fflush(stdout);
