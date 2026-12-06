@@ -254,6 +254,10 @@ uint32_t line_edit(const LineEdit *le, char *buf, uint32_t cap) {
     Term t{&le->io};
     uint32_t len = 0, pos = 0;
     int  browse = -1;                    // -1 = the live line; 0.. = history depth
+    // Set when a key did not fit in the buffer. The characters that did not fit
+    // are gone, and a line with its end cut off can mean something else entirely
+    // ("rm /home/me/old" cut to "rm /hom"), so such a line is not run at all.
+    bool overflow = false;
     char ghost[COMP_LEN] = {0};
 
     // Work out what would be completed from here. Only at the end of the line
@@ -323,6 +327,11 @@ uint32_t line_edit(const LineEdit *le, char *buf, uint32_t cap) {
             pos = len;                // so nothing trails the line but the newline
             if (messy) full();        // a suggestion always makes the line messy
             t.put('\n');
+            if (overflow) {
+                t.puts("\033[93m[?]\033[0m That line was too long to take in whole, so none of it was run.\r\n");
+                buf[0] = 0;
+                return 0;
+            }
             buf[len] = 0;
             return len;
         }
@@ -340,6 +349,7 @@ uint32_t line_edit(const LineEdit *le, char *buf, uint32_t cap) {
             t.puts(le->prompt);
             shown = Shown{0, 0, 0};
             messy = false;
+            overflow = false;           // a fresh line
             continue;
         }
 
@@ -516,6 +526,10 @@ uint32_t line_edit(const LineEdit *le, char *buf, uint32_t cap) {
             uint32_t before = len;
             uint32_t at = pos;
             len = line_insert(buf, len, cap, pos, (char)c);
+            if (len == before) {
+                overflow = true;      // full: say so now, and refuse the line at Enter
+                t.put('\a');
+            }
             if (len != before) {
                 pos++;
                 browse = -1;

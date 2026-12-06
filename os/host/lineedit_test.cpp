@@ -519,7 +519,36 @@ static void t_many(void) {
     ck(g_many_asks >= 16 && g_many_asks < 40, "the editor stops at its store, not at the source");
 }
 
+// A line longer than the buffer: the keys that do not fit are gone, so the line
+// is not run at all. "rm /home/me/old" cut short is "rm /hom", which is not what
+// anybody typed.
+static void t_overflow(void) {
+    char b[16];
+    LineEdit le{};
+    le.io.getch = fake_getch;
+    le.io.putch = fake_putch;
+    le.prompt   = "$ ";
+
+    static Fake f1{"rm /home/me/old-notes.txt\r", 0, "", 0};
+    le.io.ctx = &f1;
+    uint32_t n = line_edit(&le, b, sizeof(b));
+    ck(n == 0 && b[0] == 0, "a line that overflowed comes back empty, not cut short");
+    ck(strstr(f1.vt.last, "none of it was run") != nullptr, "and says it was not run");
+    ck(strchr(f1.screen, '\a') != nullptr, "the key that did not fit rang the bell");
+
+    static Fake f2{"0123456789abcde\r", 0, "", 0};          // exactly fills 15 + NUL
+    le.io.ctx = &f2;
+    n = line_edit(&le, b, sizeof(b));
+    ck(n == 15 && !strcmp(b, "0123456789abcde"), "a line that just fits still runs");
+
+    static Fake f3{"0123456789abcdefgh\x03ls\r", 0, "", 0};  // overflow, then Ctrl+C and a new line
+    le.io.ctx = &f3;
+    n = line_edit(&le, b, sizeof(b));
+    ck(n == 2 && !strcmp(b, "ls"), "Ctrl+C starts a fresh line that runs");
+}
+
 int main(void) {
+    t_overflow();
     t_words();
     t_edit();
     t_prefix();

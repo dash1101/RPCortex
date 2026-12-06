@@ -22,6 +22,8 @@ Summary:
 
 ### Fixed
 
+- **A command line longer than the console takes (127 characters) ran with its end cut off.** The keys that did not fit were dropped without a word, and Enter ran what was left: a long line ending in `rm /home/...` could hand `rm` a shorter path than the one typed. The console now rings the bell at the first key that does not fit, and at Enter says the line was too long and runs none of it.
+
 ### Security
 
 ### Changed
