@@ -37,6 +37,9 @@
 
 #include <stdio.h>
 #include <string.h>
+#include "path.h"
+
+const char *fs_cwd(void);
 #include <stdlib.h>
 
 // The repo list lives in the registry, one URL per comma-separated entry, so
@@ -63,6 +66,9 @@
 // the cause.
 static bool arch_one_runs_here(const char *a, size_t n) {
     if (n == strlen(MY_ARCH) && !strncmp(a, MY_ARCH, n)) return true;
+    // WebAssembly runs on every board, through the wasm package; pkg says so
+    // at install if that package is missing.
+    if (n == 4 && !strncmp(a, "wasm", 4)) return true;
 #if !PICO_RP2040
     if (n == 6 && !strncmp(a, "armv6m", 6)) return true;    // baseline runs on v8-M
 #endif
@@ -288,6 +294,14 @@ static int do_info(const char *name) {
 
 // --- entry ------------------------------------------------------------------
 
+// A path, or a bare file name with a package's extension (`pkg install
+// hello.wasm` in the directory it is in); anything else is a name in the repo.
+static bool looks_like_file(const char *a) {
+    if (strchr(a, '/')) return true;
+    size_t n = strlen(a);
+    return (n > 5 && !strcmp(a + n - 5, ".wasm")) || (n > 4 && !strcmp(a + n - 4, ".app"));
+}
+
 int pkg_repo_command(int argc, char **argv) {
     const char *sub = argv[1];
     if (!strcmp(sub, "certs")) return pkg_fetch_certs(argc, argv);
@@ -311,8 +325,18 @@ int pkg_repo_command(int argc, char **argv) {
         // job from the user's side.
         int failed = 0, done = 0;
         for (int i = 2; i < argc; i++) {
-            int rc = strchr(argv[i], '/') ? (pkg_install_file(argv[i], false) ? 0 : 1)
-                                          : pkg_fetch_install(argv[i]);
+            int rc;
+            if (looks_like_file(argv[i])) {
+                char path[160];
+                if (!path_resolve(fs_cwd(), argv[i], path, sizeof(path))) {
+                    out_err("Path too long: %s", argv[i]);
+                    rc = 1;
+                } else {
+                    rc = pkg_install_file(path, false) ? 0 : 1;
+                }
+            } else {
+                rc = pkg_fetch_install(argv[i]);
+            }
             if (rc) failed++;
             else    done++;
             // Keep going after a failure. One name being wrong is no reason to

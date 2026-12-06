@@ -1,4 +1,5 @@
 #include "pkg.h"
+#include "pkgwasm.h"
 #include "apps.h"
 #include "command.h"
 #include "out.h"
@@ -68,6 +69,10 @@ static void index_remove(const char *name) {
     storage_write_file(PKG_INDEX, (uint8_t *)buf, nn);
     free(buf);
 }
+
+// For pkgwasm.cpp, which records WebAssembly apps in the same index.
+void pkg_index_add(const char *name, const char *version) { index_add(name, version); }
+void pkg_index_remove(const char *name) { index_remove(name); }
 
 static void index_walk(PkgIndexFn cb, void *ctx) {
     char *buf = (char *)malloc(IDX_BUF);
@@ -578,6 +583,10 @@ bool pkg_install_file(const char *file, bool quiet, bool consume) {
     // few hundred bytes for section names. That is enough to know what this is
     // and whether it could ever load, which is enough to decide whether to make
     // room for it.
+    // A WebAssembly app is not an ELF object and is never loaded by this
+    // loader: the wasm package interprets it (pkgwasm.cpp).
+    if (pkg_wasm_is(file)) return pkg_wasm_install(file, quiet, consume);
+
     AppSource src; void *h = nullptr;
     if (!storage_open_source(file, &src, &h)) { out_err("No such file: %s", file); return false; }
 
@@ -805,6 +814,7 @@ bool pkg_install_file(const char *file, bool quiet, bool consume) {
 }
 
 static bool pkg_remove(const char *name) {
+    if (pkg_wasm_installed(name)) return pkg_wasm_remove(name);
     char path[40]; pkg_path(name, path, sizeof(path));
     bool known = storage_stat(path, nullptr, nullptr);
     int busy = apps_busy_pid(name);
@@ -838,7 +848,8 @@ static bool pkg_remove(const char *name) {
 }
 
 static void list_cb(void *, const char *name, const char *version) {
-    out_multi("  %s%-16s%s %-8s", C_CYAN, name, C_RESET, version);
+    out_multi("  %s%-16s%s %-8s%s", C_CYAN, name, C_RESET, version,
+              pkg_wasm_installed(name) ? " WebAssembly" : "");
 }
 static void pkg_list(void) {
     out_info("Installed packages:");
@@ -896,6 +907,8 @@ static void load_cb(void *, const char *name, const char *) {
     // register the commands the first already owns, and the failure reads as
     // the package being broken rather than as this having asked twice.
     if (apps_resident(name)) return;
+    // A WebAssembly app is run by the wasm package, which registers its command.
+    if (pkg_wasm_installed(name)) return;
 
     char path[40]; pkg_path(name, path, sizeof(path));
 

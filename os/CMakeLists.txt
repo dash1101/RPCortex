@@ -123,6 +123,7 @@ add_executable(rpcortex_v2
     ${OS_ROOT}/core/lineedit.cpp
     ${OS_ROOT}/core/fmt.cpp
     ${OS_ROOT}/core/pkgindex.cpp
+    ${OS_ROOT}/core/wasmcheck.cpp
     ${OS_ROOT}/core/textcore.cpp
     ${OS_ROOT}/core/history.cpp
     ${OS_ROOT}/core/sha256.cpp
@@ -146,6 +147,7 @@ add_executable(rpcortex_v2
     ${OS_ROOT}/shell/apps.cpp
     ${OS_ROOT}/shell/pkg.cpp
     ${OS_ROOT}/shell/pkgrepo.cpp
+    ${OS_ROOT}/shell/pkgwasm.cpp
     ${OS_ROOT}/shell/diag.cpp
     ${OS_ROOT}/shell/tuiterm.cpp
     ${OS_ROOT}/shell/settings.cpp
@@ -350,6 +352,7 @@ if(RPC_COLD_SIZE AND CMAKE_BUILD_TYPE STREQUAL "Release")
     set(RPC_COLD_CORE
         ${OS_ROOT}/core/fat12.cpp ${OS_ROOT}/core/fatview.cpp ${OS_ROOT}/core/fatro.cpp
         ${OS_ROOT}/core/rps.cpp ${OS_ROOT}/core/repoindex.cpp ${OS_ROOT}/core/pkgindex.cpp
+        ${OS_ROOT}/core/wasmcheck.cpp
         ${OS_ROOT}/core/ducky.cpp ${OS_ROOT}/core/users.cpp
         ${OS_ROOT}/core/sudo.cpp ${OS_ROOT}/core/perms.cpp
         ${OS_ROOT}/core/httpfetch.cpp ${OS_ROOT}/core/httpparse.cpp ${OS_ROOT}/core/bridge.cpp
@@ -1219,7 +1222,7 @@ set(APP_FLAGS -mthumb -mcpu=cortex-m0plus -Os -std=c++17
 # This exists because Nova D1 is not going to be one file, and the alternative —
 # a unity build stitched together with #include of .cpp files — hides the
 # dependency graph the layer rule depends on being visible.
-# rpc_add_app(name [PIC])
+# rpc_add_app(name [PIC] [GC] [C_SOURCES ...] [FLAGS ...])
 #
 # PIC opts one package into position-independent code: .text and .rodata carry no
 # absolute address, so they can eventually run from flash and only .data/.bss plus
@@ -1227,19 +1230,46 @@ set(APP_FLAGS -mthumb -mcpu=cortex-m0plus -Os -std=c++17
 # the default path stays byte-for-byte what it was, so a PIC package and a plain
 # one can be compared side by side. See notes/xip-packages.md and the GOT handling
 # in loader-spike/firmware/loader.cpp.
+#
+# The other four are for a package built around somebody else's C library (the
+# wasm package and WAMR, so far):
+#
+#   C_SOURCES <files>   C files compiled into the package as C (gnu11, with the
+#                       same target flags), from anywhere in the tree.
+#   FLAGS <flags>       extra compiler flags (include paths, defines) for every
+#                       file of the package, C and C++.
+#   FAST <files>        of the C_SOURCES, the ones compiled at -O2 rather than
+#                       -Os: the hot loop of an interpreter, say.
+#   GC                  drop what nothing reaches. Every function and object is
+#                       compiled into a section of its own, the objects are
+#                       partially linked with --gc-sections rooted at app_main
+#                       (apps_gc.ld keeps the header), and that result is folded
+#                       into four sections as usual. Worth it only for a package
+#                       that carries a library it uses part of: WAMR loses 14 KB.
 function(rpc_add_app name)
+    cmake_parse_arguments(ARG "PIC;GC" "" "C_SOURCES;FLAGS;FAST" ${ARGN})
     file(GLOB app_srcs CONFIGURE_DEPENDS ${OS_ROOT}/apps/${name}/*.cpp)
+    # Its own headers too, or a change to one rebuilds nothing.
+    file(GLOB_RECURSE app_hdrs CONFIGURE_DEPENDS ${OS_ROOT}/apps/${name}/*.h)
     if(NOT app_srcs)
         message(FATAL_ERROR "rpc_add_app(${name}): no .cpp files in apps/${name}/")
     endif()
 
     set(this_flags ${APP_FLAGS})
-    if("${ARGN}" MATCHES "(^|;)PIC($|;)")
+    set(this_cflags -mthumb -mcpu=cortex-m0plus -Os -std=gnu11 -fno-common
+                    -fno-jump-tables -I${OS_ROOT}/include)
+    if(ARG_PIC)
         list(APPEND this_flags -fPIC -msingle-pic-base -mno-pic-data-is-text-relative)
     endif()
+    if(ARG_GC)
+        list(APPEND this_flags -ffunction-sections -fdata-sections)
+        list(APPEND this_cflags -ffunction-sections -fdata-sections)
+    endif()
+    list(APPEND this_flags ${ARG_FLAGS})
+    list(APPEND this_cflags ${ARG_FLAGS})
 
     list(LENGTH app_srcs app_nsrc)
-    if(app_nsrc EQUAL 1)
+    if(app_nsrc EQUAL 1 AND NOT ARG_C_SOURCES AND NOT ARG_GC)
         set(app_build COMMAND ${CMAKE_CXX_COMPILER} ${this_flags}
                               -c ${app_srcs} -o ${CMAKE_BINARY_DIR}/apps/${name}.app)
     else()
@@ -1257,6 +1287,27 @@ function(rpc_add_app name)
                                           -c ${src} -o ${obj})
             list(APPEND app_objs ${obj})
         endforeach()
+        # C sources keep their directory in the object's name: a library has
+        # files of the same name in different directories.
+        foreach(src ${ARG_C_SOURCES})
+            file(RELATIVE_PATH rel ${OS_ROOT} ${src})
+            string(REGEX REPLACE "[/.]" "_" stem ${rel})
+            set(obj ${CMAKE_BINARY_DIR}/apps/${name}.d/c_${stem}.o)
+            set(opt "")
+            if(src IN_LIST ARG_FAST)
+                set(opt -O2)
+            endif()
+            list(APPEND app_build COMMAND ${CMAKE_C_COMPILER} ${this_cflags} ${opt}
+                                          -c ${src} -o ${obj})
+            list(APPEND app_objs ${obj})
+        endforeach()
+        if(ARG_GC)
+            set(gc_obj ${CMAKE_BINARY_DIR}/apps/${name}.d/gc.o)
+            list(APPEND app_build COMMAND ${CMAKE_LINKER} -r --gc-sections -u app_main
+                                          --force-group-allocation
+                                          -T ${OS_ROOT}/apps_gc.ld -o ${gc_obj} ${app_objs})
+            set(app_objs ${gc_obj})
+        endif()
         # --force-group-allocation and the script are BOTH needed, and the
         # reason is in apps_partial.ld: without them a C++ package grows two ELF
         # sections per weak symbol and runs into the loader's limit of 128 long
@@ -1304,7 +1355,7 @@ function(rpc_add_app name)
                 ${CMAKE_BINARY_DIR}/apps/${name}.dbg
                 ${CMAKE_BINARY_DIR}/apps/${name}.app
                 ${CMAKE_OBJCOPY}
-        DEPENDS ${app_srcs} ${OS_ROOT}/include/rpc_app.h
+        DEPENDS ${app_srcs} ${app_hdrs} ${ARG_C_SOURCES} ${OS_ROOT}/include/rpc_app.h
                 ${OS_ROOT}/api.cpp ${OS_ROOT}/tools_checkapp.py
                 ${OS_ROOT}/tools_checkuniq.py ${OS_ROOT}/tools_packapp.py
                 ${OS_ROOT}/../tools/pkgcheck.py ${OS_ROOT}/abi_symbols.txt
@@ -1344,6 +1395,28 @@ rpc_add_app(fileexp)
 rpc_add_app(sysmon)
 rpc_add_app(selftest)
 rpc_add_app(htop)
+# The WebAssembly runtime (os/apps/wasm): WAMR's classic interpreter, vendored in
+# os/wamr, with the "rpc" import module. RPC_WAMR_SOURCES and RPC_WAMR_FLAGS are
+# the one description of that build; the ESP32-S3, which cannot load packages,
+# builds the same files into its firmware from them.
+set(RPC_WAMR_ROOT ${OS_ROOT}/wamr/core)
+# Every C file vendored there is built; os/wamr holds only what this build uses.
+file(GLOB_RECURSE RPC_WAMR_SOURCES CONFIGURE_DEPENDS ${RPC_WAMR_ROOT}/*.c)
+list(SORT RPC_WAMR_SOURCES)
+# What WAMR is built with is one header, forced into every file:
+# apps/wasm/platform/rpc_wamr_config.h.
+set(RPC_WAMR_FLAGS
+    -include ${OS_ROOT}/apps/wasm/platform/rpc_wamr_config.h
+    -I${OS_ROOT}/apps/wasm/platform -I${RPC_WAMR_ROOT}/shared/platform/include
+    -I${RPC_WAMR_ROOT}/shared/utils -I${RPC_WAMR_ROOT}/shared/mem-alloc
+    -I${RPC_WAMR_ROOT}/iwasm/include -I${RPC_WAMR_ROOT}/iwasm/common
+    -I${RPC_WAMR_ROOT}/iwasm/interpreter -I${RPC_WAMR_ROOT})
+# The interpreter's dispatch loop at -O2: measured on a Pico, 20 to 35% faster
+# for 3.3 KB.
+rpc_add_app(wasm GC C_SOURCES ${RPC_WAMR_SOURCES} FLAGS ${RPC_WAMR_FLAGS}
+            FAST ${RPC_WAMR_ROOT}/iwasm/interpreter/wasm_interp_classic.c)
+# The native half of the interpreter benchmark (wasm-sdk/c/examples/bench.c).
+rpc_add_app(nativebench)
 # novad1 is the package task #93 exists for: 114 KB of read-only half, more than
 # the 89 KB largest free block a booted board has, so it cannot be loaded onto a
 # running device. Built PIC, that half is a position-independent blob for a flash

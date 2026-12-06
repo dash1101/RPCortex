@@ -309,6 +309,28 @@ SRC[btbank_test]="$OUT/bt/btbank.o $OUT/bt/tlv.o $OUT/bt/util.o"
 FLAGS[btbank_test]="-I.. -I$BT_DIR/src -I$BT_DIR/platform/embedded"
 FLAGS[fwstream_test]="-I../uzlib -I$OUT/fw -I$CYW43_FWDIR"
 
+# The WebAssembly runtime (os/apps/wasm): WAMR, vendored in os/wamr, is C and is
+# compiled as C here, with the one header that says how it is configured, the
+# same one the package and the ESP32 build use. Alignment is not sanitized in it:
+# WAMR reads unaligned on purpose on CPUs that allow it (x86 does). Nor does it
+# get AddressSanitizer's "fake stack": WAMR's native-stack check compares the
+# address of a local with the stack's end, and a local on that fake stack is a
+# heap address, so every call looked like an overflow.
+WAMR_CORE=../wamr/core
+WAMR_INC="-include ../apps/wasm/platform/rpc_wamr_config.h -I../apps/wasm/platform -I$WAMR_CORE/shared/platform/include -I$WAMR_CORE/shared/utils -I$WAMR_CORE/shared/mem-alloc -I$WAMR_CORE/iwasm/include -I$WAMR_CORE/iwasm/common -I$WAMR_CORE/iwasm/interpreter -I$WAMR_CORE"
+WAMR_OK=0
+if want wasmrt_test; then
+    mkdir -p "$OUT/wamr"
+    WAMR_CC="gcc -c -std=gnu11 -g -O1 -w -fsanitize=address,undefined -fno-sanitize=alignment --param asan-use-after-return=0 $WAMR_INC"
+    WAMR_OK=1
+    for c in $(find "$WAMR_CORE" -name '*.c' | sort); do
+        $WAMR_CC "$c" -o "$OUT/wamr/$(echo "$c" | tr '/.' '__').o" 2>>"$OUT/wamr/gen.out" || { WAMR_OK=2; break; }
+    done
+    [ "$WAMR_OK" -eq 1 ] && ar rcs "$OUT/libwamr.a" "$OUT"/wamr/*.o
+fi
+SRC[wasmrt_test]="../apps/wasm/imports.cpp ../apps/wasm/wasmrt.cpp ../apps/wasm/wamr_platform.cpp $CORE/wasmcheck.cpp $OUT/libwamr.a"
+FLAGS[wasmrt_test]="-DRPCW_HOST_TEST -fno-sanitize=alignment $WAMR_INC"
+
 # Tests worth running a SECOND time with no sanitizer.
 #
 # AddressSanitizer replaces malloc with its own allocator, and that allocator
@@ -338,6 +360,10 @@ for t in "${!SRC[@]}"; do
             fail=$((fail+1))
         fi
         continue
+    fi
+    if [ "$t" = wasmrt_test ] && [ "$WAMR_OK" -ne 1 ]; then
+        echo "FAILED (compiling WAMR)"; sed 's/^/      /' "$OUT/wamr/gen.out" | tail -8
+        fail=$((fail+1)); continue
     fi
     if [ "$t" = fwstream_test ] && [ "$FW_OK" -ne 1 ]; then
         if [ "$FW_OK" -eq 0 ]; then
@@ -436,6 +462,15 @@ fi
 
 # The package checker (tools/pkgcheck.py), against packages compiled to do one
 # forbidden thing each, and the float constants and array loops that must pass.
+printf '  %-16s ' "wasmcheck_py"
+if python3 ../../tools/test_wasmcheck.py > "$OUT/wasmcheck_py.out" 2>&1; then
+    echo "ok  $(grep -o 'Ran [0-9]* tests' "$OUT/wasmcheck_py.out")"
+    pass=$((pass+1))
+else
+    echo "FAILED"; sed 's/^/      /' "$OUT/wasmcheck_py.out" | tail -8
+    fail=$((fail+1))
+fi
+
 printf '  %-16s ' "pkgcheck_py"
 if python3 ../../tools/test_pkgcheck.py > "$OUT/pkgcheck_py.out" 2>&1; then
     echo "ok  $(grep -o 'Ran [0-9]* tests' "$OUT/pkgcheck_py.out")"
