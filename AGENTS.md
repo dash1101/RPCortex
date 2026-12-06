@@ -472,6 +472,37 @@ D1's workers do this, on either core), and `link`'s `EXEC`. So:
   table with an ABI minor bump; changing an existing one breaks every installed
   package (that is a new MAJOR). See PACKAGES.md.
 
+### Memory
+
+- **A package is loaded only while it is used** (shell/apps.cpp, rules in
+  core/residency.h). RPC_APP_F_ON_DEMAND goes when its command returns, no flag
+  after RES_IDLE_MS unused, RPC_APP_F_RESIDENT never. "In use" is a task inside
+  it, a task it spawned that has not ended (counted from the spawn, in
+  g_pkg_tasks), or a command between lookup and return (`apps_use_begin`/`_end`
+  around every package command in shell.cpp). Anything new that keeps a pointer
+  into a package's code or data beyond one call must count as a use, or the
+  package is freed under it.
+- **A memory shortage never runs a package without its sandbox.** `sandbox_get`
+  makes room (pool, then idle packages, core/sbxladder.h), then asks only where
+  `sudo_can_ask()` would let sudo ask, defaulting to No, and refuses everywhere
+  else. Do not add a path that warns and runs.
+- **Before failing an allocation that matters, make room**: `apps_make_room_step()`
+  gives back one thing (the pooled sandboxes, then the least recently used idle
+  package) and says whether it did; retry after each true. The demand load, the
+  sandbox and an HTTPS open do this.
+- **Idle work runs from the prompts**: `apps_housekeep()` and
+  `task_release_finished()` run from the console shell's key wait and from
+  `read_field` (the login prompt), on 8 KB shell stacks. A board used only over
+  SSH sits at the console's login prompt; something called only from the shell
+  prompt never runs there.
+- **The Wi-Fi link watch is `net_watch_tick`, on the governor's tick**, not a
+  task. A task with a lifetime stack for a few lines every five seconds was 8 KB
+  of a Pico W's heap.
+- `sudo memfrag <KB>` breaks the heap into holes of that size on purpose and
+  `memfrag off` undoes it: the way to see what a fragmented heap does without
+  an hour of use. `apps -v` says what each loaded package holds and why it is
+  still loaded.
+
 ### Size
 
 - pico2_w builds at -O3 (cold code at -Os). **A small change that moves the image

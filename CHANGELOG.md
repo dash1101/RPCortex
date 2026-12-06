@@ -8,23 +8,39 @@ good notes is in `RELEASING.md`.
 
 ## Unreleased
 
-Summary: 
+Summary: Packages are in memory only while something uses them, and a board short of memory makes room instead of dropping a package's sandbox. A Pico 2 W that could not run `pkg update` after an hour of use now keeps over 140 KB free through the same load.
 
 ### New
 
 ### Improved
 
+- Every package is loaded only while it is used. One that sets `RPC_APP_F_ON_DEMAND` goes the moment its command returns; one with no flag (every package built before) after 20 seconds unused; one that sets the new `RPC_APP_F_RESIDENT` stays. A task it started keeps it loaded until the task ends, so `httpd bg` still serves. On a Pico 2 W just booted, Nova D1, httpd, probe, tuidemo, bench and greet held 116 KB between them and the heap had 102 KB free; now nothing is loaded and 233 KB is free.
+- greet, bench, probe, tuidemo, stress, havoc and httpd load only while their command runs (`RPC_APP_F_ON_DEMAND`).
+- When memory is short, the stacks and heaps kept for packages between runs are given back first, then idle packages one at a time, least recently used first, and whatever needed the memory (a package's sandbox, loading a package, an HTTPS connection) tries again after each. On a Pico 2 W with htop running over one SSH session and bench run three times in another, `pkg update` failed with "not enough memory" (42 KB free, 32 KB in one piece); it now works, with 144 KB free.
+- The kept stacks and heaps go back after 10 seconds unused, not when the session ends: a shell never ends, and two SSH sessions and the console had held 70 KB that way.
+- A package loaded into RAM no longer reserves call veneers for the whole ABI (206 of them, 3.3 KB) whatever it imports: probe went from 9.6 KB to 7.2 KB, bench from 2.5 KB to 1.7 KB, greet from 3.6 KB to 0.4 KB.
+- `apps -v` shows what each loaded package holds (its code, in RAM or in flash, its data, its veneers) and why it is still loaded. `freeup` also unloads the packages nobody is using.
+- Wi-Fi's link watch runs on the governor's tick instead of on a task of its own that slept for the whole uptime on an 8 KB stack; the stacks of finished tasks are given back at the login prompt too. A Pico W has 55 KB free at rest instead of 43, and 41 KB instead of 28 with an SSH session open.
+- 5 KB less fixed RAM on every board: the package installer's memo and the table of commands that load when used are on the heap only while needed. The table also holds 96 commands instead of 32.
+- `sudo memfrag <KB>` breaks the heap into holes of that size on purpose (and `memfrag off` undoes it), to see how the board behaves when memory is free but not in one piece.
 - `fetch` says how busy the CPU is right now (sampled over a quarter of a second, as `ps` does), on the CPU line.
 
 - `pkg info` says how to run a package: a `Commands` line with every command an installed package gives the shell (browse: `browse, www, ask`), and a WebAssembly app's name. It also describes a package installed from a file that no repository lists, instead of saying there is no such package.
 
 ### Fixed
 
+- An HTTPS connection that failed for want of memory was reported as an untrusted certificate ("its certificate does not lead to a root this board trusts") when a built-in root could not be parsed or its signature check ran out of memory. It now says it was memory, names which of the three things a connection needs was missing in the log, and makes room and tries again first.
+- `pkg remove` forgets the commands of the package it removed, so typing one no longer tries to load a package that is gone.
+
 ### Security
+
+- A package no longer runs with the OS's full privileges because there was not enough memory for its sandbox ("Not enough memory to sandbox 'bench' — it is running with full privileges"). The board makes room first; if that is not enough, a person at a terminal is told what the sandbox protects and asked "Run bench without its sandbox? [y/N]", where Enter, Ctrl+C and anything but y or yes mean no. Where nobody can answer (rpc exec, a script, a service, a startup line, a background job, a package's own task) it is refused with the reason. Seen on a Pico 2 with the heap broken into 6 KB pieces.
 
 ### Changed
 
 ### Known issues
+
+- A Pico W with an SSH session open still cannot make an HTTPS request: the handshake needs about 38 KB in one piece and the session leaves 31 KB at that point. Over the console, with no session, it works.
 
 ## v2.0.822-beta, 2026-12-06
 
