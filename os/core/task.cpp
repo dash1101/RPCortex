@@ -5,6 +5,9 @@
 #include <string.h>
 #include <stdlib.h>
 #include <stdio.h>
+#if defined(ESP_PLATFORM)
+#include "esp_heap_caps.h"
+#endif
 
 // A task's bookkeeping plus the two things TaskInfo does not expose: its saved
 // stack pointer, and the block it was allocated from.
@@ -483,7 +486,17 @@ int task_spawn(const char *name, const char *path, TaskFn fn, void *arg,
     // file also compiles for the host test, where a pointer does not fit in
     // thirty-two bits and truncating one produces an address that is not a
     // stack at all.
+#if defined(ESP_PLATFORM)
+    // On the ESP32 this block is not what the task runs on: task_esp32.cpp gives
+    // every task a FreeRTOS stack in the chip's own RAM, and this one is only
+    // bookkeeping (ESP32.md, step 4). From the PSRAM, then, where it costs the
+    // scarce RAM nothing: in the chip's own RAM it was 8 KB of every task, and
+    // an SSH login beside an HTTPS download left no room for the next task.
+    void *raw = heap_caps_malloc(stack_bytes + TASK_STACK_ALIGN, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!raw) raw = malloc(stack_bytes + TASK_STACK_ALIGN);
+#else
     void *raw = malloc(stack_bytes + TASK_STACK_ALIGN);
+#endif
     if (!raw) { t->info.state = TASK_FREE; return -1; }
     uintptr_t aligned = ((uintptr_t)raw + (TASK_STACK_ALIGN - 1))
                         & ~(uintptr_t)(TASK_STACK_ALIGN - 1);

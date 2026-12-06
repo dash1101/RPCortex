@@ -103,9 +103,15 @@ extern "C" void *task_ctx_init(void *stack_top, TaskEntry entry) {
     if (!c || !stack) {
         // task.cpp has no way to be told; the task would never run. Say so
         // rather than return a context that cannot be switched to.
+        // With what the chip's own RAM had left, so the report says how short
+        // it was; as the panic's own message, so the boot after it logs it.
+        static char why[96];
+        snprintf(why, sizeof(why), "no memory for a task: %u KB free in the chip's RAM, largest %u",
+                 (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) / 1024),
+                 (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
         out_panic_mode();
-        printf("\n[!] task_ctx_init: no memory for a task (%u bytes)\n", TASK_STACK_ESP32);
-        abort();
+        printf("\n[!] task_ctx_init: %s\n", why);
+        esp_system_abort(why);
     }
     c->go    = xSemaphoreCreateBinaryStatic(&c->go_buf);
     c->stack = stack;
