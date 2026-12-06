@@ -21,6 +21,7 @@
 // Bluetooth.
 
 #include "command.h"
+#include "help.h"
 #include "out.h"
 #include "registry.h"
 #include "secret.h"
@@ -1402,29 +1403,12 @@ static int cmd_net(int argc, char **argv) {
         return 0;
     }
 
-    out_multi("Usage:");
-    out_multi("  net status                       what the connection looks like");
-    out_multi("  net dhcp                         take the address from the network");
-    out_multi("  net static <ip> <mask> <gw>      set it by hand");
-    out_multi("  net dns <server> [second]        which resolver to use");
-    out_multi("  net dns clear                    go back to the network's own");
+    help_usage("net");
     return 1;
 }
 
-static void wifi_usage(void) {
-    out_info("=== WiFi Commands ===");
-    out_multi("  wifi status                Connection status");
-    out_multi("  wifi scan                  Scan for nearby networks");
-    out_multi("  wifi connect [-s] [ssid]   Connect to a network  (-s = quiet)");
-    out_multi("  wifi autoconnect [-s]      Connect to strongest saved network  (-s = quiet)");
-    out_multi("  wifi disconnect            Disconnect");
-    out_multi("  wifi list                  List saved networks");
-    out_multi("  wifi add <ssid>            Save a network");
-    out_multi("  wifi forget <ssid>         Remove a saved network");
-    out_multi("  wifi auto on|off           Rejoin a saved network at boot");
-    out_multi("  wifi on | off              Power the radio up or down");
-    out_multi("  wifi power [mode]          Radio power saving: auto, off, balanced, save");
-}
+// The forms are help's (help.cpp), so `wifi` and `help wifi` say the same.
+static void wifi_usage(void) { help_usage("wifi"); }
 
 static const char *wp_name(WifiPower p) {
     return p == WP_OFF ? "off" : p == WP_BALANCED ? "balanced" : p == WP_SAVE ? "save" : "auto";

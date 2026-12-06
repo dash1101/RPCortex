@@ -21,6 +21,7 @@
 #include "persist.h"
 #include "kernel.h"
 #include "command.h"
+#include "help.h"
 #include "logring.h"
 #include "out.h"
 #include "task.h"
@@ -198,9 +199,7 @@ static int cmd_autonomy(int argc, char **argv) {
         return 0;
     }
 
-    out_multi("Usage: autonomy status      is it on, and as whom");
-    out_multi("       autonomy on [user]   boot straight to a shell (defaults to you)");
-    out_multi("       autonomy off         ask for a login again");
+    help_usage("autonomy");
     return 1;
 }
 

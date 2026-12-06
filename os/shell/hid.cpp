@@ -233,13 +233,13 @@ static int cmd_usbmode(int argc, char **argv) {
 
 void hid_register(void) {
     static const Command chid{"hid",
-        "hid type <text> | hid key <chord> | hid status  -- act as a USB keyboard",
+        "act as a USB keyboard",
         cmd_hid};
     static const Command cbad{"badusb",
-        "badusb <file>  -- run a DuckyScript payload as USB keystrokes",
+        "type a DuckyScript file as USB keystrokes",
         cmd_badusb};
     static const Command cmode{"usbmode",
-        "usbmode  -- show which USB function is active (console/storage/keyboard)",
+        "which USB function is active",
         cmd_usbmode};
     cmd_register(&chid);
     cmd_register(&cbad);

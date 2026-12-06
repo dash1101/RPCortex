@@ -1,6 +1,7 @@
 // network off|on|status (netlock.h).
 #include "netlock.h"
 #include "command.h"
+#include "help.h"
 #include "out.h"
 #include "registry.h"
 #include "persist.h"
@@ -72,10 +73,8 @@ static int cmd_network(int argc, char **argv) {
         }
         return 0;
     }
-    out_multi("Usage: network off      stop every network: Wi-Fi, Bluetooth, SSH, the USB bridge");
-    out_multi("       network on       allow them again (only at the board's USB console)");
-    out_multi("       network status   which it is");
-    out_multi("  Both need sudo. It stays as set across restarts.");
+    help_usage("network");
+    out_multi("  It stays as set across restarts.");
     return a[0] ? 1 : 0;
 }
 

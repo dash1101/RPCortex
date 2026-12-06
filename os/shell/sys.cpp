@@ -10,6 +10,7 @@
 // version field that lies is worse than one that is absent.
 
 #include "command.h"
+#include "help.h"
 #include "apps.h"
 #include "out.h"
 #include "blackbox.h"
@@ -74,7 +75,7 @@ uint32_t apps_memory_report(void);
 // `time a ; b` times only a. The figure goes on the status channel, so
 // `time ls > f` puts only the listing in f.
 static int cmd_time(int argc, char **argv) {
-    if (argc < 2) { out_warn("Usage: time <command>"); return 1; }
+    if (argc < 2) { help_usage("time"); return 1; }
     char line[200];
     uint32_t o = 0;
     for (int i = 1; i < argc; i++) {
@@ -113,7 +114,7 @@ static int cmd_uptime(int, char **) {
 // offset comes from System.TZ_Offset, the same key v1 used.
 static int cmd_date(int argc, char **argv) {
     if (argc >= 2 && !strcmp(argv[1], "set")) {
-        if (argc < 3) { out_warn("Usage: date set YYYY-MM-DD [HH:MM:SS]"); return 1; }
+        if (argc < 3) { help_usage("date"); return 1; }
         struct tm t; memset(&t, 0, sizeof(t));
         int Y, Mo, D, H = 0, Mi = 0, S = 0;
         // siscanf, not sscanf: the integer-only scanf. Plain sscanf drags in
@@ -138,7 +139,7 @@ static int cmd_date(int argc, char **argv) {
         if (first) out_multi("  File timestamps are recorded from now on.");
         return 0;
     }
-    if (argc >= 2) { out_warn("Usage: date   |   date set YYYY-MM-DD [HH:MM:SS]"); return 1; }
+    if (argc >= 2) { help_usage("date"); return 1; }
 
     struct tm t;
     if (!aon_timer_get_time_calendar(&t)) { out_err("Clock is not running."); return 1; }
@@ -364,7 +365,7 @@ static int cmd_freeup(int, char **) {
 }
 
 static int cmd_which(int argc, char **argv) {
-    if (argc < 2) { out_warn("Usage: which <command>"); return 1; }
+    if (argc < 2) { help_usage("which"); return 1; }
     const char *t = cmd_alias_target(argv[1]);
     if (t) {
         out_multi("  %s = %s  (alias)", argv[1], t);
@@ -435,7 +436,7 @@ static bool parse_secs_to_ms(const char *s, uint32_t *out_ms) {
 }
 
 static int cmd_sleep(int argc, char **argv) {
-    if (argc < 2) { out_warn("Usage: sleep <seconds>"); return 1; }
+    if (argc < 2) { help_usage("sleep"); return 1; }
     uint32_t left = 0;
     if (!parse_secs_to_ms(argv[1], &left)) { out_warn("Invalid number: '%s'", argv[1]); return 1; }
     // Sliced so Ctrl+C interrupts a long sleep instead of waiting it out.
@@ -570,7 +571,7 @@ static int cmd_pulse(int argc, char **argv) {
                      "boot clock on the next start, and 'pulse boot off' turns it off.");
         return 0;
     }
-    out_warn("Usage: pulse [status | set <MHz> | boot <MHz> | boot on | boot off]");
+    help_usage("pulse");
     return 1;
 }
 
@@ -705,7 +706,7 @@ static void frag_release(void) {
 
 static int cmd_memfrag(int argc, char **argv) {
     LockGuard held(&g_frag_lock);
-    if (argc < 2) { out_warn("Usage: memfrag <KB> | memfrag off"); return 1; }
+    if (argc < 2) { help_usage("memfrag"); return 1; }
     if (!strcmp(argv[1], "off")) {
         frag_release();
         out_ok("Released. Largest block %u KB.", (unsigned)(largest_block() / 1024));
@@ -743,20 +744,20 @@ static int cmd_memfrag(int argc, char **argv) {
 void sys_register(void) {
     static const Command cmds[] = {
         {"uptime",  "time since boot",              cmd_uptime,  nullptr},
-        {"date",    "date [set YYYY-MM-DD ..]",     cmd_date,    nullptr, LEVEL_ADMIN},
+        {"date",    "show or set the date and time",     cmd_date,    nullptr, LEVEL_ADMIN},
         {"sysinfo", "system overview",              cmd_sysinfo, nullptr},
         {"meminfo", "RAM usage (-v: the largest free blocks)", cmd_meminfo, nullptr},
         {"ver",     "version and board",            cmd_ver,     nullptr},
         {"clear",   "clear the screen",             cmd_clear,   nullptr},
-        {"freeup",  "report reclaimable memory",    cmd_freeup,  nullptr},
-        {"which",   "which <command>",              cmd_which,   nullptr},
+        {"freeup",  "give back memory nothing is using",    cmd_freeup,  nullptr},
+        {"which",   "where a command comes from",              cmd_which,   nullptr},
         {"history", "recent commands",              cmd_history, nullptr},
-        {"sleep",   "sleep <seconds>",              cmd_sleep,   nullptr},
-        {"time",    "time <command>: how long it takes", cmd_time, nullptr},
+        {"sleep",   "wait some seconds",              cmd_sleep,   nullptr},
+        {"time",    "how long a command takes", cmd_time, nullptr},
         {"env",     "registry settings by section", cmd_env,     nullptr, LEVEL_ADMIN},
         {"pulse",   "CPU clock management",         cmd_pulse,   nullptr, LEVEL_ADMIN},
         {"reboot",  "restart the device",           cmd_reboot,  nullptr, LEVEL_ADMIN},
-        {"sreboot", "restart the device",           cmd_sreboot, nullptr, LEVEL_ADMIN},
+        {"sreboot", "restart without saving the clock first",           cmd_sreboot, nullptr, LEVEL_ADMIN},
         {"bootloader", "reboot into USB flashing mode", cmd_bootloader, nullptr, LEVEL_ADMIN},
         {"memfrag", "fragment the heap on purpose, to test ('off' undoes)", cmd_memfrag, nullptr, LEVEL_SYSTEM},
     };

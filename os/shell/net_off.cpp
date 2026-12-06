@@ -124,8 +124,8 @@ void net_register(void) {
 
 void netapps_register(void) {
     static const Command cmds[] = {
-        {"ping",     "ping <host> [count]",     no_radio_tool, nullptr},
-        {"nslookup", "nslookup <host>",         no_radio_tool, nullptr},
+        {"ping",     "does a host answer, and how fast",     no_radio_tool, nullptr},
+        {"nslookup", "look up a name's address",         no_radio_tool, nullptr},
         {"ntp",      "sync the clock over NTP", no_radio_tool, nullptr},
         {"lanscan",  "devices on this network", no_radio_tool, nullptr},
     };

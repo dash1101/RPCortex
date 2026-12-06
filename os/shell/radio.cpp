@@ -8,6 +8,7 @@
 // wifi_radio_* calls, made at exactly the points that code used to run.
 
 #include "command.h"
+#include "help.h"
 #include "out.h"
 #include "registry.h"
 #include "task.h"
@@ -345,9 +346,7 @@ static int cmd_radio(int argc, char **argv) {
         return 0;
     }
 
-    out_multi("Usage: radio off      lock every radio down (survives a reboot)");
-    out_multi("       radio on       release the lock");
-    out_multi("       radio status   show the current state");
+    help_usage("radio");
     return a[0] ? 1 : 0;
 }
 

@@ -30,6 +30,7 @@
 // what is now known is that it is being asked properly.
 
 #include "command.h"
+#include "help.h"
 #include "out.h"
 #include "task.h"
 #include "registry.h"
@@ -261,14 +262,8 @@ static int cmd_power(int argc, char **argv) {
         return power_sleep((unsigned)ms, -1, 1, dormant);
     }
 
-    out_multi("Usage:");
-    out_multi("  power status                   clock, limits, last sleep");
-    out_multi("  power idle [on|off]            idle cores sleep (on) or spin");
-    out_multi("  power governor [off|auto|on]   lower the clock while quiet");
-    out_multi("  power sleep <ms>               sleep, keeping memory and state");
-    out_multi("  power sleep pin <gpio> [high|low]");
-    out_multi("  power dormant <ms>             deeper; stops more clocks");
-    out_multi("  Both drop the USB connection until the device wakes.");
+    help_usage("power");           // the forms are help's (help.cpp)
+    out_multi("  Both sleeps drop the USB connection until the device wakes.");
     return sub == argv[1] ? 1 : 0;
 }
 

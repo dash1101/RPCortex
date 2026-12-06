@@ -592,6 +592,6 @@ static int cmd_link(int, char **) {
 }
 
 void link_register(void) {
-    static const Command c{"link", "link  -- framed mode for host tools (LINK.md)", cmd_link, nullptr};
+    static const Command c{"link", "framed mode for RPC Studio and host tools", cmd_link, nullptr};
     cmd_register(&c);
 }

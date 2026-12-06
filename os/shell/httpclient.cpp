@@ -12,6 +12,7 @@
 // suites (bridge_test, RPCortex Studio and its browser tool) drive it against a fake host.
 
 #include "command.h"
+#include "help.h"
 #include "session.h"
 #include "out.h"
 #include "httpfetch.h"
@@ -384,7 +385,7 @@ int net_pkg_http_download(const char *url, const char *path) {
 
 static int cmd_runurl(int argc, char **argv) {
     if (argc < 2) {
-        out_multi("Usage: runurl <url> [--keep] [-y]");
+        help_usage("runurl");
         out_multi("  Downloads a .rps script and runs it.");
         out_multi("  --keep  leave the file behind afterwards");
         out_multi("  -y      do not ask first");
@@ -435,7 +436,7 @@ static int cmd_runurl(int argc, char **argv) {
 
 static int cmd_wget(int argc, char **argv) {
     if (argc < 2) {
-        out_multi("Usage: wget <url> [file]");
+        help_usage("wget");
         out_multi("  Downloads to the current directory unless a name is given.");
         return 1;
     }
@@ -590,7 +591,7 @@ static int cmd_curl(int argc, char **argv) {
         url = a;
     }
     if (!url) {
-        out_multi("Usage: curl <url> [-v] [-s] [-I] [-X method] [-d data] [-H 'Name: value'] [-o file] [--timeout n]");
+        help_usage("curl");
         out_multi("  Prints the body, so it can be piped:  curl <url> | grep name");
         out_multi("  -o writes to a file instead;  -s hides the summary;  -I shows only the headers.");
         out_multi("  -d sends a body (and makes it a POST unless -X says otherwise); -H adds a header.");

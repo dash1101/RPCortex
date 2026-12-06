@@ -139,7 +139,7 @@ static int cmd_logdump(int argc, char **argv) {
 }
 
 void log_register(void) {
-    static const Command c{"logdump", "logdump [save <file> | clear]", cmd_logdump, nullptr};
+    static const Command c{"logdump", "the log; it survives a restart", cmd_logdump, nullptr};
     cmd_register(&c);
     cmd_alias("log",  "logdump");
     cmd_alias("dmesg", "logdump");

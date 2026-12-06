@@ -7,6 +7,7 @@
 // A one-line count is shown at login and at the top of `settings`, so nobody
 // has to remember to ask.
 #include "command.h"
+#include "help.h"
 #include "out.h"
 #include "registry.h"
 #include "users.h"
@@ -90,7 +91,7 @@ static int cmd_tips(int argc, char **argv) {
         out_ok("Every recommendation will be shown again.");
         return 0;
     }
-    if (sub[0]) { out_multi("Usage: tips [dismiss <id> | reset]"); return 1; }
+    if (sub[0]) { help_usage("tips"); return 1; }
 
     AdviceFacts f;
     gather(&f);

@@ -6,6 +6,7 @@
 // listed and all be stopped.
 
 #include "command.h"
+#include "help.h"
 #include "out.h"
 #include "task.h"
 #include "kernel.h"   // heap_free
@@ -124,7 +125,7 @@ static int cmd_ps(int argc, char **argv) {
 }
 
 static int cmd_kill(int argc, char **argv) {
-    if (argc < 2) { out_multi("Usage: kill <pid> [pid...]"); return 1; }
+    if (argc < 2) { help_usage("kill"); return 1; }
     int bad = 0;
     for (int i = 1; i < argc; i++) {
         char *end = nullptr;
@@ -171,7 +172,7 @@ static int cmd_kill(int argc, char **argv) {
 void ps_register(void) {
     static const Command cmds[] = {
         {"ps",   "list running tasks  (-l for paths)", cmd_ps,   nullptr},
-        {"kill", "kill <pid>",                         cmd_kill, nullptr},
+        {"kill", "stop a task",                         cmd_kill, nullptr},
     };
     for (const auto &c : cmds) cmd_register(&c);
     cmd_alias("tasks", "ps");

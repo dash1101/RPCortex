@@ -14,6 +14,8 @@ Summary: Free memory stays in one piece. The Pico boards have a new memory alloc
 
 - `meminfo -v` says where the free memory is: the free middle, and how much sits in holes below and above it.
 - A measuring build that records every memory allocation for a computer to replay (`cmake -DRPC_HEAPTRACE=ON` and `tools/heaptrace.py`), for finding what breaks memory into pieces.
+- `help` is rebuilt so things can be found. On its own it shows eleven topics (files, memory, system, tasks, network, packages, users, devices, recovery, shell, apps) with a few key commands each, on one 80x24 screen. `help <topic>` lists a topic's commands; `help <command>` shows every form, who may run it (from the command's own sudo rules), its other names, related commands and examples. Anything else is a search: `help paging`, `help page` and `help memory` all lead to `swap`, `help delete` to `rm`. `help -s <word>` and `apropos <word>` search on purpose, `help -a` lists everything, and a typo gets "Did you mean swap?", at the prompt too.
+- Installed packages' commands and WebAssembly apps are listed under `help apps`, each with its help line, and `help <command>` answers for them without loading the package.
 
 ### Improved
 
@@ -21,6 +23,7 @@ Summary: Free memory stays in one piece. The Pico boards have a new memory alloc
 - The top of the heap is no longer split in two. newlib's allocator gave memory back to the system and asked for it again in a way that left free space either side of a line it could not use as one block; a 94 KB request could fail with 131 KB free there.
 - The terminal's copy of a full-screen app's screen can be moved to join free space together while the app runs.
 - `meminfo`'s largest block is exact and instant; it no longer asks for memory it expects to be refused.
+- Commands that print their usage (`wifi`, `pkg`, `update`, `swap`, `grep`, `task` and about forty more) print it from help's table, so a command and its help page cannot disagree. Help lines that only repeated the usage (`kill <pid>`, `grep <pattern> <file>`...) now say what the command does.
 
 ### Fixed
 
@@ -31,6 +34,7 @@ Summary: Free memory stays in one piece. The Pico boards have a new memory alloc
 ### Known issues
 
 - On a Pico or Pico W, a package running from RAM leaves a hole of about 13 KB above itself while it runs (the loader's working buffers were taken before it), so an HTTPS connection beside a running package can still find no block big enough.
+- On the Pico and Pico W, `help <command>` has no longer description, examples or related commands: their firmware slots have the least room. Topics, search, typo correction and every command's forms are there on all four boards.
 
 ## v2.0.838-beta, 2026-12-06
 

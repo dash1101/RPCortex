@@ -10,6 +10,7 @@
 // `capture n wc -l file` behave the same in both.
 
 #include "command.h"
+#include "help.h"
 #include "out.h"
 #include "sudo.h"
 #include "logring.h"
@@ -73,7 +74,7 @@ static int host_poll(void *) { return intr_check() ? 1 : 0; }
 
 static int cmd_script(int argc, char **argv) {
     if (argc < 2) {
-        out_multi("Usage: script <file.rps>");
+        help_usage("script");
         out_multi("  set NAME value        inc/dec NAME [n]     prompt NAME message");
         out_multi("  capture NAME command  if <cond> / else / end");
         out_multi("  while <cond> / end    break  continue  stop");

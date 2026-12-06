@@ -31,6 +31,7 @@
 // starts when the card is there and something asks for swap.
 
 #include "command.h"
+#include "help.h"
 #include "out.h"
 #include "registry.h"
 #include "persist.h"
@@ -407,7 +408,7 @@ static int cmd_swap(int argc, char **argv) {
         out_ok("Swap off. The file stays; 'rm' it to have the space back.");
         return 0;
     }
-    out_multi("Usage: swap [status] | swap test [KB] | sudo swap on [path] [KB] | sudo swap off");
+    help_usage("swap");            // the forms are help's (help.cpp)
     return 1;
 }
 

@@ -17,6 +17,7 @@
 // All three lists are the same file-of-lines, handled by core/joblist.cpp.
 
 #include "command.h"
+#include "help.h"
 #include "out.h"
 #include "task.h"
 #include "joblist.h"
@@ -95,7 +96,7 @@ static void list_cb(void *v, uint32_t idx, const char *line) {
 
 // The shared body of startup/task/service: list, add, remove, clear.
 static int list_command(const char *path, const char *label, bool intervals,
-                        int argc, char **argv, const char *usage) {
+                        int argc, char **argv) {
     CfgBuf cfg(path);
     if (!cfg.p) return 1;
     char *buf = cfg.p;
@@ -112,7 +113,7 @@ static int list_command(const char *path, const char *label, bool intervals,
     }
 
     if (!strcmp(sub, "add")) {
-        if (argc < 3) { out_warn("%s", usage); return 1; }
+        if (argc < 3) { help_usage(argv[0]); return 1; }
         char line[160];
         line[0] = 0;
         for (int i = 2; i < argc; i++) {
@@ -150,7 +151,7 @@ static int list_command(const char *path, const char *label, bool intervals,
         return 0;
     }
 
-    out_warn("%s", usage);
+    help_usage(argv[0]);
     return 1;
 }
 
@@ -190,8 +191,7 @@ void jobs_run_startup(void) {
 
 static int cmd_startup(int argc, char **argv) {
     if (argc >= 2 && !strcmp(argv[1], "run")) { jobs_run_startup(); return 0; }
-    return list_command(STARTUP_CFG, "Startup commands", false, argc, argv,
-                        "Usage: startup [list | add <cmd> | remove <n> | clear | run]");
+    return list_command(STARTUP_CFG, "Startup commands", false, argc, argv);
 }
 
 // --- scheduled tasks --------------------------------------------------------
@@ -293,9 +293,7 @@ static int cmd_task(int argc, char **argv) {
         return 0;
     }
 
-    int rc = list_command(TASKS_CFG, "Scheduled tasks", true, argc, argv,
-                          "Usage: task [list | add <secs> <cmd> | remove <n> | clear"
-                          " | start | stop | reload]");
+    int rc = list_command(TASKS_CFG, "Scheduled tasks", true, argc, argv);
     // An edit that does not reach the running scheduler is a trap: the list says
     // one thing and the device does another.
     if (rc == 0 && argc >= 2 && strcmp(argv[1], "list") != 0) sched_reload();
@@ -474,8 +472,7 @@ static void svc_status(void) {
 static int cmd_service(int argc, char **argv) {
     if (argc >= 2 && !strcmp(argv[1], "start")) { jobs_start_services(); return 0; }
     if (argc >= 2 && !strcmp(argv[1], "status")) { svc_status(); return 0; }
-    int rc = list_command(SERVICE_CFG, "Services", false, argc, argv,
-                          "Usage: service [list | add <cmd> | remove <n> | clear | start | status]");
+    int rc = list_command(SERVICE_CFG, "Services", false, argc, argv);
     if (argc < 2 || !strcmp(argv[1], "list"))
         out_multi("  %s'service status' shows each one live; a service that fails is restarted.%s",
                   C_GRAY, C_RESET);
@@ -485,12 +482,12 @@ static int cmd_service(int argc, char **argv) {
 // --- watch ------------------------------------------------------------------
 
 static int cmd_watch(int argc, char **argv) {
-    if (argc < 2) { out_warn("Usage: watch [-n <secs>] <command>"); return 1; }
+    if (argc < 2) { help_usage("watch"); return 1; }
 
     uint32_t interval = 2;
     int first = 1;
     if (!strcmp(argv[1], "-n")) {
-        if (argc < 4) { out_warn("Usage: watch -n <secs> <command>"); return 1; }
+        if (argc < 4) { help_usage("watch"); return 1; }
         char *end = nullptr;
         unsigned long v = strtoul(argv[2], &end, 10);
         if (end == argv[2] || *end || v == 0) { out_warn("Invalid interval: '%s'", argv[2]); return 1; }
@@ -534,7 +531,7 @@ void jobs_register(void) {
         {"startup", "commands run at boot",            cmd_startup, nullptr, LEVEL_ADMIN, FORMS_STARTUP},
         {"task",    "commands run on a timer",         cmd_task,    nullptr, LEVEL_ADMIN, FORMS_TASK},
         {"service", "long-running background commands", cmd_service, nullptr, LEVEL_ADMIN, FORMS_SERVICE},
-        {"watch",   "watch [-n secs] <command>",       cmd_watch,   nullptr},
+        {"watch",   "run a command again and again",   cmd_watch,   nullptr},
     };
     for (const auto &c : cmds) cmd_register(&c);
 }

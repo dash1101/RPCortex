@@ -619,10 +619,12 @@ a console.
 
 **A new shell command:** write `static int cmd_x(int argc, char **argv)` in the
 right `os/shell/*.cpp`, register it in that file's `*_register()` with a
-`Command{"x", "x <args>  -- what it does", cmd_x, nullptr}` (add `LEVEL_ADMIN`
+`Command{"x", "what it does, in a few words", cmd_x, nullptr}` (add `LEVEL_ADMIN`
 for admin-only, `LEVEL_SYSTEM` if it changes the system as PERMISSIONS.md says,
-or a `FORMS_*` rule if only some forms do), and add it to `os/shell/help.cpp` and,
-when it needs more than a user, the table in PERMISSIONS.md. Return 0 on success, 1 on
+or a `FORMS_*` rule if only some forms do), give it a record in `kDb` in
+`os/shell/help.cpp` (its topic, search words, forms; `help_usage("x")` prints
+those forms when it is run wrongly) and, when it needs more than a user, the table
+in PERMISSIONS.md. `help_test` fails until the record is there. Return 0 on success, 1 on
 failure, and report failures with `out_err`. Resolve paths with `path_resolve` and
 ask `fs_allow_*`. If it reads keys, use `intr_getkey`. If it waits at the prompt,
 refuse to run when `task_self() != task_shell_pid()`.

@@ -7,6 +7,7 @@
 // unbounded file in RAM to count its lines.
 
 #include "command.h"
+#include "help.h"
 #include "out.h"
 #include "storage.h"
 #include "textcore.h"
@@ -88,7 +89,7 @@ static void grep_line(void *ctx, const char *line, uint32_t n) {
     if (strstr(line, g->pat)) { out_multi("%s%u:%s %s", C_GRAY, (unsigned)n, C_RESET, line); g->hits++; }
 }
 static int cmd_grep(int argc, char **argv) {
-    if (argc < 3 && !shell_stdin()) { out_multi("Usage: grep <pattern> <file>"); return 1; }
+    if (argc < 3 && !shell_stdin()) { help_usage("grep"); return 1; }
     uint32_t len = 0; bool trunc = false;
     char *buf = read_text(argc > 2 ? argv[2] : nullptr, &len, &trunc);
     if (!buf) { out_err("No such file: %s", argc > 2 ? argv[2] : "(stdin)"); return 1; }
@@ -144,7 +145,7 @@ static int cmd_wc(int argc, char **argv) {
             files++;
         }
     }
-    if (!files && !shell_stdin()) { out_multi("Usage: wc [-l] [-w] [-c] <file> [file ...]"); return 1; }
+    if (!files && !shell_stdin()) { help_usage("wc"); return 1; }
 
     if (!files) {
         uint32_t len = 0;
@@ -194,7 +195,7 @@ static void head_line(void *ctx, const char *line, uint32_t n) {
     if (n <= h->limit) { out_multi("%s", line); h->shown++; }
 }
 static int cmd_head(int argc, char **argv) {
-    if (argc < 2 && !shell_stdin()) { out_multi("Usage: head <file> [n]"); return 1; }
+    if (argc < 2 && !shell_stdin()) { help_usage("head"); return 1; }
     uint32_t n = line_limit(argc, argv);
     uint32_t len = 0;
     char *buf = read_text(argc > 1 ? argv[1] : nullptr, &len, nullptr);
@@ -211,7 +212,7 @@ static void tail_line(void *ctx, const char *line, uint32_t idx) {
     if (idx > t->total - t->keep) out_multi("%s", line);
 }
 static int cmd_tail(int argc, char **argv) {
-    if (argc < 2 && !shell_stdin()) { out_multi("Usage: tail <file> [n]"); return 1; }
+    if (argc < 2 && !shell_stdin()) { help_usage("tail"); return 1; }
     uint32_t n = line_limit(argc, argv);
     uint32_t len = 0;
     char *buf = read_text(argc > 1 ? argv[1] : nullptr, &len, nullptr);
@@ -239,7 +240,7 @@ static void find_walk(const char *base, const char *needle, int depth) {
     storage_walk(base, find_cb, &f);
 }
 static int cmd_find(int argc, char **argv) {
-    if (argc < 2) { out_multi("Usage: find <name> [path]"); return 1; }
+    if (argc < 2) { help_usage("find"); return 1; }
     char base[128];
     if (!path_resolve(fs_cwd(), argc >= 3 ? argv[2] : ".", base, sizeof(base))) {
         out_err("Path too long.");     // and not "", which is the whole filesystem
@@ -259,7 +260,7 @@ static int cmd_find(int argc, char **argv) {
 #define SORT_MAX 2000
 
 static int cmd_sort(int argc, char **argv) {
-    if (argc < 2 && !shell_stdin()) { out_multi("Usage: sort <file>"); return 1; }
+    if (argc < 2 && !shell_stdin()) { help_usage("sort"); return 1; }
     uint32_t len = 0; bool trunc = false;
     char *buf = read_text(argc > 1 ? argv[1] : nullptr, &len, &trunc);
     if (!buf) { out_err("No such file: %s", argc > 1 ? argv[1] : "(stdin)"); return 1; }
@@ -309,7 +310,7 @@ static void uniq_line(void *ctx, const char *line, uint32_t) {
     u->has_prev = true;
 }
 static int cmd_uniq(int argc, char **argv) {
-    if (argc < 2 && !shell_stdin()) { out_multi("Usage: uniq <file>"); return 1; }
+    if (argc < 2 && !shell_stdin()) { help_usage("uniq"); return 1; }
     uint32_t len = 0;
     char *buf = read_text(argc > 1 ? argv[1] : nullptr, &len, nullptr);
     if (!buf) { out_err("No such file: %s", argc > 1 ? argv[1] : "(stdin)"); return 1; }
@@ -322,7 +323,7 @@ static int cmd_uniq(int argc, char **argv) {
 // hex — the classic 16-byte dump: offset, hex, printable. Streams the file so a
 // hexdump of something large does not need it in RAM.
 static int cmd_hex(int argc, char **argv) {
-    if (argc < 2) { out_multi("Usage: hex <file> [n]"); return 1; }
+    if (argc < 2) { help_usage("hex"); return 1; }
     uint32_t want = (argc >= 3) ? (uint32_t)strtoul(argv[2], nullptr, 10) : 256;
     char path[128];
     path_resolve(fs_cwd(), argv[1], path, sizeof(path));
@@ -352,14 +353,14 @@ static int cmd_hex(int argc, char **argv) {
 }
 
 static int cmd_basename(int argc, char **argv) {
-    if (argc < 2) { out_multi("Usage: basename <path>"); return 1; }
+    if (argc < 2) { help_usage("basename"); return 1; }
     const char *s = strrchr(argv[1], '/');
     out_multi("%s", (s && s[1]) ? s + 1 : (s ? "/" : argv[1]));
     return 0;
 }
 
 static int cmd_dirname(int argc, char **argv) {
-    if (argc < 2) { out_multi("Usage: dirname <path>"); return 1; }
+    if (argc < 2) { help_usage("dirname"); return 1; }
     const char *s = strrchr(argv[1], '/');
     if (!s)        { out_multi("."); return 0; }
     if (s == argv[1]) { out_multi("/"); return 0; }
@@ -369,15 +370,15 @@ static int cmd_dirname(int argc, char **argv) {
 
 void text_register(void) {
     static const Command cmds[] = {
-        {"echo",     "print arguments",           cmd_echo,     nullptr},
-        {"grep",     "grep <pattern> <file>",     cmd_grep,     nullptr},
-        {"wc",       "wc [-l|-w|-c] <file>...",   cmd_wc,       nullptr},
+        {"echo",     "print its arguments",           cmd_echo,     nullptr},
+        {"grep",     "search a file for a pattern",     cmd_grep,     nullptr},
+        {"wc",       "count lines, words and bytes",   cmd_wc,       nullptr},
         {"head",     "first lines of a file",     cmd_head,     nullptr},
         {"tail",     "last lines of a file",      cmd_tail,     nullptr},
-        {"find",     "find <name> [path]",        cmd_find,     nullptr},
+        {"find",     "find files by name",        cmd_find,     nullptr},
         {"sort",     "sort a file's lines",       cmd_sort,     nullptr},
         {"uniq",     "drop repeated lines",       cmd_uniq,     nullptr},
-        {"hex",      "hex <file> [n]",            cmd_hex,      nullptr},
+        {"hex",      "hexdump a file",            cmd_hex,      nullptr},
         {"basename", "file name part of a path",  cmd_basename, nullptr},
         {"dirname",  "directory part of a path",  cmd_dirname,  nullptr},
     };

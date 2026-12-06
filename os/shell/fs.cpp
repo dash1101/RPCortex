@@ -6,6 +6,7 @@
 // they do in any shell.
 
 #include "command.h"
+#include "help.h"
 #include "out.h"
 #include "storage.h"
 #include "path.h"
@@ -186,7 +187,7 @@ static int cmd_cat(int argc, char **argv) {
     // `grep x log | cat` behave.
     if (argc < 2) {
         if (shell_stdin()) { out_write(shell_stdin(), shell_stdin_len()); return 0; }
-        out_multi("Usage: cat <file> [file2 ...]");
+        help_usage("cat");
         return 1;
     }
     int bad = 0;
@@ -206,7 +207,7 @@ static int cmd_cat(int argc, char **argv) {
 }
 
 static int cmd_mkdir(int argc, char **argv) {
-    if (argc < 2) { out_multi("Usage: mkdir <dir>"); return 1; }
+    if (argc < 2) { help_usage("mkdir"); return 1; }
     // resolve_change, like every other command that writes: it used plain
     // resolve, so a guest could make directories inside protected ones.
     char path[128]; if (!resolve_change(argv[1], path, sizeof(path))) return 1;
@@ -487,7 +488,7 @@ static int cmd_rm(int argc, char **argv) {
 }
 
 static int cmd_mv(int argc, char **argv) {
-    if (argc < 3) { out_multi("Usage: mv <from> <to>"); return 1; }
+    if (argc < 3) { help_usage("mv"); return 1; }
     char a[128], b[128];
     if (!resolve_change(argv[1], a, sizeof(a)) || !resolve_change(argv[2], b, sizeof(b))) return 1;
     if (keep_layout(a, "moved")) return 1;
@@ -496,7 +497,7 @@ static int cmd_mv(int argc, char **argv) {
 }
 
 static int cmd_cp(int argc, char **argv) {
-    if (argc < 3) { out_multi("Usage: cp <from> <to>"); return 1; }
+    if (argc < 3) { help_usage("cp"); return 1; }
     char a[128], b[128];
     // The source is only read, so a protected source is refused as "cannot read",
     // not as "cannot change"; the destination is what gets written.
@@ -506,7 +507,7 @@ static int cmd_cp(int argc, char **argv) {
 }
 
 static int cmd_touch(int argc, char **argv) {
-    if (argc < 2) { out_multi("Usage: touch <file>"); return 1; }
+    if (argc < 2) { help_usage("touch"); return 1; }
     char path[128];
     if (!resolve_change(argv[1], path, sizeof(path))) return 1;
     bool exists = storage_stat(path, nullptr, nullptr);
@@ -585,7 +586,7 @@ static int cmd_tree(int argc, char **argv) {
 // quietly become `/b.txt` because the shell's cwd was somewhere else, so the
 // destination is resolved against the SOURCE's directory, not the cwd.
 static int cmd_rename(int argc, char **argv) {
-    if (argc < 3) { out_multi("Usage: rename <old> <new>"); return 1; }
+    if (argc < 3) { help_usage("rename"); return 1; }
     if (strchr(argv[2], '/')) {
         out_err("A new name cannot contain '/'. Use mv to move a file.");
         return 1;

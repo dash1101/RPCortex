@@ -19,6 +19,7 @@
 
 #include "kernel.h"
 #include "command.h"
+#include "help.h"
 #include "out.h"
 #include "registry.h"
 #include "interrupt.h"
@@ -82,7 +83,7 @@ static bool require_network(void) {
 }
 
 static int cmd_nslookup(int argc, char **argv) {
-    if (argc < 2) { out_multi("Usage: nslookup <host>"); return 1; }
+    if (argc < 2) { help_usage("nslookup"); return 1; }
     if (!require_network()) return 1;
     ip_addr_t addr;
     if (!resolve_host(argv[1], &addr)) { out_err("Could not resolve '%s'.", argv[1]); return 1; }
@@ -310,7 +311,7 @@ int net_pkg_ping(const char *host, uint32_t timeout_ms) {
 // kept every other task off that core. Now it is taken to open the socket, for
 // each send, and to close it; the waits yield and hold nothing.
 static int cmd_ping(int argc, char **argv) {
-    if (argc < 2) { out_multi("Usage: ping <host> [count]"); return 1; }
+    if (argc < 2) { help_usage("ping"); return 1; }
     if (!require_network()) return 1;
 
     uint32_t count = (argc >= 3) ? (uint32_t)strtoul(argv[2], nullptr, 10) : 4;
@@ -490,7 +491,7 @@ static int cmd_ntp(int argc, char **argv) {
     }
     if (argc >= 2 && !strcmp(argv[1], "show")) return ntp_sync(server, /*set*/false);
     if (argc >= 2 && strcmp(argv[1], "sync") != 0) {
-        out_multi("Usage: ntp [sync] | ntp show | ntp server [host]");
+        help_usage("ntp");
         return 1;
     }
     return ntp_sync(server, /*set*/true);
@@ -603,7 +604,7 @@ static int cmd_lanscan(int argc, char **argv) {
         } else if (!strcmp(argv[i], "-n")) {
             probe = false;
         } else {
-            out_multi("Usage: lanscan [-p port] [-n]");
+            help_usage("lanscan");
             out_multi("  Lists the devices on this Wi-Fi network: address, hardware address,");
             out_multi("  and whether port 22 (SSH) answers. -p checks another port, -n none.");
             return 1;
@@ -745,8 +746,8 @@ static int cmd_lanscan(int argc, char **argv) {
 
 void netapps_register(void) {
     static const Command cmds[] = {
-        {"ping",     "ping <host> [count]",     cmd_ping,     nullptr},
-        {"nslookup", "nslookup <host>",         cmd_nslookup, nullptr},
+        {"ping",     "does a host answer, and how fast",     cmd_ping,     nullptr},
+        {"nslookup", "look up a name's address",         cmd_nslookup, nullptr},
         {"ntp",      "sync the clock over NTP", cmd_ntp,      nullptr},
         {"lanscan",  "devices on this network", cmd_lanscan,  nullptr},
     };

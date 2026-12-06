@@ -12,6 +12,7 @@
 // port to a new board, running it is the first useful thing anyone can do.
 
 #include "command.h"
+#include "help.h"
 #include "out.h"
 #include "interrupt.h"
 #include "registry.h"
@@ -325,7 +326,7 @@ bool pkg_is_disabled(const char *name) {
 }
 
 static int cmd_pkgdisable(int argc, char **argv) {
-    if (argc < 2) { out_multi("Usage: pkgdisable <name>   |   pkgdisable list"); return 1; }
+    if (argc < 2) { help_usage("pkgdisable"); return 1; }
 
     const char *list = reg_get(DISABLED_KEY, "");
     if (!strcmp(argv[1], "list")) {
@@ -354,7 +355,7 @@ static int cmd_pkgdisable(int argc, char **argv) {
 }
 
 static int cmd_pkgenable(int argc, char **argv) {
-    if (argc < 2) { out_multi("Usage: pkgenable <name>"); return 1; }
+    if (argc < 2) { help_usage("pkgenable"); return 1; }
     if (!require_admin("enable a package")) return 1;
 
     const char *list = reg_get(DISABLED_KEY, "");

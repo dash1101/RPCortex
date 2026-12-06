@@ -123,7 +123,8 @@ ESP32.md has where it is going. v1 still runs there in full.
 root@vela:/>
 ```
 
-`help` lists what's there. On the W boards, `update check` and `update install`
+`help` shows the topics, `help <topic>` a topic's commands and `help <command>` one
+in full. Any other word is a search: `help paging` finds `swap`. On the W boards, `update check` and `update install`
 keep it current from then on.
 
 ## Tools for the computer

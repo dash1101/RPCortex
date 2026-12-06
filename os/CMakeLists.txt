@@ -201,6 +201,8 @@ add_executable(rpcortex_v2
 set_source_files_properties(
     ${OS_ROOT}/core/ed25519.cpp ${OS_ROOT}/core/sha512.cpp ${OS_ROOT}/core/relsig.cpp
     PROPERTIES COMPILE_OPTIONS -Os)
+# help runs at typing speed and walks a table: small beats fast there too.
+set_source_files_properties(${OS_ROOT}/shell/help.cpp PROPERTIES COMPILE_OPTIONS -Os)
 
 target_include_directories(rpcortex_v2 PRIVATE
     ${OS_ROOT} ${OS_ROOT}/include ${OS_ROOT}/kernel ${OS_ROOT}/shell ${OS_ROOT}/core
@@ -867,11 +869,13 @@ add_custom_target(stock_index_src DEPENDS ${CMAKE_BINARY_DIR}/stock_index.cpp)
 # fetches the list the first time it is wanted, over Wi-Fi on a Pico W and through
 # the bridge on a Pico.
 if(PICO_BOARD STREQUAL "pico" OR PICO_BOARD STREQUAL "pico_w")
-    target_compile_definitions(rpcortex_v2 PRIVATE RPC_STOCK_INDEX=0)
+    # help's longer pages (shell/help.cpp: descriptions, examples, related
+    # commands) are left out too; the topics, search and usage are on every board.
+    target_compile_definitions(rpcortex_v2 PRIVATE RPC_STOCK_INDEX=0 RPC_HELP_DETAIL=0)
 else()
     target_sources(rpcortex_v2 PRIVATE ${CMAKE_BINARY_DIR}/stock_index.cpp)
     add_dependencies(rpcortex_v2 stock_index_src)
-    target_compile_definitions(rpcortex_v2 PRIVATE RPC_STOCK_INDEX=1)
+    target_compile_definitions(rpcortex_v2 PRIVATE RPC_STOCK_INDEX=1 RPC_HELP_DETAIL=1)
 endif()
 
 # The USB serial buffers, raised from the SDK's 64 bytes.

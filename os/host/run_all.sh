@@ -262,6 +262,12 @@ SRC[identity_test]="$SHELL_DIR/fsguard.cpp $CORE/ident.cpp $CORE/users.cpp $CORE
 # depends on their arguments, the settings that decide who gets in, and that
 # each rule is attached to its command in the shell's own sources.
 SRC[perms_test]="$CORE/perms.cpp $CORE/users.cpp $CORE/sha256.cpp $CORE/lock.cpp $CORE/task.cpp $CORE/blackbox.cpp host_task_stub.cpp"
+# help: every command the shell's sources register has a topic, search words and
+# a description, every page fits 80 columns, and search finds swap for "paging".
+# shell/help.cpp is included by the test; the nodetail run is the RP2040 build.
+HELP_SRC="$SHELL_DIR/command.cpp $CORE/perms.cpp $CORE/users.cpp $CORE/sha256.cpp $CORE/out.cpp $CORE/logring.cpp $CORE/lock.cpp $CORE/task.cpp $CORE/blackbox.cpp host_task_stub.cpp host_sandbox_stub.cpp"
+SRC[help_test]="$HELP_SRC"
+SRC[help_nodetail_test]="$HELP_SRC"
 # sudo end to end: the gate, the password, the grace, who can be asked (the
 # console, a background job, a service, SSH with and without a pty, link's
 # AUTH), the maintenance boot, and the file guard's line between a user's

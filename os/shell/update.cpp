@@ -27,6 +27,7 @@
 // in every image.
 
 #include "command.h"
+#include "help.h"
 #include "out.h"
 #include "storage.h"
 #include "sha256.h"
@@ -665,14 +666,7 @@ static int cmd_update(int argc, char **argv) {
         return update_apply_file(file, nullptr, /*at_boot*/false) ? 0 : 1;
     }
 
-    out_multi("Usage:");
-    out_multi("  update check              is there a newer release");
-    out_multi("  update install            fetch, verify and apply it");
-    out_multi("  update install --force    reinstall the current version");
-    out_multi("  update install --unsigned take a release list that is not signed");
-    out_multi("  update install --variant <name>  move to another published image ('features')");
-    out_multi("  update from-file <path> [--yes]   apply an image already on the device");
-    out_multi("  update rollback           go back to the previous firmware");
+    help_usage("update");          // the forms are help's (help.cpp)
     return 1;
 }
 

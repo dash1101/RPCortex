@@ -9,6 +9,7 @@
 #include "shell.h"
 #include "sha256.h"
 #include "command.h"
+#include "help.h"
 #include "kernel.h"
 #include "loader.h"
 #include "storage.h"
@@ -48,7 +49,6 @@ void text_register(void);
 void sys_register(void);
 void features_register(void);
 void user_register(void);
-void help_register(void);
 void net_register(void);
 void power_register(void);
 void bt_register(void);
@@ -392,7 +392,7 @@ static void put_ack(void) {
 
 static int cmd_put(int argc, char **argv) {
     if (argc < 3) {
-        out_multi("Usage: put <name> <len> [sha256]");
+        help_usage("put");
         out_multi("  Raw bytes on the console. One 0x06 is sent back per %u bytes",
                   (unsigned)PUT_CHUNK);
         out_multi("  written; wait for it before sending more. tools/putfile.py does.");
@@ -559,7 +559,7 @@ static bool is_rps(const char *p) {
 }
 
 static int cmd_run(int argc, char **argv) {
-    if (argc < 2) { out_multi("Usage: run <app.app | script.rps> [arg]"); return 1; }
+    if (argc < 2) { help_usage("run"); return 1; }
 
     // v1 let `exec`, `run` and a bare path all start a script, so all three do
     // here. A .rps is source for an interpreter rather than a loadable image,
@@ -630,7 +630,7 @@ int shell_bg_spawn(const char *line, bool trusted) {
 }
 
 static int cmd_bg(int argc, char **argv) {
-    if (argc < 2) { out_multi("Usage: bg <command> [args...]"); return 1; }
+    if (argc < 2) { help_usage("bg"); return 1; }
 
     char line[sizeof(((BgJob *)nullptr)->line)];
     line[0] = 0;
@@ -675,8 +675,7 @@ static int cmd_sudo(int argc, char **argv) {
                   (unsigned)(SUDO_GRACE_MS / 60000u));
         return 0;
     }
-    out_multi("Usage: sudo <command> [args...]   run one that changes the system");
-    out_multi("       sudo -v | -k | -l          ask now | forget | list what needs it");
+    help_usage("sudo");
     return 1;
 }
 
@@ -711,7 +710,7 @@ static int cmd_reg(int argc, char **argv) {
         out_ok("%s  =  %s", argv[2], argv[3]);
         return 0;   // written to flash by the shell's post-command save
     }
-    out_multi("Usage: reg | reg get <key> | reg set <key> <value>");
+    help_usage("reg");
     out_multi("  A key beginning 'User.' belongs to whoever is signed in and is");
     out_multi("  kept in their home directory. Everything else is the device's.");
     return 1;
@@ -729,21 +728,21 @@ void shell_register_builtins(void) {
     intr_set_poll_bulk(shell_poll_bulk);
 
     static const Command builtins[] = {
-        {"run", "run <app.app | script.rps> [arg]", cmd_run, nullptr, LEVEL_USER, FORMS_RUN},
-        {"put", "put <name> <len>  upload bytes", cmd_put, nullptr, LEVEL_ADMIN},
-        {"reg", "reg | reg get K | reg set K V",  cmd_reg, nullptr, LEVEL_ADMIN, FORMS_REG},
-        {"alias",   "alias name=command",         cmd_alias,   nullptr},
-        {"unalias", "unalias <name>",             cmd_unalias, nullptr},
-        {"bg",      "bg <command>  run in background", cmd_bg,  nullptr},
+        {"run", "run an app or script without installing it", cmd_run, nullptr, LEVEL_USER, FORMS_RUN},
+        {"put", "receive a file over the serial port", cmd_put, nullptr, LEVEL_ADMIN},
+        {"reg", "read or change one setting",  cmd_reg, nullptr, LEVEL_ADMIN, FORMS_REG},
+        {"alias",   "a short name for a command line",         cmd_alias,   nullptr},
+        {"unalias", "remove a short name",             cmd_unalias, nullptr},
+        {"bg",      "run a command in the background", cmd_bg,  nullptr},
         // sudo <command> is taken apart in run_one before dispatch; this entry
         // is for help, Tab completion and sudo's own options (-v, -k, -l).
-        {"sudo",    "sudo <command>  run one that changes the system", cmd_sudo, nullptr},
+        {"sudo",    "run one command that changes the system", cmd_sudo, nullptr},
     };
     for (const auto &c : builtins) cmd_register(&c);
     cmd_alias("exec", "run");     // v1's verb; run explains the difference
     // Order is not significant — cmd_register refuses a duplicate name, so a
     // collision fails loudly at boot rather than silently shadowing.
-    help_register();        // help + its category pages
+    help_register();        // help: topics, command pages, search
     fs_register();          // ls / cd / cat / df / du / tree ...
     text_register();        // grep / wc / sort / uniq / hex ...
     sys_register();         // sysinfo / meminfo / date / pulse ...
@@ -913,6 +912,7 @@ static int run_one(char *seg, bool *sudo_ran) {
             }
         }
         out_err("'%s' is not a command or executable file.", argv[0]);
+        help_suggest(argv[0]);           // "Did you mean swap?", when one is close
         return 1;
     }
 
@@ -1003,7 +1003,7 @@ static int cmd_alias(int argc, char **argv) {
     }
 
     char *eq = strchr(line, '=');
-    if (!eq) { out_warn("Usage: alias name=command   (or bare 'alias' to list)"); return 1; }
+    if (!eq) { help_usage("alias"); return 1; }
     *eq = 0;
     char *name  = cmdline_trim(line);
     char *value = cmdline_trim(eq + 1);
@@ -1030,7 +1030,7 @@ static int cmd_alias(int argc, char **argv) {
 }
 
 static int cmd_unalias(int argc, char **argv) {
-    if (argc < 2) { out_warn("Usage: unalias <name>"); return 1; }
+    if (argc < 2) { help_usage("unalias"); return 1; }
     if (!users_is_admin(session_user())) {
         out_err("Removing an alias needs an admin account: it applies to everyone's shell.");
         return 1;

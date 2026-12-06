@@ -14,6 +14,7 @@
 // no, which is the same choice `bt` makes the other way and the opposite of
 // what a Pico W with 66 KB of headroom can afford.
 #include "command.h"
+#include "help.h"
 #include "out.h"
 #include "sdcard.h"
 #include "users.h"
@@ -135,12 +136,7 @@ static int cmd_sd(int argc, char **argv) {
         return 0;
     }
 
-    out_multi("Usage:");
-    out_multi("  sd status              is there a card, and what is on it");
-    out_multi("  sd info                pins, capacity, and how the bus is behaving");
-    out_multi("  sd pins [cs sck mosi miso]   show the SPI pins, or change them (admin)");
-    out_multi("  sd mount               look for a card now");
-    out_multi("  sd unmount             let go of it before pulling it out");
+    help_usage("sd");              // the forms are help's (help.cpp)
     out_multi("  Browse it with `ls %s`, read with `cat`, copy off with `cp`.",
               SD_ROOT);
     return argc > 1 ? 1 : 0;

@@ -369,7 +369,7 @@ static int cmd_download(int argc, char **argv) {
 
 void usbdrive_register(void) {
     static const Command c{"download",
-        "download [file...]  -- open the USB drive; /usb goes out, what lands comes in",
+        "swap files with a computer over a USB drive",
         cmd_download, nullptr};
     cmd_register(&c);
 }

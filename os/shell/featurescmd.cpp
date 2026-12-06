@@ -9,6 +9,7 @@
 // computer (./build.sh <board> --with/--without ...), flashed with `rpc flash`.
 
 #include "command.h"
+#include "help.h"
 #include "out.h"
 #include "imagefeatures.h"
 #include "update.h"
@@ -53,8 +54,7 @@ static const Row kRows[] = {
 static int cmd_features(int argc, char **argv) {
     if (argc >= 2 && !strcmp(argv[1], "available")) return update_variants();
     if (argc >= 2) {
-        out_multi("Usage: features             what this image has");
-        out_multi("       features available   the images a release offers this board");
+        help_usage("features");
         return argc >= 2 && (!strcmp(argv[1], "help") || !strcmp(argv[1], "--help")) ? 0 : 1;
     }
 

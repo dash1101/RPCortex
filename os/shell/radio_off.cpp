@@ -6,6 +6,7 @@
 // one-owner rule is trivially kept and its tripwire is permanently silent.
 
 #include "command.h"
+#include "help.h"
 #include "out.h"
 #include "registry.h"
 #include "logring.h"
@@ -63,9 +64,7 @@ static int cmd_radio(int argc, char **argv) {
         return 0;
     }
 
-    out_multi("Usage: radio off      lock every radio down (survives a reboot)");
-    out_multi("       radio on       release the lock");
-    out_multi("       radio status   show the current state");
+    help_usage("radio");
     return a[0] ? 1 : 0;
 }
 

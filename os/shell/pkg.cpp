@@ -2,6 +2,7 @@
 #include "pkgwasm.h"
 #include "apps.h"
 #include "command.h"
+#include "help.h"
 #include "out.h"
 #include "kernel.h"
 #include "loader.h"
@@ -1011,20 +1012,9 @@ static int cmd_pkg(int argc, char **argv) {
     }
     if (argc >= 3 && !strcmp(argv[1], "remove")) return pkg_remove(argv[2]) ? 0 : 1;
     if (argc >= 2 && !strcmp(argv[1], "list"))   { pkg_list(); return 0; }
-    out_multi("Usage:");
-    out_multi("  pkg update              refresh the package list");
-    out_multi("  pkg search [text]       list or search available packages");
-    out_multi("  pkg info <name>         details, including whether it verifies");
-    out_multi("  pkg install <name>      install from the repo");
-    out_multi("  pkg install <path>      install a file already on the device");
-    out_multi("  pkg upgrade             update everything with a newer version");
-    out_multi("  pkg remove <name>       uninstall");
-    out_multi("  pkg list                what is installed");
-    out_multi("  pkg repo [add|remove]   which repositories to use");
-    // `stock` is its own command, not a pkg subcommand — but `pkg stock` is
-    // what anyone looking for it types first, so say where it went.
-    out_multi("  stock                   restore a package built into the firmware");
-    out_multi("  pkg certs [install]     trusted roots for HTTPS");
+    // help.cpp holds the forms. `stock` is among them though it is its own
+    // command: `pkg stock` is what anyone looking for it types first.
+    help_usage("pkg");
     return 1;
 }
 

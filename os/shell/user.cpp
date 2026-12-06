@@ -11,6 +11,7 @@
 
 #include "blelink.h"
 #include "command.h"
+#include "help.h"
 #include "out.h"
 #include "session.h"
 #include "users.h"
@@ -130,7 +131,7 @@ static int cmd_passwd(int argc, char **argv) {
 static int cmd_usermod(int argc, char **argv) {
     if (!require_admin("usermod")) return 1;
     if (argc < 3) {
-        out_warn("Usage: usermod <user> passwd | admin on|off | nopass on|off");
+        help_usage("usermod");
         return 1;
     }
     const char *user = argv[1];
@@ -157,7 +158,7 @@ static int cmd_usermod(int argc, char **argv) {
     }
 
     if (!strcmp(sub, "nopass")) {
-        if (argc < 4) { out_warn("Usage: usermod <user> nopass on|off"); return 1; }
+        if (argc < 4) { help_usage("usermod"); return 1; }
         if (!strcmp(argv[3], "on")) {
             if (!users_set_nopass(user)) { out_err("Could not change '%s' — admins must keep a password.", user); return 1; }
             persist_save_users();
@@ -173,14 +174,14 @@ static int cmd_usermod(int argc, char **argv) {
             out_ok("'%s' now requires a password.", user);
             return 0;
         }
-        out_warn("Usage: usermod <user> nopass on|off");
+        help_usage("usermod");
         return 1;
     }
 
     if (!strcmp(sub, "admin")) {
-        if (argc < 4) { out_warn("Usage: usermod <user> admin on|off"); return 1; }
+        if (argc < 4) { help_usage("usermod"); return 1; }
         bool on = !strcmp(argv[3], "on");
-        if (!on && strcmp(argv[3], "off")) { out_warn("Usage: usermod <user> admin on|off"); return 1; }
+        if (!on && strcmp(argv[3], "off")) { help_usage("usermod"); return 1; }
         // Removing the last admin would leave the device unmanageable, with no
         // way back short of a factory reset.
         if (!on) {
@@ -205,7 +206,7 @@ static int cmd_usermod(int argc, char **argv) {
 
 static int cmd_rmuser(int argc, char **argv) {
     if (!require_admin("rmuser")) return 1;
-    if (argc < 2) { out_warn("Usage: rmuser <username>"); return 1; }
+    if (argc < 2) { help_usage("rmuser"); return 1; }
     if (!session_reauth("remove an account")) return 1;
     const char *target = argv[1];
     if (!strcmp(target, "root") || !strcmp(target, "guest")) {
@@ -244,11 +245,11 @@ void user_register(void) {
     static const Command cmds[] = {
         {"whoami",  "the logged-in user",         cmd_whoami,  nullptr},
         {"users",   "list accounts",              cmd_users,   nullptr},
-        {"mkacct",  "mkacct <name> [--admin]",    cmd_mkacct,  nullptr, LEVEL_ADMIN, FORMS_MKACCT},
+        {"mkacct",  "create an account",    cmd_mkacct,  nullptr, LEVEL_ADMIN, FORMS_MKACCT},
         // Your own: anyone with a password. Somebody else's: sudo (perms.cpp).
-        {"passwd",  "passwd [user]",              cmd_passwd,  nullptr, LEVEL_USER, FORMS_PASSWD},
-        {"usermod", "usermod <user> <action>",    cmd_usermod, nullptr, LEVEL_SYSTEM},
-        {"rmuser",  "rmuser <username>",          cmd_rmuser,  nullptr, LEVEL_SYSTEM},
+        {"passwd",  "change a password",              cmd_passwd,  nullptr, LEVEL_USER, FORMS_PASSWD},
+        {"usermod", "change an account: password, admin",    cmd_usermod, nullptr, LEVEL_SYSTEM},
+        {"rmuser",  "remove an account",          cmd_rmuser,  nullptr, LEVEL_SYSTEM},
         {"logout",  "return to the login prompt", cmd_logout,  nullptr},
     };
     for (const auto &c : cmds) cmd_register(&c);
