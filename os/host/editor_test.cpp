@@ -79,7 +79,15 @@ void storage_close_source(void *) {}
 // What ed_save wrote, captured so a round-trip can be read back.
 static char     g_sink[16384];
 static uint32_t g_sink_len;
-void *storage_open_sink(const char *) { g_sink_len = 0; return (void *)2; }
+static int  g_sink_refusals;     // the next N opens fail, as with no 5 KB block
+static int  g_room_steps;        // what apps_make_room_step can still give back
+static uint32_t g_largest = 64 * 1024;
+void *storage_open_sink(const char *) {
+    if (g_sink_refusals > 0) { g_sink_refusals--; return NULL; }
+    g_sink_len = 0; return (void *)2;
+}
+bool apps_make_room_step(void) { if (g_room_steps <= 0) return false; g_room_steps--; return true; }
+uint32_t heap_largest(void) { return g_largest; }
 bool  storage_sink_write(void *, const uint8_t *data, uint32_t len) {
     if (g_sink_len + len > sizeof(g_sink)) return false;
     memcpy(g_sink + g_sink_len, data, len);
@@ -438,6 +446,21 @@ int main(void) {
     load_str(&e, "x\ny\n");
     e.truncated = true;
     ck(!ed_save(&e), "a truncated file will not save over the original");
+    ls_free(&e.ls);
+
+    // Short of memory for the sink: room is made and the save goes through.
+    // It used to fail at once with "could not write", as if the filesystem had
+    // refused (a Pico W with an SSH session open, in the soak).
+    load_str(&e, "a\nb\n");
+    g_sink_refusals = 2; g_room_steps = 3;
+    ck(ed_save(&e), "a save short of memory makes room and goes through");
+    ck(!e.dirty && g_room_steps == 1, "after giving back what it needed, and no more");
+    // Nothing left to give back: it says memory, not the filesystem.
+    e.dirty = true;
+    g_sink_refusals = 100; g_room_steps = 0; g_largest = 3 * 1024;
+    ck(!ed_save(&e) && e.dirty, "with nothing to give back it fails, still unsaved");
+    ck(strstr(e.status, "no memory to write") != NULL, "and the note says memory");
+    g_sink_refusals = 0; g_largest = 64 * 1024;
     ls_free(&e.ls);
 
     printf("  editor: %d checks, %d failed\n", checks, fails);

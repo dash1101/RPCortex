@@ -26,6 +26,8 @@ namespace { struct ScreenFree { void *p; ~ScreenFree() { free(p); } }; }
 #include "path.h"
 #include "fsguard.h"
 #include "task.h"
+#include "apps.h"
+#include "kernel.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -139,8 +141,21 @@ static bool ed_save(Editor *e) {
     // silently delete whatever did not fit.
     if (e->truncated) { ed_note(e, "not saved: the file was too big to open fully"); return false; }
 
+    // A sink is about 5 KB in one piece (its 4 KB sector buffer and littlefs's
+    // cache). Short of that, give back idle packages and try again before
+    // failing: on a Pico W with an SSH session open, Ctrl+S failed that way
+    // in a quarter of the soak's edits, and said "could not write" as if the
+    // filesystem had refused.
     void *h = storage_open_sink(e->path);
-    if (!h) { ed_note(e, "could not write %s", e->path); return false; }
+    for (int k = 0; !h && k < 8 && apps_make_room_step(); k++) h = storage_open_sink(e->path);
+    if (!h) {
+        if (heap_largest() < 6 * 1024)
+            ed_note(e, "not saved: no memory to write (%u KB in one piece) - freeup, ^S again",
+                    (unsigned)(heap_largest() / 1024));
+        else
+            ed_note(e, "could not write %s", e->path);
+        return false;
+    }
     bool ok = true;
     for (int i = 0; i < e->count && ok; i++) {
         const char *l = ls_line(&e->ls, i);       // i < count, so allocated by the invariant
