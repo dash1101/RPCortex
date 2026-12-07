@@ -97,6 +97,7 @@ Pico W since December 2026.
 | Bluetooth audio: `btaudio` to a speaker | | build it in, without microSD | | yes |
 | Add-on drivers: NFC, iButton, sub-GHz, LoRa | build it in | build it in | yes | yes |
 | `tabs`: several shells in one terminal | build it in, without microSD | build it in, without microSD | yes | yes |
+| Drivers: one display for every program, `driver`, `driver scan` | build it in, without microSD | build it in, without microSD | yes | yes |
 | Swap: memory in a file on flash or a card (`swap`) | yes | yes | yes | yes |
 | Packages sandboxed by the memory protection unit | | | yes | yes |
 | Packages run from flash (large ones, Nova D1) | | | yes | yes |
@@ -168,6 +169,12 @@ the on-disk format stays the one v1 uses. `emu/` boots the Pico image under Reno
 with no board attached.
 
 ## Choosing features
+
+On the board itself, `features` lists every feature with what it costs there, measured,
+and `sudo features add <name>` or `remove <name>` moves to the published image with that
+set at the next `sudo reboot`, keeping files and settings; where none is published it
+prints the `./build.sh` line that makes one (docs/FEATURES.md). A Pico W cannot download
+an image, so there it names the `.uf2` to flash. On a computer:
 
 Every board's standard image has everything that board can do, except where the slot
 is too small: the Pico W leaves out Bluetooth Classic and the speaker audio, to make room

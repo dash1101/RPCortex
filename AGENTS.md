@@ -230,6 +230,25 @@ publishes. README.md, "What each board has", is the table of it.
   `RPC_SSH_SOURCES`; `RPC_HAS_SSH` is also read by mbedtls_config.h. sshd_boot
   stays under its `#if` in main.cpp; `ssh` itself is registered in every image,
   by sshc.cpp or ssh_off.cpp.
+- **On the board, `features`** lists each feature with what it costs there:
+  `features.py cmake` writes this board's rows and the figures from
+  `tools/feature-sizes.json` into `featuretab.inc` in the build directory at every
+  configure (core/featset.h reads it), so `tools/features.py measure` after a change
+  that moves sizes, and commit the JSON. `sudo features add|remove <name>` picks a
+  published image by its NAME (core/featset parses `btc-nosd` back into a set:
+  featset_test checks it against features.py for every set on every board), keeps it
+  at `/os/update.bin` with `Update.Pending`, and `reboot` installs it
+  (`update_pending_apply`). A release lists every image a board can switch to in
+  `images-<board>.json`; `latest.json` must stay under 4095 bytes (older firmware
+  reads no more), which release.py checks. docs/FEATURES.md is the design.
+- **Modules** (`MODULES` in features.py) are features that are packages: `features
+  add|remove` runs `pkg install|remove`, no new image. The first is `scan` (the `pnp`
+  package behind `driver scan`).
+- **`drivers`** (the display hub, `display`, `driver`) is a feature, left out of the
+  RP2040 standard images for room; `drivers_off.cpp` keeps the commands and the
+  `fw_display_*` calls. docs/DRIVERS.md is the design.
+- **`RPC_OTA_IMAGES=0` on the Pico W:** its filesystem can never hold an image, so the
+  code that downloads one is compiled out (`update install` says to `rpc flash`).
 - **Not features, deliberately:** the USB drive (`download`) and the USB keyboard
   are interfaces of the static composite USB device (usb_descriptors.c, and
   usbmode.h keeps them idle). Taking one out would change the descriptor and the
