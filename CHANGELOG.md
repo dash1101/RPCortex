@@ -12,6 +12,8 @@ Summary:
 
 ### New
 
+- Update channels. `update channel` shows which release list a board follows, and `sudo update channel stable|rolling|default` changes it. **rolling** gets every release, betas included; **stable** gets milestones only, the first being the finished v2.0 "Vela II", then v2.1. Left unset, a beta image follows rolling and a final image follows stable. Until v2.0 is out there is no stable release, and `update check` on stable says so.
+
 ### Improved
 
 ### Fixed

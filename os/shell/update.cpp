@@ -45,6 +45,7 @@ bool sys_on_core0(void);          // sys.cpp: core 1 can only be stopped from co
 #include "logring.h"
 #include "rollback.h"
 #include "update.h"
+#include "updchan.h"
 #include "imagecheck.h"
 
 extern "C" const char rpc_image_id[];   // main.cpp: this image's board marker
@@ -650,6 +651,28 @@ static int cmd_update(int argc, char **argv) {
     }
     if (!strcmp(sub, "rollback") || !strcmp(sub, "revert"))
         return rollback_command(argc, argv);
+
+    if (!strcmp(sub, "channel")) {
+        // Read by anyone; set with sudo (core/perms.cpp).
+        if (argc < 3) {
+            bool set = reg_get("Update.Channel", "")[0] != 0;
+            out_multi("  Channel  %s%s", update_channel(), set ? "" : "  (this image's default)");
+            out_multi("  stable   milestone releases only: v2.0 \"Vela II\", then v2.1");
+            out_multi("  rolling  every release, betas and release candidates too");
+            return 0;
+        }
+        const char *want = argv[2];
+        if (!strcmp(want, "default")) want = "";
+        else if (!updchan_valid(want)) {
+            out_err("No channel called '%s': stable, rolling or default.", want);
+            return 1;
+        }
+        reg_set("Update.Channel", want);
+        persist_save_registry();
+        out_ok("This board follows the %s channel%s.", update_channel(), want[0] ? "" : " (this image's default)");
+        out_multi("  'update check' looks there now. Nothing is installed by changing it.");
+        return 0;
+    }
 
     if (!strcmp(sub, "from-file")) {
         // --yes/-y answers the question, as `update online` takes it: a host tool

@@ -19,9 +19,11 @@ WHERE THINGS COME FROM
 
 WHAT IT WRITES
 --------------
-  releases/latest.json     the manifest a device reads for `update check`
+  releases/latest.json     the manifest a device reads for `update check` (the rolling channel)
   releases/latest.json.sig its Ed25519 signature (SIGNING, below), in the same commit
   releases/*.bin, *.uf2    the images that manifest points at
+  releases/stable.json     a milestone only (no -beta/-rc label): the stable channel's
+                           manifest and .sig, its images copied to releases/stable/
   releases/releases.json   the history the websites read (one entry per release)
   CHANGELOG.md             `## Unreleased` becomes a dated section; a new empty one is added
   out/release-<tag>/       versioned copies of the images and SHA256SUMS, uploaded to GitHub
@@ -82,6 +84,13 @@ VARIANTS = {
 def targets():
     """(board, variant) for everything a release publishes; "" is the standard image."""
     return [(b, "") for b in BOARDS] + [(b, v) for b in BOARDS for v in VARIANTS.get(b, {})]
+
+
+def stable_manifest(ota):
+    """The stable channel's list: the same entries as latest.json, each image
+    pointing at its copy under releases/stable/."""
+    pk = [dict(e, url=RAW + "stable/" + e["url"].rsplit("/", 1)[1]) for e in ota]
+    return {"name": "RPCortex stable releases", "format": 2, "maintainer": "dash1101", "packages": pk}
 
 
 def image_stem(board, variant):
@@ -494,11 +503,14 @@ def cmd_cut(a):
                     "url": RAW + stem + ".bin"})
     plan("write releases/latest.json and the %d images it points at" % len(ota), dry)
     plan("sign releases/latest.json (key %s)" % SIGNING_KEY, dry)
+    milestone = not v["suffix"]
+    if milestone:
+        plan("a milestone: also releases/stable.json, signed, and its images in releases/stable/", dry)
     plan("write out/release-%s/ with versioned names and SHA256SUMS" % tag, dry)
 
     entry = {"tag": tag, "display": display(v, build), "version": "%s.%s" % (v["major"], v["minor"]),
              "build": int(build), "commit": commit, "codename": v["codename"], "date": date,
-             "prerelease": bool(v["suffix"]), "title": title, "summary": notes["summary"],
+             "prerelease": bool(v["suffix"]), "stable": not v["suffix"], "title": title, "summary": notes["summary"],
              "notes": {k: notes[k] for k, _ in SECTIONS},
              "assets": [{k: x[k] for k in x if k != "_src"} for x in assets],
              "url": "%s/releases/tag/%s" % (REPO_URL, tag)}
@@ -546,6 +558,19 @@ def cmd_cut(a):
               open(latest, "w"), indent=2)
     # The exact bytes just written are what is signed, and what a board fetches.
     open(latest + ".sig", "w").write(sign_file(latest))
+    if milestone:
+        # The stable channel's list. Its images are copies under stable/, because
+        # the next beta overwrites the ones beside latest.json.
+        sdir = os.path.join(RELEASES, "stable")
+        os.makedirs(sdir, exist_ok=True)
+        for b, var in targets():
+            for kind in ("bin", "uf2"):
+                src = os.path.join(RELEASES, "%s.%s" % (image_stem(b, var), kind))
+                if os.path.exists(src):
+                    open(os.path.join(sdir, os.path.basename(src)), "wb").write(open(src, "rb").read())
+        stable = os.path.join(RELEASES, "stable.json")
+        json.dump(stable_manifest(ota), open(stable, "w"), indent=2)
+        open(stable + ".sig", "w").write(sign_file(stable))
     json.dump(hist, open(hist_path, "w"), indent=2, ensure_ascii=False)
     open(os.path.join(outdir, "NOTES.md"), "w").write(body)
     open(CHANGELOG, "w").write(roll_changelog(text, heading))

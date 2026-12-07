@@ -22,6 +22,7 @@
 #include "imagefeatures.h"
 #include "update.h"
 #include "relsig.h"
+#include "updchan.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -35,10 +36,26 @@
 #define MANIFEST_URL  "https://raw.githubusercontent.com/dash1101/RPCortex/main/releases/latest.json"
 #endif
 #define MANIFEST_MAX  4096
-// The release list's signature, published beside it in the same commit by
-// tools/release.py (core/relsig.h has the format).
-#define SIG_URL       MANIFEST_URL ".sig"
+// MANIFEST_URL is the rolling channel's list; the stable one sits beside it
+// (core/updchan.h). Each list's signature is the same name with .sig on the
+// end, published in the same commit by tools/release.py (core/relsig.h).
 #define SIG_MAX       1024
+#define URL_MAX       (sizeof(MANIFEST_URL) + 16)
+
+const char *update_channel(void) {
+    return updchan_pick(reg_get("Update.Channel", ""), RPC_OS_SUFFIX);
+}
+
+// This board's list, or its signature's with ".sig". Static: one update runs
+// at a time (the updater's files are fixed names too).
+static const char *list_url(bool sig) {
+    static char url[URL_MAX + 4];
+    if (!updchan_manifest_url(update_channel(), MANIFEST_URL, url, URL_MAX)) url[0] = 0;
+    if (sig) strcat(url, ".sig");
+    return url;
+}
+
+static int g_last_status;         // the HTTP status of the last download, 0 when none came
 
 // Which board this image is for. An image for another one boots into nothing.
 //
@@ -103,6 +120,7 @@ static bool download(const char *url, const char *dest, char *hex, uint64_t *byt
     if (!storage_close_sink(s.fh) && good) { good = false; r.error = FETCH_ERR_SINK; }
     out_progress_done();
 
+    g_last_status = r.status;
     if (!good) {
         storage_remove(dest);
         http_report_failure(&r);
@@ -133,7 +151,7 @@ static bool download(const char *url, const char *dest, char *hex, uint64_t *byt
 // list and is not affected.
 static RelSig check_signature(const char *manifest, uint32_t len) {
     char hex[65]; uint64_t n = 0;
-    if (!download(SIG_URL, SIG_PATH, hex, &n)) return RELSIG_MISSING;
+    if (!download(list_url(true), SIG_PATH, hex, &n)) return RELSIG_MISSING;
     char *sig = (char *)malloc(SIG_MAX);
     if (!sig) { storage_remove(SIG_PATH); return RELSIG_MISSING; }
     uint32_t sl = storage_read_file(SIG_PATH, (uint8_t *)sig, SIG_MAX - 1);
@@ -162,10 +180,22 @@ static const char *wanted_variant(void) {
     return features_standard() ? "standard" : features_variant();
 }
 
+// The stable list does not exist until the first milestone (v2.0) is cut, and a
+// 404 for it means exactly that rather than anything being wrong.
+static void no_stable_yet(void) {
+    if (g_last_status != 404 || strcmp(update_channel(), UPDCHAN_STABLE) != 0) return;
+    out_multi("  No stable release has been published yet: the first is v2.0 \"Vela II\".");
+    out_multi("  'sudo update channel rolling' follows every build until then.");
+}
+
 static bool fetch_manifest(RepoEntry *out, bool unsigned_ok, bool *was_signed) {
-    out_info("Checking for an update...");
+    out_info("Checking for an update (%s channel)...", update_channel());
     char hex[65]; uint64_t n = 0;
-    if (!download(MANIFEST_URL, MANIFEST_PATH, hex, &n)) return false;
+    g_last_status = 0;
+    if (!download(list_url(false), MANIFEST_PATH, hex, &n)) {
+        no_stable_yet();
+        return false;
+    }
     if (n >= MANIFEST_MAX) {
         out_err("The release list is %lu bytes, more than this firmware reads (%u).",
                 (unsigned long)n, (unsigned)MANIFEST_MAX - 1);
@@ -238,7 +268,8 @@ static bool list_one(void *ctx, const RepoEntry *e) {
 
 int update_variants(void) {
     char hex[65]; uint64_t n = 0;
-    if (!download(MANIFEST_URL, MANIFEST_PATH, hex, &n)) return 1;
+    g_last_status = 0;
+    if (!download(list_url(false), MANIFEST_PATH, hex, &n)) { no_stable_yet(); return 1; }
     if (n >= MANIFEST_MAX) { out_err("The release list is larger than this firmware reads."); return 1; }
     char *buf = (char *)malloc(MANIFEST_MAX);
     if (!buf) { out_err("Not enough memory."); return 1; }
@@ -264,12 +295,19 @@ int update_check(bool quiet) {
     // the version is frozen, so comparing only that would report "up to date"
     // for every build ever published.
     int cmp = repo_version_cmp(e.ver, RPC_OS_BUILDVER);
+    out_multi("  Channel    %s", update_channel());
     out_multi("  Installed  %s", RPC_OS_VERSION);
     out_multi("  Available  %s", e.ver);
     if (e.size) out_multi("  Size       %lu KB", (unsigned long)(e.size / 1024));
 
     // Remembered for `tips`, which says so without anyone having to ask again.
     reg_set("System.Update_Available", cmp > 0 ? e.ver : "");
+    if (cmp < 0 && !quiet && !strcmp(update_channel(), UPDCHAN_STABLE)) {
+        out_ok("This board runs a newer build than the stable release.");
+        out_multi("  It stays on it until stable passes it. 'sudo update channel rolling'");
+        out_multi("  follows every build instead.");
+        return 0;
+    }
     if (cmp <= 0) {
         if (!quiet) out_ok("Already up to date.");
         return 0;

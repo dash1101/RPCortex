@@ -81,6 +81,7 @@ static CmdLevel lv_pkg(int argc, char **argv, const char *) {
 static CmdLevel lv_update(int argc, char **argv, const char *) {
     if (argc < 2 || is(argv[1], "check")) return LEVEL_USER;
     if ((is(argv[1], "rollback") || is(argv[1], "revert")) && argc < 3) return LEVEL_USER;
+    if (is(argv[1], "channel") && argc < 3) return LEVEL_USER;      // reading it
     return LEVEL_SYSTEM;
 }
 

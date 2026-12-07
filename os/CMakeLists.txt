@@ -136,6 +136,7 @@ add_executable(rpcortex_v2
     ${OS_ROOT}/core/sha512.cpp
     ${OS_ROOT}/core/ed25519.cpp
     ${OS_ROOT}/core/relsig.cpp
+    ${OS_ROOT}/core/updchan.cpp
     ${OS_ROOT}/core/imagecheck.cpp
     ${OS_ROOT}/core/b64.cpp
     ${OS_ROOT}/core/linkreq.cpp
@@ -205,6 +206,7 @@ add_executable(rpcortex_v2
 # had -Os as part of the SSH sources; it is in every image now.
 set_source_files_properties(
     ${OS_ROOT}/core/ed25519.cpp ${OS_ROOT}/core/sha512.cpp ${OS_ROOT}/core/relsig.cpp
+    ${OS_ROOT}/core/updchan.cpp
     PROPERTIES COMPILE_OPTIONS -Os)
 # help runs at typing speed and walks a table: small beats fast there too.
 set_source_files_properties(${OS_ROOT}/shell/help.cpp PROPERTIES COMPILE_OPTIONS -Os)

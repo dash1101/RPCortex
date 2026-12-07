@@ -102,10 +102,10 @@ int main(void) {
        "reg set System.NetworkLock needs sudo: it must not be the way round `network off`");
 
     // --- update ----------------------------------------------------------------------
-    for (const char *l : {"update", "update check", "update rollback", "update revert"})
+    for (const char *l : {"update", "update check", "update rollback", "update revert", "update channel"})
         ck(lv(LEVEL_ADMIN, FORMS_UPDATE, l) == LEVEL_ADMIN, l);
     for (const char *l : {"update install", "update install --force", "update online",
-                          "update from-file /tmp/x.bin", "update rollback --now",
+                          "update from-file /tmp/x.bin", "update rollback --now", "update channel stable",
                           "update rollback --save", "update rollback --forget", "update anything"})
         ck(lv(LEVEL_ADMIN, FORMS_UPDATE, l) == LEVEL_SYSTEM, l);
 

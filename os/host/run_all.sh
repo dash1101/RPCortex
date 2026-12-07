@@ -258,6 +258,8 @@ FLAGS[ed25519_test]="$SSH_FLAGS"
 SRC[blechan_test]="$CORE/blechan.cpp $CORE/sha256.cpp $OUT/libmbed.a"
 FLAGS[blechan_test]="$SSH_FLAGS"
 NEEDS_MBED="ssh_test ssh_fuzz_test ed25519_test blechan_test"
+# Update channels (core/updchan): which release list a board follows.
+SRC[updchan_test]="$CORE/updchan.cpp"
 # Who a command runs as: a remote login carries its own user, so a guest logged
 # in over SSH is a guest whoever is at the console, and the other way round.
 # The real ident, users, perms, fsguard, protect and interrupt code, on real

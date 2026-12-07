@@ -227,8 +227,9 @@ H("update", "s", "upgrade os release new version rollback ota",
   "update install --unsigned\ttake a release list that is not signed\n"
   "update install --variant <name>\tanother image for this board\n"
   "update from-file <path> [--yes]\tapply an image already here\n"
-  "update rollback\tgo back to the previous firmware",
-  "", "update check\nsudo update install", "ver features")
+  "update rollback\tgo back to the previous firmware\n"
+  "update channel [stable|rolling|default]\tmilestones only, or every build",
+  "", "update check\nsudo update install\nsudo update channel stable", "ver features")
 H("features", "s", "variant build options",
   "features\twhat this image has\nfeatures available\tthe images a release offers this board",
   "", "", "update ver")

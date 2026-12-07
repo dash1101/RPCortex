@@ -35,4 +35,7 @@ void update_set_variant(const char *v);
 // published variants), for `features available`.
 int update_variants(void);
 
+// "stable" or "rolling": the release list this board follows (core/updchan.h).
+const char *update_channel(void);
+
 #endif  // RPC_UPDATE_H

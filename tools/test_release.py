@@ -232,5 +232,17 @@ class OnlyTheStandardImage(unittest.TestCase):
             self.assertIsNone(r.not_standard("pico", p))
 
 
+
+class StableChannel(unittest.TestCase):
+    def test_stable_list_points_at_its_own_copies(self):
+        ota = [{"name": "pico2_w", "ver": "2.0.900", "url": r.RAW + "rpcortex-v2-pico2_w.bin", "sha256": "ab"},
+               {"name": "pico_w-btc-nosd", "ver": "2.0.900", "url": r.RAW + "rpcortex-v2-pico_w-btc-nosd.bin", "sha256": "cd"}]
+        m = r.stable_manifest(ota)
+        self.assertEqual([e["url"] for e in m["packages"]],
+                         [r.RAW + "stable/rpcortex-v2-pico2_w.bin", r.RAW + "stable/rpcortex-v2-pico_w-btc-nosd.bin"])
+        self.assertEqual([e["sha256"] for e in m["packages"]], ["ab", "cd"], "same images, same hashes")
+        self.assertEqual(ota[0]["url"], r.RAW + "rpcortex-v2-pico2_w.bin", "latest.json's entries are untouched")
+        self.assertEqual(m["format"], 2)
+
 if __name__ == "__main__":
     unittest.main()

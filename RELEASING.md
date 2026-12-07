@@ -39,6 +39,23 @@ The version in `os/kernel/kernel.h` is the line and label the **next** release w
 MINOR, label); the build is added when it is cut. `tools/release.py label beta|rc|final` changes the
 label (counting release candidates automatically), and `bump minor` / `bump major "Name"` move the line.
 
+## Channels and milestones
+
+A board follows one of two release lists:
+
+- **rolling**: every release, betas and release candidates too (`releases/latest.json`).
+- **stable**: milestones only (`releases/stable.json`). Milestone 1 is the finished v2.0 "Vela II";
+  milestone 2 is v2.1, the ESP32 port, with a name of its own.
+
+A release with no label (`release.py label final`, then `cut`) is a milestone: it goes to both lists,
+and its images are copied to `releases/stable/` so the next beta does not overwrite them. Each
+milestone gets a name and a direction of its own.
+
+On a board, `update channel` shows which list it reads, and `sudo update channel stable|rolling|default`
+changes it. Left unset, a beta or rc image follows rolling and a final image follows stable, so
+testers keep getting every build and everyone else gets milestones. Changing the channel never
+installs anything; a board on stable that runs a newer beta stays on it until stable passes it.
+
 ## When a release is cut
 
 - **Every push of `main` to GitHub is a release.** Commit locally as the work happens, and when it
