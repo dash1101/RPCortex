@@ -1239,6 +1239,17 @@ if(RPC_HEAP_NEWLIB)
     target_compile_definitions(rpcortex_v2 PRIVATE RPC_HEAP_NEWLIB=1)
 else()
     target_sources(rpcortex_v2 PRIVATE ${OS_ROOT}/heap_rp2.cpp)
+    # No pico_malloc mutex around it. rheap takes its own hardware spinlock with
+    # interrupts masked for each call (heap_rp2.cpp), which already covers both
+    # cores, interrupts and newlib's direct calls. The SDK's mutex on top was
+    # redundant and wrong for this scheduler: it is held with interrupts on and
+    # no task critical section, so the preemption tick could switch a task out
+    # holding it, and the next allocation on that core spun in
+    # mutex_enter_blocking for good if its task was in a critical section. A
+    # Pico 2 W soak restarted that way: "core 0 held 15953 ms at 200017c6
+    # holding a lock", 0x200017c6 being mutex_enter_blocking, whose only
+    # callers are pico_malloc's wrappers. The newlib build keeps the mutex.
+    target_compile_definitions(rpcortex_v2 PRIVATE PICO_USE_MALLOC_MUTEX=0)
     # From this size up, blocks come from the top (rheap.h). For comparing
     # placements on a board; leave it empty for the default.
     set(RPC_HEAP_LARGE_MIN "" CACHE STRING "Blocks this size and over come from the top of the heap")
