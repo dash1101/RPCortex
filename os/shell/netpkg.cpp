@@ -30,6 +30,7 @@
 #include "netlock.h"
 #include "logring.h"
 #include "pktring.h"
+#include "lock.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -290,10 +291,16 @@ int net_pkg_tls_close(int h) { return tls_close_handle(h); }
 // --- UDP ----------------------------------------------------------------------------------
 
 #define UDP_SLOTS 4
-// Datagrams wait as lwIP's own pbufs, out of its receive pool (32 on an RP2350,
-// 18 on an RP2040). Six a socket keeps a burst from starving TCP of that pool:
-// a TLS record needs twelve in hand at once (lwipopts.h).
-#define UDP_QUEUE 6
+// Datagrams are copied out of lwIP's pbuf the moment they arrive and wait in a
+// ring of the socket's own (core/pktring.h, 4 KB from the heap while the socket
+// is open: a few full-size datagrams, dozens of small ones). Holding the pbufs
+// instead took lwIP's receive pool (32 on an RP2350, 18 on an RP2040, and a TLS
+// record needs twelve in hand at once), and reading one meant entering lwIP,
+// which moves a task on the other core over to the radio's core and back for
+// every packet. Reading from the ring takes only the brief hardware spinlock
+// around its indexes.
+#define UDP_RING_BYTES 4096
+#define UDP_REC_HDR    8          // the sender: IPv4 (host order) and port
 
 struct UdpSlot {
     bool     used;
@@ -301,10 +308,8 @@ struct UdpSlot {
     int      owner;
     struct udp_pcb *pcb;
     uint32_t rgen;
-    struct pbuf *q[UDP_QUEUE];
-    uint32_t qip[UDP_QUEUE];
-    uint16_t qport[UDP_QUEUE];
-    volatile uint8_t head, count;
+    uint8_t *mem;
+    PktRing  ring;
     uint32_t dropped;
 };
 static UdpSlot g_udp[UDP_SLOTS];
@@ -318,25 +323,50 @@ static UdpSlot *udp_of(int h) {
     return s;
 }
 
+// lwIP's context, under its lock. The copy is outside the spinlock: a reserved
+// record is invisible to the reader until it is committed.
 static void udp_on_recv(void *arg, struct udp_pcb *, struct pbuf *p, const ip_addr_t *addr, u16_t port) {
     UdpSlot *s = (UdpSlot *)arg;
-    if (!s || !s->used || s->count == UDP_QUEUE || !addr) { if (s) s->dropped++; pbuf_free(p); return; }
-    uint8_t i = (uint8_t)((s->head + s->count) % UDP_QUEUE);
-    s->q[i] = p;
-    s->qip[i] = lwip_ntohl(ip4_addr_get_u32(ip_2_ip4(addr)));
-    s->qport[i] = port;
-    s->count++;
+    uint8_t *dst = nullptr;
+    uint32_t len = p->tot_len;
+    if (s && s->used && s->mem && addr && len <= 1500) {
+        lock_hw_enter();
+        dst = pktring_reserve(&s->ring, UDP_REC_HDR + len);
+        lock_hw_exit();
+    }
+    if (!dst) { if (s) s->dropped++; pbuf_free(p); return; }
+    uint32_t ip = lwip_ntohl(ip4_addr_get_u32(ip_2_ip4(addr)));
+    memcpy(dst, &ip, 4);
+    dst[4] = (uint8_t)port; dst[5] = (uint8_t)(port >> 8); dst[6] = dst[7] = 0;
+    pbuf_copy_partial(p, dst + UDP_REC_HDR, (u16_t)len, 0);
+    pbuf_free(p);
+    lock_hw_enter();
+    pktring_commit(&s->ring, UDP_REC_HDR + len);
+    lock_hw_exit();
 }
 
-// Under the lwIP lock.
-static void udp_release(UdpSlot *s) {
+// Under the lwIP lock. `free_mem`: also give the ring back, which only the owner
+// (closing it, or gone) may do, because the owner may be reading from it.
+static void udp_release(UdpSlot *s, bool free_mem = true) {
     if (!s->used) return;
-    while (s->count) {
-        pbuf_free(s->q[s->head]);
-        s->head = (uint8_t)((s->head + 1) % UDP_QUEUE);
-        s->count--;
-    }
     if (s->pcb) { udp_recv(s->pcb, nullptr, nullptr); udp_remove(s->pcb); s->pcb = nullptr; }
+    if (!free_mem) return;
+    lock_hw_enter();
+    pktring_init(&s->ring, nullptr, 0);
+    lock_hw_exit();
+    free(s->mem);
+    s->mem = nullptr;
+    s->used = false;
+}
+
+// A slot whose pcb lwIP no longer has (the radio went down): only its memory left.
+static void udp_forget(UdpSlot *s) {
+    s->pcb = nullptr;
+    lock_hw_enter();
+    pktring_init(&s->ring, nullptr, 0);
+    lock_hw_exit();
+    free(s->mem);
+    s->mem = nullptr;
     s->used = false;
 }
 
@@ -349,12 +379,16 @@ int net_pkg_udp_open(unsigned port) {
     UdpSlot *s = nullptr;
     for (; i < UDP_SLOTS; i++) if (!g_udp[i].used) { s = &g_udp[i]; break; }
     if (!s) return -1;
+    uint8_t *mem = (uint8_t *)malloc(UDP_RING_BYTES);
+    if (!mem) return -1;
     uint16_t g = (uint16_t)((s->gen + 1) & 0x1FFF);
     memset(s, 0, sizeof *s);
     s->used = true; s->gen = g; s->owner = task_slot_index(); s->rgen = net_radio_gen();
+    s->mem = mem;
+    pktring_init(&s->ring, mem, UDP_RING_BYTES);
     s->pcb = udp_new_ip_type(IPADDR_TYPE_V4);
-    if (!s->pcb) { s->used = false; return -1; }
-    if (udp_bind(s->pcb, IP4_ADDR_ANY, (u16_t)port) != ERR_OK) { udp_remove(s->pcb); s->pcb = nullptr; s->used = false; return -1; }
+    if (!s->pcb) { udp_release(s); return -1; }
+    if (udp_bind(s->pcb, IP4_ADDR_ANY, (u16_t)port) != ERR_OK) { udp_remove(s->pcb); s->pcb = nullptr; udp_release(s); return -1; }
     udp_recv(s->pcb, udp_on_recv, s);
     return H_MAKE(H_UDP, i, s->gen);
 }
@@ -380,27 +414,25 @@ int net_pkg_udp_recv(int h, void *buf, unsigned cap, uint32_t *ip, uint16_t *por
     if (!buf || !cap) return -1;
     absolute_time_t deadline = make_timeout_time_ms(timeout_ms);
     for (;;) {
-        UdpSlot *peek = udp_of(h);
-        if (!peek) return -1;
-        if (!peek->count) {
+        UdpSlot *s = udp_of(h);
+        if (!s || !s->mem) return -1;
+        uint32_t len = 0;
+        lock_hw_enter();
+        const uint8_t *rec = s->ring.count ? pktring_peek(&s->ring, &len) : nullptr;
+        lock_hw_exit();
+        if (!rec) {
             if (!timeout_ms || past(deadline) || intr_check()) return -2;
             task_sleep_ms(2);
             continue;
         }
-        Own own;
-        if (!own.ok) return -1;
-        LwipLock lk;
-        UdpSlot *s = udp_of(h);
-        if (!s) return -1;
-        if (!s->count) continue;
-        struct pbuf *p = s->q[s->head];
-        *ip = s->qip[s->head];
-        *port = s->qport[s->head];
-        s->head = (uint8_t)((s->head + 1) % UDP_QUEUE);
-        s->count--;
-        uint16_t n = (uint16_t)(p->tot_len < cap ? p->tot_len : cap);
-        pbuf_copy_partial(p, buf, n, 0);
-        pbuf_free(p);
+        memcpy(ip, rec, 4);
+        *port = (uint16_t)(rec[4] | rec[5] << 8);
+        uint32_t n = len - UDP_REC_HDR;
+        if (n > cap) n = cap;
+        memcpy(buf, rec + UDP_REC_HDR, n);
+        lock_hw_enter();
+        pktring_pop(&s->ring);
+        lock_hw_exit();
         return (int)n;
     }
 }
@@ -411,7 +443,7 @@ int net_pkg_udp_close(int h) {
         if (h <= 0 || ((uint32_t)h & 0xE00000u) != H_UDP || H_INDEX(h) >= UDP_SLOTS) return -1;
         UdpSlot *s = &g_udp[H_INDEX(h)];
         if (!s->used || s->gen != H_GEN(h)) return -1;
-        s->pcb = nullptr; s->count = 0; s->used = false;
+        udp_forget(s);                                    // the radio took its pcb down
         return 0;
     }
     LwipLock lk;
@@ -440,10 +472,20 @@ static PktRing  g_tun_ring;
 static uint32_t g_tun_dropped;          // queue full: lwIP's packet thrown away
 uint32_t netpkg_tun_dropped(void) { return g_tun_dropped; }
 
+// lwIP's context, under its lock. The reader takes only the spinlock (it may be on
+// the other core), so the indexes are moved under that and the copy is outside it.
 static err_t tun_output(struct netif *, struct pbuf *p, const ip4_addr_t *) {
-    uint8_t *dst = p->tot_len <= g_tun_mtu ? pktring_reserve(&g_tun_ring, p->tot_len) : nullptr;
+    uint8_t *dst = nullptr;
+    if (p->tot_len <= g_tun_mtu) {
+        lock_hw_enter();
+        dst = pktring_reserve(&g_tun_ring, p->tot_len);
+        lock_hw_exit();
+    }
     if (!dst) { g_tun_dropped++; return ERR_OK; }
-    pktring_commit(&g_tun_ring, pbuf_copy_partial(p, dst, p->tot_len, 0));
+    uint32_t n = pbuf_copy_partial(p, dst, p->tot_len, 0);
+    lock_hw_enter();
+    pktring_commit(&g_tun_ring, n);
+    lock_hw_exit();
     return ERR_OK;
 }
 
@@ -456,12 +498,16 @@ static err_t tun_init(struct netif *nif) {
     return ERR_OK;
 }
 
-// Under the lwIP lock.
-static void tun_teardown(bool touch_lwip) {
-    if (!g_tun_up) return;
-    if (touch_lwip) netif_remove(&g_tun);
+// Under the lwIP lock. The interface goes; its queue stays until the owner closes
+// it (`free_mem`), because the owner reads the queue without lwIP's lock and may
+// be copying out of it right now. The radio going down takes the interface only.
+static void tun_teardown(bool touch_lwip, bool free_mem = true) {
+    if (g_tun_up && touch_lwip) netif_remove(&g_tun);
     g_tun_up = false;
+    if (!free_mem || !g_tun_mem) return;
+    lock_hw_enter();
     pktring_init(&g_tun_ring, nullptr, 0);
+    lock_hw_exit();
     free(g_tun_mem);
     g_tun_mem = nullptr;
 }
@@ -473,7 +519,7 @@ int net_pkg_tun_open(uint32_t ip, unsigned prefix, unsigned mtu) {
     Own own;
     if (!own.ok) { free(ring); return -1; }
     LwipLock lk;
-    if (g_tun_up) { free(ring); return -1; }                // one per device
+    if (g_tun_up || g_tun_mem) { free(ring); return -1; }   // one per device (and closed first)
     g_tun_mtu = (uint16_t)mtu;
     g_tun_mem = ring;
     pktring_init(&g_tun_ring, ring, TUN_RING_BYTES);
@@ -500,21 +546,21 @@ int net_pkg_tun_read(void *buf, unsigned cap, uint32_t timeout_ms) {
     if (!buf || !cap) return -1;
     absolute_time_t deadline = make_timeout_time_ms(timeout_ms);
     for (;;) {
-        if (!g_tun_up || g_tun_rgen != net_radio_gen()) return -1;
-        if (!g_tun_ring.count) {
+        if (!g_tun_up || !g_tun_mem || g_tun_rgen != net_radio_gen()) return -1;
+        uint32_t len = 0;
+        lock_hw_enter();
+        const uint8_t *p = g_tun_ring.count ? pktring_peek(&g_tun_ring, &len) : nullptr;
+        lock_hw_exit();
+        if (!p) {
             if (!timeout_ms || past(deadline) || intr_check()) return -2;
             task_sleep_ms(2);
             continue;
         }
-        Own own;
-        if (!own.ok) return -1;
-        LwipLock lk;
-        if (!g_tun_up || !g_tun_ring.count) continue;
-        uint32_t len = 0;
-        const uint8_t *p = pktring_peek(&g_tun_ring, &len);
         unsigned n = len < cap ? len : cap;
         memcpy(buf, p, n);
+        lock_hw_enter();
         pktring_pop(&g_tun_ring);
+        lock_hw_exit();
         return (int)n;
     }
 }
@@ -537,7 +583,7 @@ int net_pkg_tun_close(void) {
     Own own;
     if (!own.ok) { tun_teardown(false); return 0; }
     LwipLock lk;
-    if (!g_tun_up) return -1;
+    if (!g_tun_up && !g_tun_mem) return -1;
     tun_teardown(true);
     return 0;
 }
@@ -570,28 +616,26 @@ void netpkg_radio_down(void) {
     for (auto &s : g_tls) if (s.used) { if (s.rx) { pbuf_free(s.rx); s.rx = nullptr; }
         if (s.pcb) { altcp_arg(s.pcb, nullptr); altcp_recv(s.pcb, nullptr); altcp_err(s.pcb, nullptr); altcp_abort(s.pcb); s.pcb = nullptr; }
         s.failed = true; }
-    for (auto &s : g_udp) if (s.used) {
-        while (s.count) { pbuf_free(s.q[s.head]); s.head = (uint8_t)((s.head + 1) % UDP_QUEUE); s.count--; }
-        if (s.pcb) { udp_recv(s.pcb, nullptr, nullptr); udp_remove(s.pcb); s.pcb = nullptr; }
-    }
-    tun_teardown(true);
+    for (auto &s : g_udp) if (s.used) udp_release(&s, /*free_mem*/false);
+    tun_teardown(true, /*free_mem*/false);
 }
 
 // A task has gone: whatever it left open is closed (from task_slot_recycled).
 extern "C" void netpkg_task_ended(int slot) {
-    bool any = g_tun_up && g_tun_owner == slot;
+    bool tun_mine = (g_tun_up || g_tun_mem) && g_tun_owner == slot;
+    bool any = tun_mine;
     for (auto &s : g_tls) if (s.used && s.owner == slot) any = true;
     for (auto &s : g_udp) if (s.used && s.owner == slot) any = true;
     if (!any) return;
     Own own;
     if (!own.ok) {
         for (auto &s : g_tls) if (s.used && s.owner == slot) { s.pcb = nullptr; s.rx = nullptr; s.used = false; }
-        for (auto &s : g_udp) if (s.used && s.owner == slot) { s.pcb = nullptr; s.count = 0; s.used = false; }
-        if (g_tun_up && g_tun_owner == slot && !net_radio_is_up()) tun_teardown(false);
+        for (auto &s : g_udp) if (s.used && s.owner == slot) udp_forget(&s);
+        if (tun_mine && !net_radio_is_up()) tun_teardown(false);
         return;
     }
     LwipLock lk;
     for (auto &s : g_tls) if (s.used && s.owner == slot) tls_release(&s);
     for (auto &s : g_udp) if (s.used && s.owner == slot) udp_release(&s);
-    if (g_tun_up && g_tun_owner == slot) tun_teardown(true);
+    if (tun_mine) tun_teardown(true);
 }

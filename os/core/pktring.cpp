@@ -22,6 +22,10 @@ void pktring_init(PktRing *r, void *buf, uint32_t size) {
 uint8_t *pktring_reserve(PktRing *r, uint32_t len) {
     uint32_t need = HDR + round4(len);
     if (!r->buf || !len || need > r->size) return nullptr;
+    // Empty: start from the beginning, so a full-size packet always fits. The
+    // writer does this, never pktring_pop: a writer filling a reserved record
+    // while the reader empties the queue would have its tail moved from under it.
+    if (!r->count) { r->head = r->tail = 0; r->used = 0; }
     uint32_t end = r->size - r->tail;          // contiguous room from tail to the end
     uint32_t extra = 0;
     if (end < need) extra = end;               // skip the end, start at 0
@@ -65,5 +69,4 @@ void pktring_pop(PktRing *r) {
     if (r->head == r->size) r->head = 0;
     r->used -= need;
     r->count--;
-    if (!r->count) { r->head = r->tail = 0; r->used = 0; }
 }

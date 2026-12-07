@@ -7,7 +7,11 @@
 // full ones. A record never wraps: when the space left at the end is too short,
 // the record starts again at the beginning and the tail is marked skipped.
 //
-// Pure: no locking (the caller holds the lock its two sides share), no allocation.
+// Pure, no allocation, no locking of its own. The writer's reserve and commit and
+// the reader's peek and pop each touch the indexes and must be serialised (a
+// spinlock around each call is enough); the COPIES need no lock. A reserved
+// record is invisible until committed, and a peeked one is not reused until
+// popped, so each side copies outside the lock while the other carries on.
 #ifndef RPC_PKTRING_H
 #define RPC_PKTRING_H
 

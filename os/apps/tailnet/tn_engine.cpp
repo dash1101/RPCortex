@@ -344,6 +344,7 @@ static void discover(TnEngine *e, TnPeer *p, TnPath *t) {
 static void disco_receive(TnEngine *e, const uint8_t *pkt, uint32_t n, const TnEp *from,
                           int derp_slot, const uint8_t *derp_src) {
     if (n < 62 + 16 + 2) return;
+    if (e->servicing) { e->drop_busy++; return; }          // may need an X25519 (a new peer's key)
     TnPeer *p = tnm_peer_by_disco(e->nm, pkt + 6);
     if (!p) return;
     TnPath *t = path_of(e, p);
@@ -619,7 +620,15 @@ static void handle_data(TnEngine *e, uint8_t *m, uint32_t n, const TnEp *from, i
 
 static void wg_receive(TnEngine *e, uint8_t *m, uint32_t n, const TnEp *from, int slot, const uint8_t *dsrc) {
     if (n < 4 || m[1] || m[2] || m[3]) return;
+    // While a handshake's X25519 lets traffic through (service_hook), only data
+    // is handled: another handshake would need an X25519 of its own. The peer
+    // sends it again in five seconds.
+    if (e->servicing && m[0] != 4) { e->drop_busy++; return; }
     uint32_t t0 = now();
+    // A handshake message is copied off the receive buffer first: the traffic let
+    // through during its X25519 is read into that same buffer.
+    uint8_t hm[148];
+    if ((m[0] == 1 && n == 148) || (m[0] == 2 && n == 92)) { memcpy(hm, m, n); m = hm; }
     switch (m[0]) {
     case 1: handle_initiation(e, m, n, from, slot, dsrc); break;
     case 2: handle_response(e, m, n); break;
@@ -697,11 +706,14 @@ static void send_ip(TnEngine *e, uint8_t *pkt, uint32_t n) {
     if (!p) { e->dropped_noroute++; return; }
     uint32_t ihl = (uint32_t)(pkt[0] & 15) * 4;
     if (pkt[9] == 17 && n >= ihl + 8) flow_note(e, dst, be16(pkt + ihl), be16(pkt + ihl + 2));
-    TnSess *s = sess_get(e, p->key);
+    // During a handshake's X25519 (service_hook) nothing new is started: no session
+    // made (that could reuse the one being shaken hands on), no handshake begun.
+    TnSess *s = e->servicing ? sess_find(e, p->key) : sess_get(e, p->key);
+    if (!s) { e->drop_busy++; return; }
     if (keypair_usable(s->cur)) {
         wg_send_data(e, p, s, pkt, n);
         // REKEY_AFTER_TIME: the initiator renews before the keys run out.
-        if (s->cur.initiator && after(now(), s->cur.created + 120000)) start_handshake(e, p, s);
+        if (s->cur.initiator && after(now(), s->cur.created + 120000) && !e->servicing) start_handshake(e, p, s);
         return;
     }
     // No keys yet: keep the packet (the newest two) and shake hands.
@@ -712,7 +724,7 @@ static void send_ip(TnEngine *e, uint8_t *pkt, uint32_t n) {
     q->peer = peer_index(e, p);
     q->len = (uint16_t)n;
     memcpy(q->pkt, pkt, n);
-    start_handshake(e, p, s);
+    if (!e->servicing) start_handshake(e, p, s);
 }
 
 // --- STUN -----------------------------------------------------------------------------------
@@ -825,6 +837,27 @@ int tne_endpoints(TnEngine *e, char eps[][24], int *types, int max) {
 }
 
 // --- the outside world calls these ----------------------------------------------------------
+
+// The X25519 yield hook: serve data packets in the middle of a handshake's
+// arithmetic (tn_crypto.h). Not re-entered, and the gap between two services is
+// kept for `status -v`.
+static void service_hook(void *ctx) {
+    TnEngine *e = (TnEngine *)ctx;
+    if (e->servicing || !e->service_cb) return;
+    uint32_t t = fw_millis();
+    if (e->last_service && t - e->last_service > e->gap_max) e->gap_max = t - e->last_service;
+    e->servicing = true;
+    e->service_cb(e->service_ctx);
+    e->servicing = false;
+    e->last_service = fw_millis();
+}
+
+void tne_set_service(TnEngine *e, void (*cb)(void *), void *ctx) {
+    e->service_cb = cb;
+    e->service_ctx = ctx;
+    tn_x25519_yield = cb ? service_hook : nullptr;
+    tn_x25519_yield_ctx = cb ? e : nullptr;
+}
 
 void tne_init(TnEngine *e, TnNetmap *nm) {
     TnNetmap *keep = nm;

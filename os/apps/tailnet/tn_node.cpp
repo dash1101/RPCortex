@@ -174,6 +174,28 @@ static void apply_map(TnNode *n) {
     if (n->phase != TNP_RUNNING && n->nm.have_self) n->phase = TNP_RUNNING;
 }
 
+// Called from inside a handshake's X25519 (tne_set_service): move the data packets
+// waiting on the UDP socket and the tunnel, so a rekey is not a third of a second
+// with nothing moving. A buffer of its own: whatever the handshake came in on
+// may still be in use by it.
+static void service(void *ctx) {
+    TnNode *n = (TnNode *)ctx;
+    TnEngine *e = &n->eng;
+    static uint8_t buf[TN_MTU + 64];
+    for (int k = 0; k < 4 && e->udp >= 0; k++) {
+        FwAddr from;
+        int r = fw_udp_recv(e->udp, buf, sizeof buf, &from, 0);
+        if (r <= 0) break;
+        TnEp ep{from.ip, from.port};
+        tne_udp_packet(e, buf, (uint32_t)r, &ep);
+    }
+    for (int k = 0; k < 4 && n->tun_open; k++) {
+        int r = fw_tun_read(buf, sizeof buf, 0);
+        if (r <= 0) break;
+        tne_tun_packet(e, buf, (uint32_t)r);
+    }
+}
+
 void tnn_run(TnNode *n) {
     TnEngine *e = &n->eng;
     n->ctl.nm = &n->nm;
@@ -186,6 +208,7 @@ void tnn_run(TnNode *n) {
     tn_x25519_base(e->disco_pub, e->disco_priv);
     memcpy(n->ctl.disco_pub, e->disco_pub, 32);
     tne_init(e, &n->nm);
+    tne_set_service(e, service, n);
     e->derp_tls = !n->plain_derp;
     e->home = 0;
     e->self_ip = 0;
@@ -276,6 +299,7 @@ void tnn_run(TnNode *n) {
         if (n->ping_req) { tne_ping(e, n->ping_req); n->ping_req = 0; }
         tne_tick(e);
         took(n, "timers", t);
+        tne_served(e, now());
         if (!n->heap_up && n->tun_open) n->heap_up = fw_heap_free();
         if (!n->heap_relay && tnd_ready(&e->derp[0])) n->heap_relay = fw_heap_free();
         if (e->endpoints_dirty && n->ctl.fd > 0 && n->phase == TNP_RUNNING) {
@@ -293,6 +317,7 @@ void tnn_run(TnNode *n) {
         // cheap; at 3 ms a ping across the LAN measured 3 ms at best.
         if (!busy) fw_task_sleep_ms(1);
     }
+    tne_set_service(e, nullptr, nullptr);
     tnc_close(&n->ctl);
     tnd_close(&e->derp[0]);
     tnd_close(&e->derp[1]);

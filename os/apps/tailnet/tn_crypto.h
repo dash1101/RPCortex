@@ -32,6 +32,13 @@
 // is all zeros (a low-order point: the peer sent something it should not have).
 int  tn_x25519(uint8_t out[32], const uint8_t scalar[32], const uint8_t point[32]);
 void tn_x25519_base(uint8_t pub[32], const uint8_t priv[32]);
+// Called sixteen times during each X25519, when set. An X25519 takes about 110
+// ms in a package built for the Cortex-M0+, and a WireGuard handshake does up to
+// four: without this, every packet waits behind them. The hook may move other
+// traffic, but must not start another X25519 (tn_engine.cpp's service hook
+// handles data packets only).
+extern void (*tn_x25519_yield)(void *ctx);
+extern void *tn_x25519_yield_ctx;
 // A fresh private key from the hardware random source, clamped.
 void tn_keygen(uint8_t priv[32]);
 

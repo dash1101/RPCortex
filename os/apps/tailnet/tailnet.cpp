@@ -224,9 +224,11 @@ static int cmd_status(bool verbose) {
     fw_printf("  static   %lu bytes of state (node %lu)\n", (unsigned long)sizeof(g_node), (unsigned long)sizeof(g_node));
     fw_printf("  shakes   %lu done, %lu given up, slowest message %lu ms\n", (unsigned long)e->hs_done,
               (unsigned long)e->hs_failed, (unsigned long)e->hs_ms_max);
-    fw_printf("  dropped  no keys %lu, replay %lu, decrypt %lu, handshake %lu, waiting %lu, no path %lu\n",
+    fw_printf("  dropped  no keys %lu, replay %lu, decrypt %lu, handshake %lu, waiting %lu, no path %lu, busy %lu\n",
               (unsigned long)e->drop_nokey, (unsigned long)e->drop_replay, (unsigned long)e->drop_decrypt,
-              (unsigned long)e->drop_hs, (unsigned long)e->drop_pending, (unsigned long)e->drop_nopath);
+              (unsigned long)e->drop_hs, (unsigned long)e->drop_pending, (unsigned long)e->drop_nopath,
+              (unsigned long)e->drop_busy);
+    fw_printf("  served   the longest the data path waited during a handshake: %lu ms\n", (unsigned long)e->gap_max);
     fw_printf("  loop     longest turn %lu ms (%s, %lu s ago)\n", (unsigned long)n->loop_max_ms,
               n->loop_max_what[0] ? n->loop_max_what : "-", (unsigned long)((fw_millis() - n->loop_max_at) / 1000));
     fw_printf("  map      %lu messages, %lu keep-alives, %lu endpoint updates; relay %lu in, %lu out\n",

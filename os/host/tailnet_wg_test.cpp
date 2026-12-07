@@ -193,6 +193,50 @@ int main() {
     run();
     ck(g_tun[1].size() == n0 + 1, "and traffic carries on over the new keys");
 
+    // A handshake's X25519s let data through (tne_set_service): B handles a new
+    // initiation from A, and A's data packet, queued behind it, is delivered while
+    // B's arithmetic runs; a second handshake message arriving then is put off.
+    {
+        g_ms += 1000;
+        uint8_t init2[148];
+        TnSess *sa = nullptr;
+        for (auto &x : g_e[0].sess) if (x.used) sa = &x;
+        tne_wg_initiation(&g_e[0], sa, pub[1], init2);
+        auto data = ip(tip[0], tip[1], 1, 0, 0);
+        g_sender = 0;
+        tne_tun_packet(&g_e[0], data.data(), (uint32_t)data.size());
+        Wire queued = g_wire.back();
+        g_wire.clear();
+        static Wire s_data;
+        static uint8_t s_init[148];
+        s_data = queued;
+        memcpy(s_init, init2, 148);
+        static int served_data, served_calls;
+        served_data = served_calls = 0;
+        tne_set_service(&g_e[1], [](void *) {
+            served_calls++;
+            if (served_calls == 1) {
+                size_t before = g_tun[1].size();
+                tne_udp_packet(&g_e[1], s_data.p.data(), (uint32_t)s_data.p.size(), &s_data.from);
+                served_data = (int)(g_tun[1].size() - before);
+                TnEp from{kAddr[0], 41641};
+                tne_udp_packet(&g_e[1], s_init, 148, &from);       // a handshake meanwhile
+            }
+        }, nullptr);
+        uint32_t hs1 = g_e[1].hs_done, busy0 = g_e[1].drop_busy;
+        g_sender = 1;
+        TnEp from{kAddr[0], 41641};
+        tne_udp_packet(&g_e[1], init2, 148, &from);
+        tne_set_service(&g_e[1], nullptr, nullptr);
+        ck(served_calls >= 3, "the handshake's X25519s offered the data path several turns");
+        ck(served_data == 1, "a data packet queued behind the handshake was delivered during it");
+        ck(g_e[1].drop_busy == busy0 + 1, "a handshake message arriving then was put off, not handled inside");
+        ck(g_e[1].hs_done == hs1 + 1, "and the handshake itself completed");
+        g_wire.clear();
+        sa->hs.active = false;           // the response it would have sent is not delivered here
+        n0 += (size_t)served_data;
+    }
+
     // After REJECT_AFTER_TIME with no traffic, old keys are not used.
     g_ms += 200000;
     size_t w = g_wire.size();

@@ -165,9 +165,15 @@ static void x25519_core(fe xs[5], const uint8_t scalar[32], const fe x1) {
         swap = doswap;
         ladder_part1(xs);
         ladder_part2(xs, x1);
+        // Sixteen times per operation (every 16 of the 256 steps), the caller
+        // may serve its traffic: see tn_x25519_yield in tn_crypto.h.
+        if (tn_x25519_yield && (i & 15) == 0) tn_x25519_yield(tn_x25519_yield_ctx);
     }
     condswap(x2, x3, swap);
 }
+
+void (*tn_x25519_yield)(void *) = nullptr;
+void *tn_x25519_yield_ctx = nullptr;
 
 int tn_x25519(uint8_t out[32], const uint8_t scalar[32], const uint8_t point[32]) {
     fe x1;

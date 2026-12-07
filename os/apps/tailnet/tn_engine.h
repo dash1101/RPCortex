@@ -118,6 +118,13 @@ struct TnEngine {
     uint8_t   spare_e[32], spare_pub[32];   // the next handshake's ephemeral key, made ahead
     bool      spare_ok;
     uint32_t  last_packet;
+    // Traffic served during an X25519 (tne_set_service): the node's callback reads
+    // what is waiting on the UDP socket and the tunnel and hands it back here.
+    void    (*service_cb)(void *);
+    void     *service_ctx;
+    bool      servicing;
+    uint32_t  drop_busy;               // a handshake or disco message arriving meanwhile
+    uint32_t  last_service, gap_max;   // the longest the data path was not served
     char      last_err[80];
     char      last_refused[48];        // the last packet the filter dropped, for `status`
 };
@@ -129,6 +136,10 @@ void tne_tun_packet(TnEngine *e, uint8_t *pkt, uint32_t n);
 void tne_udp_packet(TnEngine *e, uint8_t *pkt, uint32_t n, const TnEp *from);
 void tne_derp_packet(TnEngine *e, int slot, const uint8_t src[32], uint8_t *pkt, uint32_t n);
 void tne_tick(TnEngine *e);
+// Let `cb` move data packets while a handshake's X25519 runs (null: off).
+void tne_set_service(TnEngine *e, void (*cb)(void *), void *ctx);
+// The loop calls this every turn, so a handshake's pause is measured from there.
+inline void tne_served(TnEngine *e, uint32_t now_ms) { e->last_service = now_ms; }
 // Choose the home relay (lowest STUN round trip) and connect. 0 or -1.
 int  tne_pick_home(TnEngine *e);
 // The endpoints to tell the control server about: "a.b.c.d:port" strings and types.

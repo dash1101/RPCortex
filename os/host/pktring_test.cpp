@@ -55,6 +55,22 @@ int main() {
         while (!model.empty()) { model.pop_front(); pktring_pop(&r); }
         ck(r.count == 0 && r.used == 0 && pktring_reserve(&r, 1280), "an emptied ring takes a full-size packet");
     }
+    {
+        // The two sides interleaved as on two cores: the writer has reserved a
+        // record and is still copying when the reader takes the last one queued.
+        PktRing q;
+        pktring_init(&q, mem, 6144);
+        uint8_t *a = pktring_reserve(&q, 1000); memset(a, 1, 1000); pktring_commit(&q, 1000);
+        uint8_t *b = pktring_reserve(&q, 1200);
+        uint32_t len = 0;
+        const uint8_t *p = pktring_peek(&q, &len);
+        ck(p && len == 1000 && p[999] == 1, "the reader sees the committed packet, not the reserved one");
+        pktring_pop(&q);
+        memset(b, 2, 1200);
+        pktring_commit(&q, 1200);
+        p = pktring_peek(&q, &len);
+        ck(p && len == 1200 && p[0] == 2 && p[1199] == 2, "a record reserved before the queue emptied arrives intact");
+    }
     PktRing r;
     pktring_init(&r, mem, 64);
     ck(!pktring_reserve(&r, 61) && pktring_reserve(&r, 60), "a packet larger than the ring is refused");
