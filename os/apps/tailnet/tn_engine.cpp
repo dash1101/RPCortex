@@ -487,6 +487,10 @@ static void deliver(TnEngine *e, TnPeer *p, uint8_t *pkt, uint32_t n) {
     }
     if (!owns || dst != e->self_ip) { e->dropped_noroute++; return; }
     uint8_t proto = pkt[9];
+    // TSMP (IP protocol 99) is Tailscale's own message protocol between nodes
+    // (pings, disco-key advertisements around handshakes): nothing for the device's
+    // IP stack, and not something the filter refused.
+    if (proto == 99) return;
     const uint8_t *l4 = pkt + ihl;
     uint32_t l4n = tot - ihl;
     bool ok = false;
@@ -510,7 +514,14 @@ static void deliver(TnEngine *e, TnPeer *p, uint8_t *pkt, uint32_t n) {
     } else if (proto == 17 && l4n >= 8) {
         ok = tnm_allows(e->nm, src, dst, 17, be16(l4 + 2)) || flow_known(e, src, be16(l4 + 2), be16(l4));
     }
-    if (!ok) { e->dropped_filter++; return; }
+    if (!ok) {
+        e->dropped_filter++;
+        char a[16];
+        tn_fmt_ip(src, a);
+        snprintf(e->last_refused, sizeof e->last_refused, "proto %u from %s port %u", (unsigned)proto, a,
+                 (proto == 6 || proto == 17) && l4n >= 4 ? (unsigned)be16(l4 + 2) : 0u);
+        return;
+    }
     fw_tun_write(pkt, tot);
 }
 

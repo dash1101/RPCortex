@@ -23,7 +23,7 @@ endorsed by Tailscale Inc.
 
 | Board | Can it run tailnet | Why |
 |---|---|---|
-| Pico 2 W | **Yes**: the target | 520 KB of RAM, about 184 KB of it free at idle; the package, a TLS connection to a DERP relay (about 45 KB while it shakes hands, about 20 KB after) and the WireGuard state fit with room left for an SSH session. |
+| Pico 2 W | **Yes**: the target | 520 KB of RAM, 232 KB of it free at idle. With the node running on tailscale.com (a TLS relay connection, nine peers) 87 KB stay free, enough for SSH sessions over the tailnet (measured below). |
 | Pico W | **No** | A 96 KB heap with about 71 KB free at idle, no flash slot for packages on an RP2040 (the code is copied into RAM), and a DERP relay needs TLS. The package's code plus one TLS handshake is more than the board has. The calls exist in its image, because the package ABI is the same table everywhere, and fail the way they fail with no network. |
 | Pico 2, Pico | No | No radio, so no IP stack in the image and no SSH server for a tailnet to reach. See "Boards without Wi-Fi" below for what can be done from the computer they are plugged into. |
 | ESP32-S3 | Not yet | The port does not load native packages yet (`pkg` refuses an ARM package there). Its network layer is the same lwIP, so the firmware half below carries over; the package needs an Xtensa build once native packages run there. |
@@ -179,15 +179,34 @@ package stays loaded while a task it started is running.
 
 ## Memory and flash
 
-Measured on a Pico 2 W unless marked as an estimate; see "Measurements" at the end.
+Measured on a Pico 2 W (firmware build 869, December 2026), at its console:
 
-| | Size |
-|---|---|
-| Package code (resident: an RP2350 package not in the flash slot is copied to RAM) | estimate 45 to 55 KB |
-| Package static data: peers, sessions, buffers | estimate 16 KB |
-| DERP TLS connection, steady / during the handshake | about 20 KB / 45 KB (`httptransport.cpp`'s measured figure for a handshake) |
-| Control connection | plain TCP: lwIP's buffers only |
-| Firmware flash for the new calls | measured per board below |
+| | Free | Largest block |
+|---|---|---|
+| Idle, tailnet not loaded | 232 KB | 200 KB |
+| Node running, local Headscale (relay over plain HTTP) | 96 KB | 60 KB |
+| ... with an SSH session to it over the relay | 102 KB | 57 KB |
+| Node running on tailscale.com: TLS relay connection, 9 peers in the map | 87 KB | 41 KB |
+
+Where the 136 KB goes on the Headscale line: the package, 45 KB of code and 55 KB of
+data (its tables and buffers are static: the map, 32 peers, 8 WireGuard sessions,
+the control connection's two 4 KB record buffers); the node's task, 8 KB of its own
+plus the 8 KB every package call may use; the tunnel's queue in the firmware, 8
+packets of 1280 bytes; the rest is lwIP's connections. The TLS connection to a
+tailscale.com relay adds about 10 KB once its handshake is over. The package is
+built PIC, so on a board whose flash slot is free (no Nova D1) its code runs from
+flash and the figures above improve by 45 KB.
+
+The cryptography, measured on the board with `tailnet bench` (Cortex-M0+ code
+under the sandbox, as every package runs): X25519 110 ms, ChaCha20-Poly1305 965
+KB/s on 1400-byte packets, BLAKE2s 1138 KB/s. A WireGuard handshake is four X25519
+operations on each side, so about half a second, once every two minutes per active
+peer; the data path is far faster than the Wi-Fi link it rides on.
+
+Firmware flash for the new calls (`shell/netpkg.cpp`): 4.1 KB of code and 505
+bytes of static RAM on the Pico 2 W (23 KB left in its 1020 KB slot). The Pico W
+leaves the `tunnel` feature out of its standard image (7 KB left); with it, 3 KB.
+The Pico and Pico 2 carry only the stand-ins.
 
 ## State and secrets
 

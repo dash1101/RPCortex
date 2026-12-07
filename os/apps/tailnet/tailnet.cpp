@@ -200,6 +200,7 @@ static int cmd_status() {
               (unsigned long)n->eng.rx_wg, (unsigned long)n->eng.rx_direct, (unsigned long)n->eng.rx_derp,
               (unsigned long)n->eng.tx_wg, (unsigned long)n->eng.dropped_filter);
     if (n->eng.last_err[0]) fw_printf("  last     %s\n", n->eng.last_err);
+    if (n->eng.last_refused[0]) fw_printf("  refused  %s (the tailnet's access rules)\n", n->eng.last_refused);
     for (auto &p : n->nm.peers) {
         if (!p.used) continue;
         char path[48];

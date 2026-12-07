@@ -101,6 +101,7 @@ struct TnEngine {
     uint32_t  rx_wg, tx_wg, rx_direct, tx_direct, rx_derp, tx_derp, dropped_filter, dropped_noroute;
     uint32_t  hs_done, hs_failed;
     char      last_err[80];
+    char      last_refused[48];        // the last packet the filter dropped, for `status`
 };
 
 void tne_init(TnEngine *e, TnNetmap *nm);
