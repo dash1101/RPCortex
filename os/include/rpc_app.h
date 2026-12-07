@@ -63,6 +63,19 @@ typedef struct {
 // share state in memory with nothing running. Costs its RAM for the whole
 // uptime, so only when that is really needed.
 #define RPC_APP_F_RESIDENT  0x2u
+// A driver (API 1.34): the package puts a kind of device at the OS's service (a
+// display, a sensor), and `driver` lists it under its class, which is the four
+// bits RPC_APP_DRIVER_CLASS sets. It registers a command with its own name that
+// takes `start [key=value ...]` and `stop`, which is how `driver use` and the boot
+// start it (PACKAGES.md, "Drivers"). Older firmware ignores both.
+#define RPC_APP_F_DRIVER    0x4u
+#define RPC_APP_DRIVER_CLASS(c)  ((((uint32_t)(c)) & 0xfu) << 16)
+#define RPC_APP_DRIVER_CLASS_OF(flags)  (((flags) >> 16) & 0xfu)
+#define RPC_DRIVER_DISPLAY  1      // fw_display_*: the display hub
+#define RPC_DRIVER_SENSOR   2      // reserved: readings (temperature, motion...)
+#define RPC_DRIVER_INPUT    3      // reserved: keys, encoders, touch
+#define RPC_DRIVER_RADIO    4      // reserved: sub-GHz, LoRa, NFC
+#define RPC_DRIVER_STORAGE  5      // reserved: cards and other block devices
 
 #define RPC_APP_MAGIC 0x52504341u   // 'RPCA'
 

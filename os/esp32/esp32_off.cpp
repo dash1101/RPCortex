@@ -42,11 +42,26 @@ void power_register(void) {
 // nothing is ever waiting for a reboot.
 bool update_images(UpdateImageFn, void *, bool) { not_yet(0, nullptr); return false; }
 bool update_fetch_pending(const RepoEntry *, const char *) { return not_yet(0, nullptr) == 0; }
-bool update_fetch_file(const RepoEntry *, const char *) { return not_yet(0, nullptr) == 0; }
 bool update_can_download_image(void) { return false; }
 bool update_pending_get(char *, unsigned, char *, unsigned) { return false; }
 void update_pending_cancel(void) {}
 void update_pending_apply(void) {}
+
+// The display (shell/display.cpp) listens to the console through the Pico SDK's
+// stdio drivers, which this port does not have; the command says so.
+void display_register(void) {
+    static const Command c{"display", "the display: which driver, the console on it, test", not_yet,
+                           nullptr};
+    cmd_register(&c);
+}
+void display_boot(void) {}
+// Drivers are packages, which this port does not load yet (ESP32.md).
+void driver_register(void) {
+    static const Command c{"driver", "drivers by class: list, install, use, and scan for hardware",
+                           not_yet, nullptr, LEVEL_USER, FORMS_DRIVER};
+    cmd_register(&c);
+}
+void driver_boot(void) {}
 
 // --- boot hooks main.cpp calls ----------------------------------------------------
 // Nothing to report: there are no over-the-air updates here yet.

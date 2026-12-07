@@ -1071,6 +1071,36 @@ bool pkg_installed_version(const char *name, char *out, unsigned cap) {
 
 void pkg_init(void) { storage_mkdir(PKG_DIR); }   // no-op if it already exists
 
+// --- for `driver` (driver.cpp): which installed packages are what ----------------
+
+struct EachCtx { PkgEachFn cb; void *ctx; };
+static void each_cb(void *ctx, const char *name, const char *version) {
+    EachCtx *e = (EachCtx *)ctx;
+    e->cb(e->ctx, name, version);
+}
+
+void pkg_each_installed(PkgEachFn cb, void *ctx) {
+    char *buf = (char *)malloc(IDX_BUF);
+    if (!buf) return;
+    uint32_t n = storage_read_file(PKG_INDEX, (uint8_t *)buf, IDX_BUF - 1);
+    buf[n] = 0;
+    EachCtx e{cb, ctx};
+    pkgindex_walk(buf, n, each_cb, &e);
+    free(buf);
+}
+
+bool pkg_peek_header(const char *name, RpcAppHeader *out) {
+    char path[40]; pkg_path(name, path, sizeof(path));
+    AppSource src; void *h = nullptr;
+    if (!storage_open_source(path, &src, &h)) return false;
+    LoadResult rc;
+    { LoaderGuard parse; rc = app_peek(src, out); }
+    storage_close_source(h);
+    return rc == LOAD_OK;
+}
+
+bool pkg_uninstall(const char *name) { return pkg_remove(name); }
+
 int pkg_repo_command(int argc, char **argv);   // pkgrepo.cpp
 
 static int cmd_pkg(int argc, char **argv) {

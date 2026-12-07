@@ -17,6 +17,9 @@ static void ck(bool ok, const char *what) {
 
 struct Case { FeatMask mask; const char *tag; };
 
+// Modules (FM rows) are packages, not part of an image's set: not read here.
+#define FM(...)
+
 #define FT(n, al, ti, tg, rq, cn, sd, in, fl, rm, ft) {n, al, ti, tg, rq, cn, sd, in, fl, rm, ft},
 #define FC(m, t) {m, t},
 

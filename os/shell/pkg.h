@@ -8,6 +8,8 @@
 #ifndef RPC_PKG_H
 #define RPC_PKG_H
 
+#include "rpc_app.h"
+
 void pkg_init(void);              // ensure /pkg exists; call once at startup
 void pkg_load_installed(void);    // load every installed package (boot)
 // Install from a file. `quiet` suppresses the success line, for the first-boot
@@ -31,5 +33,13 @@ bool pkg_install_file(const char *file, bool quiet, bool consume = false);
 bool pkg_installed_version(const char *name, char *out, unsigned cap);
 
 void pkg_register(void);          // register the `pkg` command
+
+// For `driver` (driver.cpp): every installed package, by name and version; the
+// header of one (its flags say whether it is a driver, and of what class); and
+// removing one, as `pkg remove` does.
+typedef void (*PkgEachFn)(void *ctx, const char *name, const char *version);
+void pkg_each_installed(PkgEachFn cb, void *ctx);
+bool pkg_peek_header(const char *name, RpcAppHeader *out);
+bool pkg_uninstall(const char *name);
 
 #endif  // RPC_PKG_H

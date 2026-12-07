@@ -65,6 +65,7 @@ void swap_boot(void);
 void blelink_boot(void);
 void network_lock_boot(void);
 void display_boot(void);
+void driver_boot(void);
 bool safeboot_consume(char *staged, uint32_t cap);
 int  shell_run_line_now(char *line);
 bool crashlog_save(const BlackBox *bb);
@@ -149,6 +150,9 @@ static int shell_task(void *) {
         // The Bluetooth link, if it was left on; never in a maintenance boot either.
         blelink_boot();
         // The console on the display, if it was left on.
+        // The driver chosen for each class (`driver use`), then the console mirror,
+        // which shows on the display driver started here.
+        driver_boot();
         display_boot();
     }
 

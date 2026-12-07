@@ -113,7 +113,6 @@ add_executable(rpcortex_v2
     ${OS_ROOT}/core/svcpolicy.cpp
     ${OS_ROOT}/core/powerpolicy.cpp
     ${OS_ROOT}/core/framebuf.cpp
-    ${OS_ROOT}/core/disphub.cpp
     ${OS_ROOT}/core/task.cpp
     ${OS_ROOT}/core/latency.cpp
     ${OS_ROOT}/core/lock.cpp
@@ -157,7 +156,6 @@ add_executable(rpcortex_v2
     ${OS_ROOT}/shell/fs.cpp
     ${OS_ROOT}/shell/link.cpp
     ${OS_ROOT}/shell/netlock.cpp
-    ${OS_ROOT}/shell/display.cpp
     ${OS_ROOT}/shell/apps.cpp
     ${OS_ROOT}/shell/pkg.cpp
     ${OS_ROOT}/shell/pkgrepo.cpp
@@ -214,6 +212,8 @@ add_executable(rpcortex_v2
 set_source_files_properties(
     ${OS_ROOT}/core/ed25519.cpp ${OS_ROOT}/core/sha512.cpp ${OS_ROOT}/core/relsig.cpp
     ${OS_ROOT}/core/updchan.cpp ${OS_ROOT}/core/featset.cpp ${OS_ROOT}/shell/featurescmd.cpp
+    ${OS_ROOT}/shell/driver.cpp ${OS_ROOT}/shell/display.cpp
+    ${OS_ROOT}/core/disphub.cpp
     PROPERTIES COMPILE_OPTIONS -Os)
 # help runs at typing speed and walks a table: small beats fast there too.
 set_source_files_properties(${OS_ROOT}/shell/help.cpp PROPERTIES COMPILE_OPTIONS -Os)
@@ -257,7 +257,7 @@ target_include_directories(rpcortex_v2 PRIVATE
 set(RPC_FEATURE_OPTIONS
     RPC_FEATURE_WIFI RPC_FEATURE_BLUETOOTH RPC_FEATURE_BT_CLASSIC RPC_FEATURE_BT_AUDIO
     RPC_SSH RPC_FEATURE_TUNNEL RPC_FEATURE_SD
-    RPC_FEATURE_PERIPHERALS RPC_FEATURE_TABS RPC_DEV_PACKAGES)
+    RPC_FEATURE_PERIPHERALS RPC_FEATURE_TABS RPC_FEATURE_DRIVERS RPC_DEV_PACKAGES)
 set(_rpc_given "")
 foreach(_opt ${RPC_FEATURE_OPTIONS})
     if(DEFINED ${_opt})
@@ -362,6 +362,18 @@ if(RPC_FEATURE_TABS)
     target_sources(rpcortex_v2 PRIVATE ${RPC_TABS_SOURCES})
 else()
     target_sources(rpcortex_v2 PRIVATE ${OS_ROOT}/shell/tabs_off.cpp ${OS_ROOT}/shell/swappage_off.cpp)
+endif()
+# Drivers (shell/display.cpp, shell/driver.cpp): the display hub driver packages
+# attach to, the `driver` command and its I2C scan. Without them drivers_off.cpp
+# keeps both commands and the fw_display_* calls, which answer "no display".
+set(RPC_DRIVERS_SOURCES
+    ${OS_ROOT}/shell/display.cpp
+    ${OS_ROOT}/shell/driver.cpp
+    ${OS_ROOT}/core/disphub.cpp)
+if(RPC_FEATURE_DRIVERS)
+    target_sources(rpcortex_v2 PRIVATE ${RPC_DRIVERS_SOURCES})
+else()
+    target_sources(rpcortex_v2 PRIVATE ${OS_ROOT}/shell/drivers_off.cpp)
 endif()
 
 if(RPC_FEATURE_PERIPHERALS)
@@ -831,7 +843,7 @@ if(RPC_SSH)
 else()
     set(_rpc_has_SSH 0)
 endif()
-foreach(_f WIFI BLUETOOTH BT_CLASSIC BT_AUDIO SD PERIPHERALS TABS)
+foreach(_f WIFI BLUETOOTH BT_CLASSIC BT_AUDIO SD PERIPHERALS TABS DRIVERS)
     if(RPC_FEATURE_${_f})
         set(_rpc_has_${_f} 1)
     else()
@@ -871,6 +883,7 @@ target_compile_definitions(rpcortex_v2 PRIVATE
     RPC_HAS_SD=${_rpc_has_SD}
     RPC_HAS_PERIPHERALS=${_rpc_has_PERIPHERALS}
     RPC_HAS_TABS=${_rpc_has_TABS}
+    RPC_HAS_DRIVERS=${_rpc_has_DRIVERS}
     RPC_CAN_WIFI=${RPC_CAN_WIFI}
     RPC_CAN_BLUETOOTH=${RPC_CAN_BLUETOOTH}
     RPC_CAN_BT_CLASSIC=${RPC_CAN_BT_CLASSIC}
@@ -880,6 +893,7 @@ target_compile_definitions(rpcortex_v2 PRIVATE
     RPC_CAN_SD=${RPC_CAN_SD}
     RPC_CAN_PERIPHERALS=${RPC_CAN_PERIPHERALS}
     RPC_CAN_TABS=${RPC_CAN_TABS}
+    RPC_CAN_DRIVERS=${RPC_CAN_DRIVERS}
     RPC_STD_SSH=${RPC_STD_SSH}
     RPC_FEATURES="${_rpc_list}"
     RPC_IMAGE_VARIANT="${_rpc_variant}")
@@ -1074,6 +1088,15 @@ else()
 endif()
 target_compile_definitions(rpcortex_v2 PRIVATE RPC_FW_RESERVE=${RPC_FW_RESERVE})
 file(WRITE ${CMAKE_BINARY_DIR}/fw_reserve.txt "${RPC_FW_RESERVE}")
+# Whether this board's filesystem can hold a firmware image at all. The Pico W's
+# 384 KB cannot hold its 830 KB image, so it never downloads one (`update install`
+# and `features add` name the .uf2 to flash instead) and the code that would is
+# left out: on the board with the least room that is about 1.5 KB.
+if(PICO_BOARD STREQUAL "pico_w")
+    target_compile_definitions(rpcortex_v2 PRIVATE RPC_OTA_IMAGES=0)
+else()
+    target_compile_definitions(rpcortex_v2 PRIVATE RPC_OTA_IMAGES=1)
+endif()
 
 # --- flash slots that packages RUN from --------------------------------------
 #
@@ -1499,6 +1522,9 @@ rpc_add_app(wasm GC C_SOURCES ${RPC_WAMR_SOURCES} FLAGS ${RPC_WAMR_FLAGS}
 rpc_add_app(nativebench)
 # The first display driver (PACKAGES.md, "The display"): resident, with a task.
 rpc_add_app(oled)
+# The I2C scan behind `driver scan` (core/pnp.cpp, its table of chips): a package,
+# so the table is updated from the repository rather than with the firmware.
+rpc_add_app(pnp)
 # novad1 is the package task #93 exists for: 114 KB of read-only half, more than
 # the 89 KB largest free block a booted board has, so it cannot be loaded onto a
 # running device. Built PIC, that half is a position-independent blob for a flash

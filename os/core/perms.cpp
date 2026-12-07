@@ -22,6 +22,9 @@ bool perms_reg_key_system(const char *key) {
         "System.NetworkLock",   // `network off`: a reg set must not be the way round it
         "Alias.",               // expanded in everyone's shell, root's included
         "Pkg.Repos",            // where `sudo pkg install` fetches from
+        "Driver.",              // the driver started for a class at every boot
+        "Board.",               // the pins a board profile names: `driver scan` probes them
+        "Update.Pending",       // the image the next reboot writes over the firmware
     };
     for (const char *p : kSystem)
         if (starts(key, p)) return true;

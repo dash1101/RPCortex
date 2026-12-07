@@ -988,6 +988,10 @@ extern "C" int fw_i2c_read(unsigned bus, unsigned addr, void *buf,
                                i2c_timeout_us(len));
 }
 
+// For `driver scan` (shell/driver.cpp): whether something has the block set up,
+// so a scan uses it as it is rather than setting it up again under a driver.
+bool api_i2c_in_use(unsigned bus) { return bus < 2 && g_i2c_ready[bus]; }
+
 extern "C" int fw_i2c_deinit(unsigned bus) {
     i2c_inst_t *i = i2c_of(bus);
     if (!i || !g_i2c_ready[bus]) return -1;

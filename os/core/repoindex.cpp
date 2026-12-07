@@ -145,6 +145,7 @@ uint32_t repo_walk(const char *json, uint32_t len, RepoEntryFn cb, void *ctx) {
             // offered to runs.
             else if (ieq(key, "base"))   { if (!copy_str(vb, vn, e.base, sizeof(e.base))) e.base[0] = 0; }
             else if (ieq(key, "builds")) { if (!copy_str(vb, vn, e.builds, sizeof(e.builds))) e.builds[0] = 0; }
+            else if (ieq(key, "class"))  { copy_str(vb, vn, e.cls,  sizeof(e.cls),  true); }
         }
 
         // An entry with no name or no URL is not installable, and one whose

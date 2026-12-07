@@ -46,11 +46,14 @@ bool update_images(UpdateImageFn cb, void *ctx, bool unsigned_ok);
 // note it as the change waiting for the next reboot. False (said) when any of that
 // fails; nothing is left behind.
 bool update_fetch_pending(const RepoEntry *e, const char *variant);
-// Download a module's file to `dest` and check it. False (said) when it fails.
-bool update_fetch_file(const RepoEntry *e, const char *dest);
 // Whether this board can download a firmware image at all: a Pico W's filesystem
 // (384 KB) cannot hold one.
 bool update_can_download_image(void);
+// 0 on a board whose filesystem can never hold an image (the Pico W), so code
+// that would download one is left out there (os/CMakeLists.txt).
+#ifndef RPC_OTA_IMAGES
+#define RPC_OTA_IMAGES 1
+#endif
 
 // A change of features waiting for a restart (`features add|remove`, featurescmd.cpp).
 // The image is downloaded and checked now, kept at IMAGE_PATH, and written over the

@@ -75,6 +75,7 @@ bool feature_board_can(Feature f) {
     case FEAT_PERIPHERALS: return true;
 #endif
     case FEAT_TABS:        return true;
+    case FEAT_DRIVERS:     return true;
     }
     return false;
 }
@@ -140,6 +141,11 @@ int feature_missing(Feature f) {
         why = "This image was built without tabs. The Pico and Pico W leave them out to keep "
               "room in their firmware; ./build.sh pico --with tabs builds them in (a Pico W "
               "needs another feature out as well: --with tabs --without sd).";
+        break;
+    case FEAT_DRIVERS:
+        why = "This image was built without drivers (the display hub, driver and driver scan). "
+              "The Pico and Pico W leave them out to keep room in their firmware: "
+              "'sudo features add drivers' finds an image with them.";
         break;
     }
     out_err("%s", why);

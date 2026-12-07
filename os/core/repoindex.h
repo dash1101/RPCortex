@@ -44,6 +44,9 @@ struct RepoEntry {
     // prove the OS works rather than to be useful, and being able to tell them
     // apart is what makes them removable in one go later.
     char kind[10];
+    // A driver's class ("display", "sensor"...), for `driver list` by class; "" for
+    // anything that is not a driver.
+    char cls[12];
     uint32_t size;                // 0 when unstated
 
     // One package, a build per target (index format 3). The url,

@@ -90,6 +90,7 @@ void fsinit_register(void);
 void link_register(void);
 void network_register(void);
 void display_register(void);
+void driver_register(void);
 void fs_layout_check(bool verbose);
 
 // --- line input -------------------------------------------------------------
@@ -787,6 +788,7 @@ void shell_register_builtins(void) {
     link_register();        // link — framed mode for host tools (LINK.md)
     network_register();     // network off|on: the switch for every network
     display_register();     // display — which driver, the console on it
+    driver_register();      // driver — drivers by class, and scanning for hardware
     update_register();      // update — OTA firmware
     apps_register();        // apps / unload for resident packages
     pkg_init();             // ensure /pkg exists

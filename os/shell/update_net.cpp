@@ -292,7 +292,7 @@ static bool fetch_manifest(RepoEntry *out, bool unsigned_ok, bool *was_signed) {
 #define IMAGES_MAX  8192
 
 bool update_can_download_image(void) {
-    return storage_total_bytes() >= storage_fw_slot_bytes();
+    return RPC_OTA_IMAGES && storage_total_bytes() >= storage_fw_slot_bytes();
 }
 
 struct ImagesWalk { UpdateImageFn cb; void *ctx; };
@@ -375,6 +375,7 @@ static bool fetch_checked(const RepoEntry *e, const char *dest, uint32_t max_byt
 }
 
 bool update_fetch_pending(const RepoEntry *e, const char *variant) {
+    if (!update_can_download_image()) return false;
     if (!users_is_admin(session_user())) { out_err("Only an admin can change the firmware."); return false; }
     // Whatever waited before is replaced: the file is the same one.
     update_pending_cancel();
@@ -391,9 +392,6 @@ bool update_fetch_pending(const RepoEntry *e, const char *variant) {
     return true;
 }
 
-bool update_fetch_file(const RepoEntry *e, const char *dest) {
-    return fetch_checked(e, dest, 256 * 1024);
-}
 
 // --- the command ------------------------------------------------------------
 
@@ -435,6 +433,11 @@ int update_check(bool quiet) {
 }
 
 int update_online(bool force, bool yes, bool unsigned_ok) {
+    if (!update_can_download_image()) {
+        out_err("This board's filesystem cannot hold a firmware image, so it is not updated over");
+        out_multi("  the air: 'rpc flash' the .uf2 from the release page, from a computer.");
+        return 1;
+    }
     if (!users_is_admin(session_user())) {
         out_err("Only an admin can update the firmware.");
         return 1;

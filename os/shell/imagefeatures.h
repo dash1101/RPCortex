@@ -28,6 +28,7 @@ enum Feature {
     FEAT_SD,
     FEAT_PERIPHERALS,
     FEAT_TABS,
+    FEAT_DRIVERS,
 };
 
 // The features compiled into this image, space separated ("wifi bluetooth sd

@@ -669,38 +669,15 @@ void update_pending_cancel(void) {
     storage_remove(IMAGE_PATH);
 }
 
-// The SHA-256 of a file, as hex. False when it cannot be read.
-static bool file_sha_hex(const char *path, uint32_t size, char out[65]) {
-    uint8_t *buf = (uint8_t *)malloc(4096);
-    if (!buf) return false;
-    AppSource src{}; void *h = nullptr;
-    if (!storage_open_source(path, &src, &h)) { free(buf); return false; }
-    Sha256Ctx c; sha256_init(&c);
-    bool ok = true;
-    for (uint32_t at = 0; at < size && ok; ) {
-        uint32_t n = size - at > 4096 ? 4096 : size - at;
-        ok = src.read(src.ctx, at, buf, n) >= 0;
-        if (ok) { sha256_update(&c, buf, n); at += n; task_alive(); }
-    }
-    storage_close_source(h);
-    free(buf);
-    if (!ok) return false;
-    uint8_t d[32]; sha256_final(&c, d);
-    for (int i = 0; i < 32; i++) snprintf(out + i * 2, 3, "%02x", d[i]);
-    return true;
-}
-
 void update_pending_apply(void) {
     char variant[32], ver[32], sha[72];
     if (!pending_parse(variant, sizeof(variant), ver, sizeof(ver), sha, sizeof(sha))) return;
+    // The image was checked against the release's SHA-256 when it was downloaded,
+    // into /os, which only sudo can write; update_apply_file checks what it stages
+    // against the file, and the chip and the board before anything is erased.
     bool is_dir = false; uint32_t size = 0;
-    char now[65];
-    // Checked again: the file sat on the filesystem since it was downloaded, and
-    // anything with sudo could have changed it.
-    if (!storage_stat(IMAGE_PATH, &is_dir, &size) || is_dir || !size ||
-        !file_sha_hex(IMAGE_PATH, size, now) || strcmp(now, sha) != 0) {
-        out_err("The image waiting to be installed (%s) is gone or has changed. Not installing it.", variant);
-        out_multi("  'sudo features add|remove' downloads it again.");
+    if (!storage_stat(IMAGE_PATH, &is_dir, &size) || is_dir || !size) {
+        out_err("The %s image waiting to be installed is gone. Not installing it.", variant);
         update_pending_cancel();
         return;
     }

@@ -182,6 +182,20 @@ int main(void) {
         }
     }
 
+    // --- a driver's class (`driver list`): read when present, empty otherwise --
+    {
+        const char *j = "{\"packages\":[{\"name\":\"oled\",\"ver\":\"1.0\",\"kind\":\"driver\","
+                        "\"class\":\"display\",\"url\":\"https://x/oled.app\"},"
+                        "{\"name\":\"calc\",\"ver\":\"1.2\",\"url\":\"https://x/calc.app\"},"
+                        "{\"name\":\"odd\",\"class\":\"a-class-name-far-too-long\",\"url\":\"https://x/o.app\"}]}";
+        RepoEntry e;
+        ok(repo_find(j, (uint32_t)strlen(j), "oled", &e) && !strcmp(e.kind, "driver") && !strcmp(e.cls, "display"),
+           "driver: kind and class");
+        ok(repo_find(j, (uint32_t)strlen(j), "calc", &e) && e.cls[0] == 0, "not a driver: no class");
+        ok(repo_find(j, (uint32_t)strlen(j), "odd", &e) && strlen(e.cls) < sizeof(e.cls),
+           "a class too long is cut to fit, never overrun");
+    }
+
     // --- the v2 index, which is what this OS actually installs from ---------
     {
         uint32_t len = 0;

@@ -26,7 +26,10 @@
 #include <stdio.h>
 #include <string.h>
 
-RPC_APP_VER("oled", "1.0");
+// A display driver (rpc_app.h, RPC_APP_F_DRIVER): `driver list` shows it under
+// "display", and `driver use display oled [kind=...] [sda=.. scl=..]` runs
+// `oled start` with those words at once and at every boot.
+RPC_APP_VER_FLAGS("oled", "1.0", RPC_APP_F_DRIVER | RPC_APP_DRIVER_CLASS(RPC_DRIVER_DISPLAY));
 
 #define I2C_HZ     1000000
 #define W          128
@@ -192,10 +195,36 @@ static int oled_cmd(int argc, char **argv) {
         return 0;
     }
     if (s_eq(sub, "start")) {
-        int a = 2;
-        if (a < argc && oledp::kind_from_name(argv[a]) >= 0) kind = oledp::kind_from_name(argv[a++]);
-        if (a + 1 < argc) { sda = to_int(argv[a], -1); scl = to_int(argv[a + 1], -1); }
-        if (sda < 0 || scl < 0 || sda > 29 || scl > 29) { fw_printf("Usage: oled start [ssd1309|ssd1306|sh1106] [sda scl]\n"); return 1; }
+        // Either order of words: `oled start sh1106 0 1`, or the key=value form
+        // `driver use` passes on (`oled start kind=sh1106 sda=0 scl=1`).
+        int a = 2, pos = 0;
+        bool bad = false;
+        for (; a < argc; a++) {
+            const char *w = argv[a];
+            const char *eq = strchr(w, '=');
+            if (eq) {
+                const char *v = eq + 1;
+                size_t kl = (size_t)(eq - w);
+                if (kl == 4 && !strncmp(w, "kind", 4) && oledp::kind_from_name(v) >= 0) kind = oledp::kind_from_name(v);
+                else if (kl == 3 && !strncmp(w, "sda", 3)) sda = to_int(v, -1);
+                else if (kl == 3 && !strncmp(w, "scl", 3)) scl = to_int(v, -1);
+                else bad = true;
+            } else if (pos == 0 && oledp::kind_from_name(w) >= 0) {
+                kind = oledp::kind_from_name(w);
+                pos = 1;
+            } else if (a + 1 < argc && !strchr(argv[a + 1], '=')) {
+                sda = to_int(w, -1); scl = to_int(argv[a + 1], -1);
+                a++;
+                pos = 2;
+            } else {
+                bad = true;
+            }
+        }
+        if (bad || sda < 0 || scl < 0 || sda > 29 || scl > 29) {
+            fw_printf("Usage: oled start [ssd1309|ssd1306|sh1106] [sda scl]\n"
+                      "       oled start [kind=ssd1309] [sda=4 scl=5]\n");
+            return 1;
+        }
         char b[24];
         fw_reg_set("Apps.Oled.Kind", oledp::kind_name((oledp::Kind)kind));
         snprintf(b, sizeof(b), "%d %d", sda, scl);

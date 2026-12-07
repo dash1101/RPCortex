@@ -16,10 +16,10 @@ def run(*args):
 
 class Standard(unittest.TestCase):
     def test_every_board_gets_what_it_can_have(self):
-        self.assertEqual(F.standard("pico2_w"), ["wifi", "bluetooth", "btclassic", "btaudio", "ssh", "tunnel", "sd", "peripherals", "tabs"])
+        self.assertEqual(F.standard("pico2_w"), ["wifi", "bluetooth", "btclassic", "btaudio", "ssh", "tunnel", "sd", "peripherals", "tabs", "drivers"])
         # The Pico W has SSH and Bluetooth LE, and leaves Bluetooth Classic out to make room.
         self.assertEqual(F.standard("pico_w"), ["wifi", "bluetooth", "ssh", "sd"])
-        self.assertEqual(F.standard("pico2"), ["sd", "peripherals", "tabs"])
+        self.assertEqual(F.standard("pico2"), ["sd", "peripherals", "tabs", "drivers"])
         # microSD on every board; the Pico leaves the add-on drivers out (the smallest slot).
         self.assertEqual(F.standard("pico"), ["sd"])
         chosen, _ = F.resolve("pico", with_="peripherals")
@@ -81,13 +81,13 @@ class Esp32(unittest.TestCase):
 class Resolve(unittest.TestCase):
     def test_leaving_out_bluetooth(self):
         chosen, notes = F.resolve("pico2_w", without="bluetooth")
-        self.assertEqual(chosen, ["wifi", "ssh", "tunnel", "sd", "peripherals", "tabs"])
+        self.assertEqual(chosen, ["wifi", "ssh", "tunnel", "sd", "peripherals", "tabs", "drivers"])
         self.assertEqual(F.variant("pico2_w", chosen), "nobt")
         self.assertEqual(notes, [])
 
     def test_leaving_out_wifi_takes_bluetooth_and_ssh_with_it(self):
         chosen, _ = F.resolve("pico2_w", without="wifi")
-        self.assertEqual(chosen, ["sd", "peripherals", "tabs"])
+        self.assertEqual(chosen, ["sd", "peripherals", "tabs", "drivers"])
         # -nowifi already says there is no Bluetooth or SSH; they are not named twice.
         self.assertEqual(F.variant("pico2_w", chosen), "nowifi")
 
@@ -332,7 +332,7 @@ class BuildConf(unittest.TestCase):
 
     def test_adding_on_a_pico(self):
         # Keep microSD; peripherals are off on the Pico by default, so declining them adds nothing.
-        cmd, _ = self.answers("4\n\nn\nn\ny\nn\n")
+        cmd, _ = self.answers("4\n\nn\nn\nn\ny\nn\n")
         self.assertEqual(cmd, "./build.sh pico --with devpkgs")
 
 
