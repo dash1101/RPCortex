@@ -313,6 +313,7 @@ class SshLoad(threading.Thread):
         if random.random() < 0.6:
             put(b"htop\r", random.uniform(3, 8))
             put(b"q", 1.5)
+            put(b"\x03", 0.5)                  # a 'q' left at the prompt if htop did not start
         put(b"meminfo\r", 2)
         put(b"exit\r", 2)
         try:
@@ -507,29 +508,32 @@ class Soak:
         return not self.board.stuck and "not a command" not in out
 
     def act_files(self):
-        self.cmd("tree / > /soak/blob", 30)
+        said = [self.cmd("tree / > /soak/blob", 30)]
         for _ in range(8):
-            self.cmd("cat /soak/blob /soak/blob > /soak/b2 ; mv /soak/b2 /soak/blob", 60)
+            said.append(self.cmd("cat /soak/blob /soak/blob > /soak/b2 ; mv /soak/b2 /soak/blob", 60))
             if (num(r"(\d+)", self.cmd("wc -c /soak/blob", 15)) or 0) > 64 * 1024:
                 break
-        self.cmd("cp /soak/blob /soak/blob.copy", 60)
+        said.append(self.cmd("cp /soak/blob /soak/blob.copy", 60))
         # Lines, words and bytes of each: the shell has no checksum command.
         a = self.cmd("wc /soak/blob", 30).split()[:3]
         b = self.cmd("wc /soak/blob.copy", 30).split()[:3]
         self.cmd("rm /soak/blob.copy ; rm /soak/blob", 30)
         ok = len(a) == 3 and a[2].isdigit() and int(a[2]) > 0 and a == b
         if not ok:
-            self.log.line("FAIL  files: the copy reads {}, the original {}".format(b, a))
+            self.log.block("FAIL  files: the copy reads {}, the original {}; what the steps said:".format(b, a),
+                           "\n".join(x for x in said if x)[-800:])
         return ok
 
     def back_to_prompt(self, what):
         b = self.board
         b.ser.write(b"\r")
         b.ser.flush()
-        b.collect(15, 0.8)
+        seen = b.collect(15, 0.8)
         if b.stuck:
-            self.log.line("STUCK  {} did not return to the prompt".format(what))
-            b.unstick()
+            self.log.block("STUCK  {} did not return to the prompt; the screen's last text:".format(what),
+                           seen[-600:])
+            if not b.unstick():
+                self.log.line("STUCK  still no prompt after Escape, y, Ctrl+X and Ctrl+C")
             return False
         return True
 
