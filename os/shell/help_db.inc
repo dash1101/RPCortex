@@ -112,6 +112,11 @@ H("tips", "s", "advice recommend suggestions todo",
   "tips\ntips dismiss <id>\ntips reset", "", "", "")
 // tasks
 H("ps", "t", "processes top stalls hangs latency slow", "ps [-l]\t-l: where each was started from\nps -s [reset]\tthe longest a task held a core, and waited for one", "", "", "kill bg time")
+H("top", "t", "taskmgr task manager monitor memory usage live processes",
+  "top\tevery 2 s until Ctrl+C\ntop <secs>\tevery secs\ntop -n 1\tonce",
+  "Memory (used, free, largest block, cached), the packages holding it, flash "
+  "activity and the busiest tasks, redrawn in place. Needs no package and no "
+  "full screen, so it runs where htop has no room.", "top 5", "ps meminfo iostat")
 H("kill", "t", "end terminate process", "kill <pid> [pid...]",
   "The task stops at its next yield point, where it is not part-way through "
   "a write. One that never yields cannot be stopped.", "", "ps")

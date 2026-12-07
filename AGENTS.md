@@ -614,6 +614,13 @@ a console.
   they would notice, under exactly one of New, Improved, Fixed, Security, Changed
   or Known issues (RELEASING.md says what goes where). Every push of `main` to
   GitHub is a release, cut with `tools/release.py cut --publish`.
+- **Branches:** `main` is the only long-lived branch, and every release is cut
+  from it. A piece of work gets a short-lived branch named for what it does
+  (`tabs`, `autoswap`), which is merged into `main` and then deleted, on GitHub as
+  well as locally. A branch that stays up is either work in progress or held back
+  for a stated reason (`display`: the driver framework, waiting for a real panel;
+  `heap`: one change waiting on a soak). Board ports and variants are build options
+  (`./build.sh <board>`, tools/features.py), never branches.
 - **Public repository:** no machine-specific paths, no notes addressed to the
   maintainer, no scratch directories. Host tools take arguments with relative
   defaults.

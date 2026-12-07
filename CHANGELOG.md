@@ -12,6 +12,8 @@ Summary:
 
 ### New
 
+- `top`: memory (used, free, largest block, cached), the packages holding it, flash activity and the busiest tasks, redrawn in place every 2 seconds until Ctrl+C. It needs no package and no full screen, so it runs where `htop` has no room, such as beside `tailnet` on a Pico 2 W. `top -n 1` prints once.
+
 ### Improved
 
 ### Fixed

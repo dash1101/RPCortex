@@ -1962,6 +1962,26 @@ uint32_t apps_memory_report(void) {
     return total;
 }
 
+// The i-th loaded package, for `top`: its name, the RAM it holds, and whether a
+// task is inside it now. False past the end.
+bool apps_loaded_at(uint32_t i, const char **name, uint32_t *bytes, bool *in_use) {
+    uint32_t seen = 0;
+    for (int k = 0; k < APPS_MAX; k++) {
+        if (!g_used[k]) continue;
+        if (seen++ != i) continue;
+        ResState st;
+        {
+            TableGuard held;
+            st = state_of(k);
+        }
+        if (name) *name = g_apps[k].header.name;
+        if (bytes) *bytes = (uint32_t)g_apps[k].bytes_allocated;
+        if (in_use) *in_use = st.in_use;
+        return true;
+    }
+    return false;
+}
+
 static int cmd_apps(int argc, char **argv) {
     bool verbose = argc > 1 && !strcmp(argv[1], "-v");
     int n = 0;

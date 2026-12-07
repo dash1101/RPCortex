@@ -161,6 +161,11 @@ struct LoaderGuard {
 };
 
 // Register the `apps` (list) and `unload` commands.
+// The i-th loaded package (name, bytes held, in use now), for `top`; false past the end.
+bool apps_loaded_at(uint32_t i, const char **name, uint32_t *bytes, bool *in_use);
+// Bytes held by packages kept after use (the cache), and how many.
+uint32_t apps_cache_bytes(uint32_t *count);
+
 void apps_register(void);
 
 #endif  // RPC_APPS_H
