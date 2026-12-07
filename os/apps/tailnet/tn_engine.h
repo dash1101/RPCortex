@@ -108,7 +108,7 @@ void tne_init(TnEngine *e, TnNetmap *nm);
 void tne_netmap_changed(TnEngine *e, uint32_t what);
 void tne_tun_packet(TnEngine *e, uint8_t *pkt, uint32_t n);
 void tne_udp_packet(TnEngine *e, uint8_t *pkt, uint32_t n, const TnEp *from);
-void tne_derp_packet(TnEngine *e, int slot, const uint8_t src[32], const uint8_t *pkt, uint32_t n);
+void tne_derp_packet(TnEngine *e, int slot, const uint8_t src[32], uint8_t *pkt, uint32_t n);
 void tne_tick(TnEngine *e);
 // Choose the home relay (lowest STUN round trip) and connect. 0 or -1.
 int  tne_pick_home(TnEngine *e);

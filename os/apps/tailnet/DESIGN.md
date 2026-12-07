@@ -137,6 +137,12 @@ TLS stack it already has, and the place where packets meet lwIP.
 
 ### New package calls (ABI 1.33)
 
+They are a firmware feature, `tunnel` (tools/features.py, shell/netpkg.cpp), in the
+Pico 2 W's standard image and left out of the Pico W's, whose slot has a few KB to
+spare and whose heap cannot run the package anyway; `./build.sh pico_w --with tunnel`
+builds them in. Without the feature the calls are still in the table and fail as they
+do with no network, and `tailnet up` says which feature is missing.
+
 | Call | Why it cannot be done otherwise |
 |---|---|
 | `fw_udp_open`, `fw_udp_send`, `fw_udp_recv`, `fw_udp_close` | WireGuard, DISCO and STUN are UDP, and the ABI had none. Handles and generations as `fw_tcp_*` (a stale handle misses). |
@@ -205,19 +211,32 @@ sudo tailnet down       disconnect (keeps the node key; `up` again reconnects wi
 sudo tailnet logout     forget the node (the next `up` needs an auth key)
 ```
 
-To start at every boot: `sudo service add tailnet up` (the service runs with sudo,
+`--authkey-file <file>` reads the key from a file instead (one put in `/tmp`, which
+is emptied at every boot), so it never sits in the shell's history.
+
+To start at every boot: `sudo service add tailnet run` (`run` is `up` that stays
+until the node stops, which is what a service expects; the service runs with sudo,
 which is what reading `/os/tailnet` needs).
 
 ## Boards without Wi-Fi
 
 A Pico or Pico 2 has no IP stack, so it cannot be a tailnet node by itself, and
-moving UDP over the USB link would deliver packets to nothing: there is no lwIP and
-no SSH server in those images to receive them. What is useful is the other way
-round. RPC Studio already runs on the computer the board is plugged into; that
-computer can be on the tailnet (the official client), and Studio can offer the
-board's console and link as a TCP service on it, so `rpc --host <computer>` or an
-SSH-style terminal reaches the board from anywhere on the tailnet. That is a Studio
-feature, designed here and not built in this pass.
+carrying UDP over the USB link would deliver packets to nothing: there is no lwIP and
+no SSH server in those images to receive them. A board without a radio is reached
+through the computer it is plugged into, and that already works over a tailnet with
+no new code:
+
+1. The computer joins the tailnet with Tailscale's own client.
+2. RPC Studio's `rpc gateway` (its README, "SSH to a wired board") turns one SSH key on
+   that computer into a terminal on the board: an `authorized_keys` line with
+   `command="rpc gateway <serial>",restrict,pty`.
+3. From anywhere on the tailnet, `ssh -t <user>@<the computer's tailnet name>` lands at
+   the board's own login prompt, and `rpc --host` style tools reach it the same way.
+
+The computer's ordinary SSH server does this, not Tailscale SSH (which does not read
+`authorized_keys`). What a board-level node through the bridge would add (its own
+100.x address) is not worth a protocol: the board would still depend on the computer
+being on, and the computer is already on the tailnet.
 
 ## What it does not do
 

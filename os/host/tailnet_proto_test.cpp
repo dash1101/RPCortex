@@ -290,6 +290,14 @@ static void test_netmap() {
        "map: PacketFilters with \"*\": null replaces the filter");
     feed_map(&m, "{\"PacketFilters\":{\"base\":null}}", 4);
     ck(!tnm_allows(&m, 0x64400007, 0x64400003, 6, 22), "map: a named filter set removed");
+    // A range in SrcIPs, as tailscale.com writes some: 100.64.0.5-100.64.0.12 is
+    // .5/32, .6/31, .8/30, .12/32.
+    feed_map(&m, "{\"PacketFilter\":[{\"SrcIPs\":[\"100.64.0.5-100.64.0.12\"],\"DstPorts\":[{\"IP\":\"*\",\"Ports\":{\"First\":22,\"Last\":22}}]}]}", 3);
+    bool in_all = true;
+    for (uint32_t a = 0x64400005; a <= 0x6440000c; a++) in_all = in_all && tnm_allows(&m, a, 0x64400003, 6, 22);
+    ck(in_all && m.nrules == 4, "filter: an address range becomes the four prefixes that cover it");
+    ck(!tnm_allows(&m, 0x64400004, 0x64400003, 6, 22) && !tnm_allows(&m, 0x6440000d, 0x64400003, 6, 22),
+       "filter: and nothing either side of it");
     feed_map(&m, "{\"KeepAlive\":true}", 1);
     ck(m.keepalives == 1, "map: a keep-alive is counted and changes nothing");
 }

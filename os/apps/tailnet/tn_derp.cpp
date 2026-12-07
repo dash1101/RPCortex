@@ -89,7 +89,7 @@ static int client_info(TnDerp *d) {
     return send_frame(d, F_CLIENT_INFO, msg, 56 + 16 + sizeof info - 1, nullptr, 0);
 }
 
-static int frame(TnDerp *d, uint8_t type, const uint8_t *p, uint32_t n) {
+static int frame(TnDerp *d, uint8_t type, uint8_t *p, uint32_t n) {
     switch (type) {
     case F_SERVER_KEY:
         if (d->state != 2 || n < 40 || memcmp(p, kMagic, 8)) { snprintf(d->err, sizeof d->err, "bad server greeting"); return -1; }

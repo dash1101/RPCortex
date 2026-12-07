@@ -12,7 +12,9 @@
 
 #define TN_DERP_FRAME 1700        // the largest frame kept: a WireGuard packet and a key
 
-typedef void (*TnDerpRecv)(void *ctx, int slot, const uint8_t src[32], const uint8_t *p, uint32_t n);
+// p points into the connection's own buffer and may be changed in place (a
+// WireGuard packet is decrypted where it lies); it is gone after the call.
+typedef void (*TnDerpRecv)(void *ctx, int slot, const uint8_t src[32], uint8_t *p, uint32_t n);
 
 struct TnDerp {
     int      fd;

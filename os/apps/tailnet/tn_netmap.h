@@ -94,7 +94,7 @@ struct TnNetmap {
     bool     cur_patch;
     uint32_t patch_fields;
     TnRule   rcur;             // the filter rule being read: srcs and dsts expanded at its end
-    TnPrefix rsrc[8];
+    TnPrefix rsrc[16];
     uint8_t  nrsrc;
     struct { TnPrefix p; uint16_t lo, hi; } rdst[8];
     uint8_t  nrdst;

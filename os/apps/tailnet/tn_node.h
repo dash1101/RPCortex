@@ -23,6 +23,7 @@ struct TnNode {
     volatile uint8_t phase;
     volatile uint32_t ping_req;    // an address `tailnet ping` wants pinged
     uint32_t  retry_at, backoff;
+    uint32_t  reopen_at;           // when to try the UDP socket and the tunnel again
     uint32_t  started_ms, map_ms;
     uint32_t  updates_sent;
     char      status[128];

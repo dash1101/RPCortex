@@ -91,6 +91,17 @@ int main() {
     printf("    home relay %u, STUN sees %s\n", g_node.eng.home,
            g_node.eng.stun_ep.ip ? "an endpoint" : "nothing yet");
 
+    // The peer learns of this node from its own map stream, a moment later, and of
+    // its home relay only after this node has reported it (an endpoint update).
+    bool known = false;
+    for (int i = 0; i < 100 && !known; i++) {
+        std::string js = run(std::string(cli) + " status --json");
+        size_t at = js.find("\"HostName\": \"interop\"");
+        known = at != std::string::npos && js.find("\"Relay\": \"test\"", at) != std::string::npos;
+        if (!known) usleep(200000);
+    }
+    ck(known, "the peer's map lists this node and its home relay");
+
     // --- through the relay: every direct packet dropped except STUN answers.
     TnRegion *reg = tnm_region(&g_node.nm, g_node.eng.home);
     g_host_udp_block = reg && reg->stun_port > 0 ? reg->stun_port : 3478;

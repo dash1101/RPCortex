@@ -1,7 +1,9 @@
 // tailnet — join a Tailscale network (a tailnet).
 //
 //   sudo tailnet up --authkey <key> [--login-server <url>] [--hostname <name>]
+//   sudo tailnet up --authkey-file <file> ...   the same, the key read from a file
 //   sudo tailnet up                   reconnect with the stored node key
+//   sudo tailnet run                  the same, and stay until it stops (for a service)
 //   tailnet status | ip | ping <ip>
 //   sudo tailnet down | logout
 //
@@ -57,19 +59,44 @@ static int start_daemon() {
     return 0;
 }
 
+// A key on the command line can end up in the shell's history; one in a file
+// (put in /tmp, which is emptied at every boot) does not.
+static char g_keybuf[128];
+
+static const char *key_from_file(const char *path) {
+    uint32_t n = fw_file_read(path, g_keybuf, sizeof g_keybuf - 1);
+    if (!n) return nullptr;
+    g_keybuf[n] = 0;
+    while (n && (g_keybuf[n - 1] == '\n' || g_keybuf[n - 1] == '\r' || g_keybuf[n - 1] == ' ')) g_keybuf[--n] = 0;
+    return n ? g_keybuf : nullptr;
+}
+
 static int cmd_up(int argc, char **argv) {
     const char *key = nullptr, *url = nullptr, *host = nullptr;
     for (int i = 2; i < argc; i++) {
         if (!strcmp(argv[i], "--authkey") && i + 1 < argc) key = argv[++i];
         else if (!strncmp(argv[i], "--authkey=", 10)) key = argv[i] + 10;
+        else if (!strcmp(argv[i], "--authkey-file") && i + 1 < argc) {
+            if (!(key = key_from_file(argv[++i]))) { fw_printf("[!] tailnet: cannot read a key from %s\n", argv[i]); return 1; }
+        }
         else if (!strcmp(argv[i], "--login-server") && i + 1 < argc) url = argv[++i];
         else if (!strncmp(argv[i], "--login-server=", 15)) url = argv[i] + 15;
         else if (!strcmp(argv[i], "--hostname") && i + 1 < argc) host = argv[++i];
         else if (!strncmp(argv[i], "--hostname=", 11)) host = argv[i] + 11;
-        else { say("usage: tailnet up [--authkey <key>] [--login-server <url>] [--hostname <name>]"); return 1; }
+        else { say("usage: tailnet up [--authkey <key> | --authkey-file <file>] [--login-server <url>] [--hostname <name>]"); return 1; }
     }
     if (g_running) { say("[?] tailnet is already up; 'sudo tailnet down' first to change it"); return 1; }
     if (!fw_net_connected()) { say("[!] tailnet: no network (join Wi-Fi first)"); return 1; }
+    {
+        // The package calls it runs on are a firmware feature (`tunnel`), left out
+        // of the Pico W's standard image: say so before anything is registered.
+        int probe = fw_udp_open(0);
+        if (probe < 0) {
+            say("[!] tailnet: this firmware has no UDP for packages (the 'tunnel' feature; 'features' lists what it has)");
+            return 1;
+        }
+        fw_udp_close(probe);
+    }
 
     TnNode *n = &g_node;
     memset(n, 0, sizeof *n);
@@ -89,7 +116,11 @@ static int cmd_up(int argc, char **argv) {
         if (new_server || !n->have_keys) tnn_new_keys(n);
         char err[128];
         fw_printf("[:] tailnet: asking %s for its key\n", n->url);
-        if (tnc_fetch_server_key(n->url, n->ctl.server_pub, err, sizeof err) < 0) { fw_printf("[!] tailnet: %s\n", err); return 1; }
+        if (tnc_fetch_server_key(n->url, n->ctl.server_pub, err, sizeof err) < 0) {
+            tn_wipe(g_keybuf, sizeof g_keybuf);
+            fw_printf("[!] tailnet: %s\n", err);
+            return 1;
+        }
         fw_printf("[:] tailnet: registering as %s\n", n->ctl.hostname);
         int r = tnn_register(n, key);
         if (r == 1) {
@@ -103,6 +134,7 @@ static int cmd_up(int argc, char **argv) {
             r = tnc_connect(&n->ctl, nullptr, followup);
             tnc_close(&n->ctl);
         }
+        tn_wipe(g_keybuf, sizeof g_keybuf);
         if (r != 0) { fw_printf("[!] tailnet: %s\n", n->ctl.err[0] ? n->ctl.err : "not authorized"); return 1; }
         if (tnn_save(n) < 0) { say("[!] tailnet: could not write /os/tailnet (run it with sudo)"); return 1; }
         say("[@] tailnet: registered");
@@ -205,9 +237,38 @@ static int cmd_ping(const char *target) {
     return 1;
 }
 
+// How fast this board does the cryptography, for DESIGN.md's figures.
+static int cmd_bench() {
+    static uint8_t buf[1400 + 16];
+    uint8_t k[32], pub[32], out[32], nonce[12];
+    tn_keygen(k);
+    uint32_t t0 = fw_millis();
+    for (int i = 0; i < 4; i++) tn_x25519_base(pub, k);
+    uint32_t t1 = fw_millis();
+    tn_nonce_le(nonce, 1);
+    for (int i = 0; i < 100; i++) tn_aead_seal(buf, k, nonce, buf, 1400, nullptr, 0);
+    uint32_t t2 = fw_millis();
+    for (int i = 0; i < 100; i++) tn_blake2s(out, 32, nullptr, 0, buf, 1400);
+    uint32_t t3 = fw_millis();
+    fw_printf("X25519             %lu ms each\n", (unsigned long)((t1 - t0) / 4));
+    fw_printf("ChaCha20-Poly1305  %lu KB/s (1400-byte packets)\n", (unsigned long)(t2 > t1 ? 140000UL / (t2 - t1) : 0));
+    fw_printf("BLAKE2s            %lu KB/s\n", (unsigned long)(t3 > t2 ? 140000UL / (t3 - t2) : 0));
+    return 0;
+}
+
 static int tailnet_cmd(int argc, char **argv) {
     const char *sub = argc > 1 ? argv[1] : "status";
     if (!strcmp(sub, "up")) return cmd_up(argc, argv);
+    if (!strcmp(sub, "run")) {
+        // `up`, then stay until the node stops: the form for a service, which
+        // starts a command again when it returns.
+        if (!g_running && cmd_up(argc, argv) != 0) return 1;
+        while (g_running) {
+            if (fw_task_should_stop()) { cmd_down(false); return 0; }
+            fw_task_sleep_ms(500);
+        }
+        return 1;
+    }
     if (!strcmp(sub, "down")) return cmd_down(false);
     if (!strcmp(sub, "logout")) return cmd_down(true);
     if (!strcmp(sub, "status")) return cmd_status();
@@ -219,7 +280,9 @@ static int tailnet_cmd(int argc, char **argv) {
         return 0;
     }
     if (!strcmp(sub, "ping") && argc > 2) return cmd_ping(argv[2]);
+    if (!strcmp(sub, "bench")) return cmd_bench();
     say("usage: tailnet up [--authkey <key>] [--login-server <url>] [--hostname <name>]");
+    say("       tailnet run ...      (the same as up, and stays: for 'sudo service add tailnet run')");
     say("       tailnet status | ip | ping <ip|name> | down | logout");
     return 1;
 }

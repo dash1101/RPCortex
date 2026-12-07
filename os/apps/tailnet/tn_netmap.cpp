@@ -303,6 +303,7 @@ static void on_container(TnJson *j, TnjType type, bool begin) {
     }
     if (d == 2 && type == TNJ_ARRAY && !strcmp(K(j, 1), "PacketFilter") && begin) {
         rules_drop_set(m, 0);
+        m->rules_overflow = false;                         // a whole new filter: judged afresh
         m->rset = 0;
         m->have_filter = true;
         m->changed |= TN_CHG_FILTER;
@@ -389,14 +390,45 @@ static void region_value(TnNetmap *m, TnJson *j, const char *key, TnjType t, con
     else if (!strcmp(key, "STUNOnly")) m->reg.stun_only = t == TNJ_TRUE;
 }
 
+// A source for the rule being read. More than fit makes the filter refuse
+// everything (rules_overflow): never a wider rule than the server wrote.
+static void src_add(TnNetmap *m, const TnPrefix &p) {
+    if (m->nrsrc < sizeof m->rsrc / sizeof m->rsrc[0]) m->rsrc[m->nrsrc++] = p;
+    else m->rules_overflow = true;
+}
+
+static bool parse_range(const char *s, uint32_t *lo, uint32_t *hi) {
+    const char *e = parse_ip(s, lo);
+    if (!e || *e != '-') return false;
+    e = parse_ip(e + 1, hi);
+    return e && !*e && *lo <= *hi;
+}
+
 static void filter_value(TnNetmap *m, TnJson *j, int base, const char *key, const char *v) {
     // base: depth of the rule object (3 for PacketFilter, 4 for PacketFilters).
     if (j->depth == base + 1 && !key) {
         const char *list = K(j, base);
-        if (!strcmp(list, "SrcIPs") && m->nrsrc < 8) {
+        if (!strcmp(list, "SrcIPs")) {
             TnPrefix p;
-            if (!strcmp(v, "*")) { p.ip = 0; p.len = 0; m->rsrc[m->nrsrc++] = p; }
-            else if (tn_parse_prefix(v, &p)) m->rsrc[m->nrsrc++] = p;
+            uint32_t lo, hi;
+            if (!strcmp(v, "*")) { p.ip = 0; p.len = 0; src_add(m, p); }
+            else if (tn_parse_prefix(v, &p)) src_add(m, p);
+            else if (parse_range(v, &lo, &hi)) {
+                // "a.b.c.d-e.f.g.h": the fewest prefixes that cover exactly the range.
+                while (lo <= hi) {
+                    uint8_t len = 32;
+                    while (len > 0) {
+                        uint32_t size = 1u << (32 - (len - 1));
+                        if (len - 1 == 0 || (lo & (size - 1)) || lo + (size - 1) > hi || lo + (size - 1) < lo) break;
+                        len--;
+                    }
+                    p.ip = lo; p.len = len;
+                    src_add(m, p);
+                    uint32_t step = len ? 1u << (32 - len) : 0;
+                    if (!step || lo + step < lo) break;            // covered to the top
+                    lo += step;
+                }
+            }
         } else if (!strcmp(list, "IPProto")) {
             int pr = to_int(v);
             m->rprotos |= pr == 1 ? TN_PROTO_ICMP : pr == 6 ? TN_PROTO_TCP : pr == 17 ? TN_PROTO_UDP :

@@ -218,9 +218,20 @@ void tnn_run(TnNode *n) {
                 e->derp_retry_at[i] = now() + 3000;
             }
         }
+        // The radio going down (`wifi off`, a lost network) closes the socket and the
+        // tunnel under us (netpkg_radio_down): both come back when they can.
+        if ((e->udp < 0 || !n->tun_open) && after(t, n->reopen_at) && fw_net_connected()) {
+            n->reopen_at = t + 3000;
+            if (e->udp < 0) {
+                e->udp = fw_udp_open(e->udp_port ? e->udp_port : 41641);
+                if (e->udp >= 0) e->endpoints_dirty = true;
+            }
+            if (!n->tun_open && n->nm.self_addr && fw_tun_open(n->nm.self_addr, 10, TN_MTU) == 0) n->tun_open = true;
+        }
         for (int k = 0; k < 8 && e->udp >= 0; k++) {
             FwAddr from;
             int r = fw_udp_recv(e->udp, pkt, sizeof pkt, &from, 0);
+            if (r == -1) { fw_udp_close(e->udp); e->udp = -1; break; }
             if (r <= 0) break;
             TnEp ep{from.ip, from.port};
             tne_udp_packet(e, pkt, (uint32_t)r, &ep);
@@ -228,6 +239,7 @@ void tnn_run(TnNode *n) {
         }
         for (int k = 0; k < 8 && n->tun_open; k++) {
             int r = fw_tun_read(pkt, sizeof pkt, 0);
+            if (r == -1) { fw_tun_close(); n->tun_open = false; break; }
             if (r <= 0) break;
             tne_tun_packet(e, pkt, (uint32_t)r);
             busy = true;

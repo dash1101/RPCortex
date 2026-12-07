@@ -776,7 +776,7 @@ void tne_init(TnEngine *e, TnNetmap *nm) {
     mac1_key(e->mac1_key, e->node_pub);
     e->ping_rtt = -1;
     for (int i = 0; i < 2; i++) { e->derp[i].node_priv = e->node_priv; e->derp[i].node_pub = e->node_pub; e->derp[i].slot = i; e->derp[i].ctx = e; }
-    e->derp[0].on_recv = e->derp[1].on_recv = [](void *ctx, int slot, const uint8_t src[32], const uint8_t *p, uint32_t n) {
+    e->derp[0].on_recv = e->derp[1].on_recv = [](void *ctx, int slot, const uint8_t src[32], uint8_t *p, uint32_t n) {
         tne_derp_packet((TnEngine *)ctx, slot, src, p, n);
     };
 }
@@ -805,12 +805,9 @@ void tne_udp_packet(TnEngine *e, uint8_t *pkt, uint32_t n, const TnEp *from) {
     wg_receive(e, pkt, n, from, -1, nullptr);
 }
 
-void tne_derp_packet(TnEngine *e, int slot, const uint8_t src[32], const uint8_t *pkt, uint32_t n) {
-    static uint8_t buf[TN_DERP_FRAME];
-    if (n > sizeof buf) return;
-    memcpy(buf, pkt, n);
-    if (n >= 6 && !memcmp(buf, kDiscoMagic, 6)) { disco_receive(e, buf, n, nullptr, slot, src); return; }
-    wg_receive(e, buf, n, nullptr, slot, src);
+void tne_derp_packet(TnEngine *e, int slot, const uint8_t src[32], uint8_t *pkt, uint32_t n) {
+    if (n >= 6 && !memcmp(pkt, kDiscoMagic, 6)) { disco_receive(e, pkt, n, nullptr, slot, src); return; }
+    wg_receive(e, pkt, n, nullptr, slot, src);
 }
 
 int tne_ping(TnEngine *e, uint32_t ip) {
