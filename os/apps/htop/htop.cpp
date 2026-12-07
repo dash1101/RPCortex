@@ -8,6 +8,7 @@
 //   F1 or h  help     F10, q or Esc  quit          Ctrl+L  redraw
 //
 // The meters at the top are each core's share of the last interval, then memory,
+// swap (what is paged out or in the swap file, against what it can hold),
 // flash space and flash activity (how busy it was over the last second). The list is every task (fw_task_list): its CPU share over the same
 // interval, the stack it has reached, its run time and where it came from.
 // Stopping a task follows `kill`'s rule, so it stops only what the person
@@ -17,7 +18,7 @@
 #include <stdio.h>
 #include <string.h>
 
-RPC_APP_VER_FLAGS("htop", "1.3", RPC_APP_F_ON_DEMAND);
+RPC_APP_VER_FLAGS("htop", "1.4", RPC_APP_F_ON_DEMAND);
 
 #define MAXT    32
 #define C_RED   1
@@ -197,6 +198,14 @@ static void draw(void) {
     fmt_kb(a, sizeof(a), (uint32_t)used); fmt_kb(b, sizeof(b), (uint32_t)tot);
     snprintf(text, sizeof(text), "%s/%s", a, b);
     meter(1, y++, half - 2, "Mem", tot ? (unsigned)(used * 1000 / tot) : 0, text);
+    // Swap (1.34): with Swap.Auto on, or a swap file, even when nothing is in it,
+    // as htop shows a Swp meter at 0.
+    FwSwapStats sw;
+    if (fw_swap_stats(&sw, sizeof(sw)) > 0 && (sw.size_kb || sw.used_kb || sw.auto_on)) {
+        unsigned long su = sw.used_kb, st = sw.size_kb;
+        snprintf(text, sizeof(text), "%luK/%luK", su, st);
+        meter(1, y++, half - 2, "Swp", st ? (unsigned)(su * 1000 / st) : 0, text);
+    }
     FwStorageRoot roots[2];
     int nr = fw_storage_roots(roots, 2);
     for (int i = 0; i < nr; i++) {

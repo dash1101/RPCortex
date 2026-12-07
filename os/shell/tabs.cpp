@@ -37,6 +37,18 @@
 // The in-memory terminal is a movable block (heap_mh_*): a tab in the
 // background does not pin a hole in the heap.
 //
+// PAGING (Swap.Auto, core/pager.h). A tab in the background whose shell is
+// waiting at its prompt prints nothing until it is given a key, and only the
+// tab in front is given keys. So while it is like that, its screen and its
+// history are marked PAGEABLE, and when memory runs short the make-room ladder
+// may write them to a page file and free them. Before anything can print into
+// the tab again (it comes to the front, or a key reaches its shell), whoever
+// gets there first - the multiplexer in switch_to, the tab's own task in
+// le_getch - takes the mark off and brings them back (tab_unpage), from task
+// level with no lock held. The screen is never paged otherwise: it is written
+// from inside the output layer, which cannot wait for the flash, so a screen on
+// flash there would be output lost (counted in `dropped`, and never expected).
+//
 // HISTORY. The real terminal is on its alternate screen and is repainted from
 // the tabs' grids, with mouse reporting on for the bar, so its own scrollback
 // never sees a line and its wheel arrives here as a mouse report. So each tab
@@ -74,6 +86,7 @@
 #include "tabbar.h"
 #include "scrollback.h"
 #include "help.h"
+#include "swap.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -117,6 +130,10 @@ struct Tab {
     volatile uint16_t cols, rows;  // its size, what the tab's terminal reports
     int      sb;                   // its history: a movable block, or 0 (under `lock`)
     uint32_t sb_cap;               // the ring's size in that block, 0 with none
+    int      pg_vt, pg_sb;         // the handles marked PAGEABLE now, 0 none (under `lock`)
+    volatile bool maybe_out;       // a page-in did not finish: something may still be out
+    uint32_t unpage_ms;            // when tab_unpage last had to give up
+    uint32_t dropped;              // writes that found the screen paged out (never expected)
     TaskTerm term;
     int      pid;
     uint16_t dom;
@@ -233,6 +250,8 @@ static void tab_sink(void *ctx, const char *d, uint32_t n) {
         vterm_feed(vt, d, n);
         if (vt->bell) { vt->bell = false; if (!t->front) t->bell = true; }
         vt_unlock(t);
+    } else {
+        t->dropped++;
     }
     if (!t->front) t->activity = true;
 }
@@ -264,6 +283,7 @@ static bool sb_resize(Tab *t, uint32_t cap) {
     if (t->sb) heap_mh_free(t->sb);
     t->sb = nid;
     t->sb_cap = cap;
+    t->pg_sb = 0;                  // a new ring is not marked (tab_pageable marks it)
     return true;
 }
 
@@ -277,7 +297,13 @@ static void tab_scrolled(void *ctx, const VtCell *row, uint16_t w) {
     if (!max) return;
     uint32_t cost = sb_cost(row, w);
     bool room = false;
-    if (SbRing *r = sb_lock(t)) { room = r->cap - r->used >= cost; sb_unlock(t); }
+    SbRing *had = sb_lock(t);
+    if (had) { room = had->cap - had->used >= cost; sb_unlock(t); }
+    // In a page file (a quiet tab, core/pager.h): never replaced from here, which
+    // would copy nothing into the new ring and free the old one. Nothing should
+    // print into a paged tab at all (see PAGING above); if it does, this line
+    // is not kept, and the history is.
+    else if (t->sb) { t->dropped++; return; }
     if (!room && t->sb_cap < max) {
         // Grow while what it leaves is more than the tabs keep back for commands.
         uint32_t next = t->sb_cap ? t->sb_cap * 2 : TABS_SB_FIRST;
@@ -310,7 +336,9 @@ static bool tabs_give_back(void) {
         Mux *m = g_muxes[i];
         if (!m) continue;
         for (uint8_t j = 0; j < m->n; j++)
-            if (m->tab[j]->sb_cap > (big ? big->sb_cap : 0)) big = m->tab[j];
+            // In RAM only: one in a page file frees nothing by going.
+            if (m->tab[j]->sb_cap > (big ? big->sb_cap : 0) && heap_mh_state(m->tab[j]->sb) == HEAP_MH_RESIDENT)
+                big = m->tab[j];
     }
     if (!big) return false;
     LockGuard tg(&big->lock);
@@ -341,8 +369,86 @@ static bool term_size(void *ctx, uint16_t *cols, uint16_t *rows) {
     return true;          // a terminal, with a size: colour and escapes are kept
 }
 
+// --- paging a quiet tab (Swap.Auto) ----------------------------------------------------
+
+// Mark this background tab's screen and history PAGEABLE: its shell is at the
+// prompt with no key waiting. Cheap when already done (no lock).
+static void tab_pageable(Tab *t) {
+    if (t->pg_vt == t->vt && t->pg_sb == t->sb) return;
+    LockGuard g(&t->lock);
+    // Under the lock tab_unpage takes: a tab put in front meanwhile (switch_to,
+    // which sets `front` before it unpages) is never marked after the unpage.
+    if (t->front) return;
+    if (t->pg_vt != t->vt) { heap_mh_set_flags(t->vt, HEAP_MH_PAGEABLE); t->pg_vt = t->vt; }
+    if (t->sb && t->pg_sb != t->sb) { heap_mh_set_flags(t->sb, HEAP_MH_PAGEABLE); t->pg_sb = t->sb; }
+}
+
+// A blank screen in place of one whose page file could not be read back.
+static void tab_new_screen(Tab *t) {
+    LockGuard g(&t->lock);
+    if (heap_mh_state(t->vt) != HEAP_MH_GONE) return;
+    int nid = heap_mh_alloc(vterm_bytes(t->cols, t->rows));
+    if (!nid) return;
+    VTerm *vt = vterm_init(heap_mh_lock(nid), t->cols, t->rows);
+    vt->reply = tab_reply;
+    vt->reply_ctx = t;
+    vt->scrolloff = tab_scrolled;
+    vt->scrolloff_ctx = t;
+    heap_mh_unlock(nid);
+    heap_mh_free(t->vt);
+    t->vt = nid;
+    t->pg_vt = 0;
+}
+
+// Take the marks off and bring back whatever went to the page files, before
+// the tab can print again. From task level, holding no lock (swap.h). False
+// when its screen is still out (no memory for it yet): try again later.
+static bool tab_unpage(Tab *t) {
+    if (!t->pg_vt && !t->pg_sb && !t->maybe_out) return true;
+    int vt, sb;
+    {
+        LockGuard g(&t->lock);
+        if (t->pg_vt) { heap_mh_set_flags(t->pg_vt, 0); t->pg_vt = 0; }
+        if (t->pg_sb) { heap_mh_set_flags(t->pg_sb, 0); t->pg_sb = 0; }
+        vt = t->vt;
+        sb = t->sb;
+    }
+    t->maybe_out = true;
+    int r = swap_page_in(vt);
+    if (r == 0) { t->unpage_ms = task_now_ms() | 1; return false; }
+    if (r < 0) {
+        tab_new_screen(t);
+        log_addf(LOG_K_WARN, "tabs: a tab's screen could not be read back from its page file; it starts blank");
+    }
+    if (sb && swap_page_in(sb) != 1) {
+        // Its history could not come back (no memory for it, or lost): let it
+        // go rather than hold the tab up, as memory running short does anyway.
+        LockGuard g(&t->lock);
+        if (t->sb == sb && heap_mh_state(sb) != HEAP_MH_RESIDENT) {
+            heap_mh_free(sb);
+            t->sb = 0;
+            t->sb_cap = 0;
+            log_addf(LOG_K_INFO, "tabs: a tab's history stayed out of memory and was let go");
+        }
+    }
+    t->maybe_out = false;
+    return true;
+}
+
 static int le_getch(void *ctx, uint32_t) {
     Tab *t = (Tab *)ctx;
+    bool key = t->in_tail != __atomic_load_n(&t->in_head, __ATOMIC_ACQUIRE);
+    if (key || t->front || t->hangup) {
+        // About to print (the key's echo) or to be looked at: the screen first.
+        // A failed page-in is tried again at most twice a second.
+        bool wait = t->maybe_out && t->unpage_ms && (uint32_t)(task_now_ms() - t->unpage_ms) < 500u;
+        if ((wait || !tab_unpage(t)) && key && !t->hangup) {
+            task_sleep_ms(5);
+            return LE_NO_KEY;
+        }
+    } else {
+        tab_pageable(t);
+    }
     int c = in_get(t);
     if (c >= 0) return c;
     // Only a hangup ends the tab. A stop request at the prompt was aimed at the
@@ -456,6 +562,10 @@ static void tab_fit(Mux *m, Tab *t) {
     tab_size_for(m, &w, &h);
     if (t->cols == w && t->rows == h) return;
     LockGuard g(&t->lock);
+    // On flash (a quiet tab, paged out): resized when it comes back (switch_to).
+    // The history too: a resize scrolls rows into it.
+    if (heap_mh_state(t->vt) != HEAP_MH_RESIDENT || (t->sb && heap_mh_state(t->sb) != HEAP_MH_RESIDENT))
+        return;
     int nid = heap_mh_alloc(vterm_bytes(w, h));
     if (!nid) return;
     VTerm *old = vt_lock(t);
@@ -465,6 +575,7 @@ static void tab_fit(Mux *m, Tab *t) {
     if (!nv) { heap_mh_free(nid); return; }
     heap_mh_free(t->vt);
     t->vt = nid;
+    t->pg_vt = 0;
     t->cols = w;
     t->rows = h;
 }
@@ -910,7 +1021,12 @@ static void switch_to(Mux *m, uint8_t i) {
     if (m->front < m->n) m->tab[m->front]->front = false;
     m->front = i;
     Tab *t = m->tab[i];
+    // In front first, so its own task (perhaps on the other core) stops marking
+    // it pageable; then back from the page files if it went, and the size the
+    // window has now. (Its own task also brings it back before it echoes a key.)
     t->front = true;
+    tab_unpage(t);
+    tab_fit(m, t);
     t->activity = false;
     t->bell = false;
     m->follow = true;
@@ -995,6 +1111,7 @@ static void tab_free(Tab *t) {
     }
     heap_mh_free(t->vt);
     free(t);
+    swap_housekeep();              // its page files, if it was closed while they were out
 }
 
 static void reap(Mux *m) {

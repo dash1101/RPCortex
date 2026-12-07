@@ -167,6 +167,7 @@ extern "C" uint32_t fw_millis(void) { bb_note_phase("entered fw_millis"); task_a
 // carries on using the ordinary heap, which is what every package did before
 // sandboxing existed.
 void apps_note_package_alloc(void);     // shell/apps.cpp
+bool apps_make_room_step(void);         // shell/apps.cpp
 
 extern "C" void *fw_malloc(size_t n) {
     bb_note_phase("entered fw_malloc");
@@ -189,7 +190,15 @@ extern "C" void *fw_malloc(size_t n) {
         return p;
     }
     if (task_shell()->demand_load) apps_note_package_alloc();   // see there (apps.cpp)
-    return malloc(n);
+    void *p = malloc(n);
+    // A package's own call that could not get memory: make room as the OS's own
+    // allocations that matter do (apps.h), then try again: idle packages, then
+    // Swap.Auto's page-out (which declines on a package's 3 KB stack, so here it
+    // mostly discards caches). Not while a lock is held (core/autoswap.h), and
+    // not for a request no heap of this size could ever meet.
+    for (int k = 0; !p && n && n < heap_total() && k < 16 && !task_crit_active() && apps_make_room_step(); k++)
+        p = malloc(n);
+    return p;
 }
 extern "C" void fw_free(void *p) {
     task_alive();
@@ -2107,6 +2116,32 @@ extern "C" int fw_vm_write(int h, uint32_t off, const void *buf, uint32_t n) {
     return (int)swap_io(h, vm_owner(), off, nullptr, buf, n);
 }
 
+// --- swap, for a meter (API 1.34) --------------------------------------------------------
+#include "swap.h"
+extern "C" int fw_swap_stats(FwSwapStats *out, uint32_t size) {
+    task_alive();
+    if (!size) return 0;
+    if (size > sizeof(FwSwapStats)) size = sizeof(FwSwapStats);
+    if (!ok_w(out, size)) return -1;
+    SwapTotals t;
+    swap_totals(&t);
+    FwSwapStats s;
+    memset(&s, 0, sizeof(s));
+    s.used_kb = (t.used_bytes + 1023u) / 1024u;
+    s.size_kb = t.size_bytes / 1024u;
+    s.paged_kb = (t.paged_bytes + 1023u) / 1024u;
+    s.page_outs = t.page_outs;
+    s.page_ins = t.page_ins;
+    s.file_kb = t.file_bytes / 1024u;
+    s.file_used_kb = (t.file_used + 1023u) / 1024u;
+    s.hits = t.hits;
+    s.misses = t.misses;
+    s.auto_on = t.auto_on;
+    s.file_on = t.file_on;
+    memcpy(out, &s, size);
+    return (int)size;
+}
+
 #if !defined(ESP_PLATFORM)  // the symbol table
 static const ApiSymbol kSymbols[] = {
     SYM(fw_printf),
@@ -2347,6 +2382,9 @@ static const ApiSymbol kSymbols[] = {
     SYM(fw_tun_read),
     SYM(fw_tun_write),
     SYM(fw_tun_close),
+
+    // API 1.34 — swap, for a meter (shell/swap.cpp).
+    SYM(fw_swap_stats),
 };
 static const uint32_t kSymbolCount = sizeof(kSymbols) / sizeof(kSymbols[0]);
 

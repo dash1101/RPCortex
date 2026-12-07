@@ -17,6 +17,7 @@ set(RPC_CORE
     secret protect blackbox phasetrace joblist detach perms sudo lineedit fmt pkgindex wasmcheck
     textcore history sha256 sha512 ed25519 relsig imagecheck b64 linkreq
     registry users ident persist out banner vmem arena mpu ptrcheck governor
+    rheap pager autoswap
     # The HTTP client is in every image; only its transport is Wi-Fi.
     httpfetch httpparse)
 set(RPC_SHELL
@@ -90,9 +91,9 @@ else()
 endif()
 if(RPC_FEATURE_TABS)
     list(APPEND RPC_CORE vterm tabbar scrollback)
-    list(APPEND RPC_SHELL tabs)
+    list(APPEND RPC_SHELL tabs swappage)
 else()
-    list(APPEND RPC_SHELL tabs_off)
+    list(APPEND RPC_SHELL tabs_off swappage_off)
 endif()
 if(RPC_SSH)
     list(APPEND RPC_CORE sshwire sshcrypto sshtrans sshserver sshclient sshsess sshkeys)

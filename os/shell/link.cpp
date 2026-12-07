@@ -62,6 +62,9 @@ struct LinkState {
 };
 
 static bool g_in_link;
+// Whether link mode is running (a host tool on the console): output that is
+// not part of a reply must not be written into its frames.
+bool link_running(void) { return g_in_link; }
 // Link mode on an SSH session (`ssh dev@board link`): its bytes come from that
 // session's terminal, and the session ending (closed, dropped, stopped) has to
 // end link mode too, or a phone walking out of Wi-Fi range would hold one of

@@ -13,6 +13,13 @@ SbxOutcome sbx_obtain(const SbxSteps *st) {
         }
     }
 
+    if (st->page_out) {
+        for (int i = 0; i < SBX_MAX_PAGE; i++) {
+            if (!st->page_out(st->ctx)) break;
+            if (st->try_alloc(st->ctx)) return SBX_BOXED;
+        }
+    }
+
     // Out of ways to make room. Only a person may choose to go without.
     if (st->who_can_ask && st->who_can_ask(st->ctx) == SBX_ASK_PERSON &&
         st->ask && st->ask(st->ctx))

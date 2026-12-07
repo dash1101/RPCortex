@@ -32,6 +32,7 @@ struct Fake {
     int  need_kb;          // what the sandbox needs
     int  pool_kb;          // held by the pool
     int  idle_pkgs[4];     // sizes of idle packages, 0 = none
+    int  pageable[4];      // idle memory Swap.Auto could page out, 0 = none
     bool person;
     bool says_yes;
     int  asked, allocs, reclaims, evicts;
@@ -50,10 +51,16 @@ static uint32_t f_evict(void *c) {
         if (f->idle_pkgs[i]) { int g = f->idle_pkgs[i]; f->idle_pkgs[i] = 0; f->free_kb += g; return (uint32_t)g * 1024; }
     return 0;
 }
+static bool f_page(void *c) {
+    Fake *f = (Fake *)c; note(f, 'o');
+    for (int i = 0; i < 4; i++)
+        if (f->pageable[i]) { f->free_kb += f->pageable[i]; f->pageable[i] = 0; return true; }
+    return false;
+}
 static SbxAsk f_who(void *c) { return ((Fake *)c)->person ? SBX_ASK_PERSON : SBX_ASK_NOBODY; }
 static bool f_ask(void *c) { Fake *f = (Fake *)c; f->asked++; note(f, '?'); return f->says_yes; }
 static SbxOutcome run(Fake *f) {
-    SbxSteps st{f, f_alloc, f_reclaim, f_evict, f_who, f_ask};
+    SbxSteps st{f, f_alloc, f_reclaim, f_evict, f_who, f_ask, f_page};
     return sbx_obtain(&st);
 }
 static Fake fake(int free_kb) { Fake f; memset(&f, 0, sizeof(f)); f.free_kb = free_kb; f.need_kb = 24; return f; }
@@ -172,8 +179,17 @@ int main(void) {
         ck(run(&f) == SBX_REFUSED && f.asked == 1, "no room, a person says no (or just Enter): refused");
 
         f = fake(10); f.person = true; f.says_yes = true;
-        ck(run(&f) == SBX_UNBOXED_ASKED && !strcmp(f.order, "ape?"),
+        ck(run(&f) == SBX_UNBOXED_ASKED && !strcmp(f.order, "apeo?"),
            "no room, a person says yes: runs without, and only after everything else was tried");
+
+        // Swap.Auto's rung: after the idle packages (which cost no flash to bring
+        // back), before anyone is asked; a step at a time, trying after each.
+        f = fake(10); f.idle_pkgs[0] = 4; f.pageable[0] = 6; f.pageable[1] = 5; f.person = true;
+        ck(run(&f) == SBX_BOXED && !strcmp(f.order, "apeaeoaoa"),
+           "idle memory is paged out after the packages, a block at a time, and it fits");
+        ck(f.asked == 0, "so nobody is asked to run it without its sandbox");
+        f = fake(10); f.pageable[0] = 40;
+        ck(run(&f) == SBX_BOXED && f.order[3] == 'o', "with no idle package, paging is the next thing tried");
 
         f = fake(10); f.person = false; f.says_yes = true;
         ck(run(&f) == SBX_REFUSED && f.asked == 0,
@@ -188,6 +204,9 @@ int main(void) {
         struct Liar { static uint32_t ev(void *) { return 1; } static bool no(void *) { return false; } };
         SbxSteps lie{nullptr, Liar::no, nullptr, Liar::ev, nullptr, nullptr};
         ck(sbx_obtain(&lie) == SBX_REFUSED, "an evict step that never runs out still ends");
+        struct PLiar { static bool pg(void *) { return true; } };
+        SbxSteps plie{nullptr, Liar::no, nullptr, nullptr, nullptr, nullptr, PLiar::pg};
+        ck(sbx_obtain(&plie) == SBX_REFUSED, "a page-out step that never runs out still ends");
     }
 
     // --- the answer --------------------------------------------------------------

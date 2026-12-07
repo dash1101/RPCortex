@@ -14,7 +14,10 @@
 //      try again;
 //   3. unload idle packages one at a time, least recently used first, trying
 //      again after each;
-//   4. still nothing: where a person is at a terminal, tell them what the sandbox
+//   4. page idle memory out (Swap.Auto, shell/swap.cpp), a step at a time,
+//      trying again after each: it costs flash wear, so after the packages,
+//      which cost nothing to load again;
+//   5. still nothing: where a person is at a terminal, tell them what the sandbox
 //      is for and ask, defaulting to No; anywhere else (link's EXEC, a script, a
 //      service, a startup line, a background job, a package's own worker)
 //      refuse, because nobody would see a warning.
@@ -46,11 +49,16 @@ struct SbxSteps {
     SbxAsk   (*who_can_ask)(void *ctx);
     // Show the warning and read the answer. True only for an explicit yes.
     bool     (*ask)(void *ctx);
+    // One step of paging out (or compacting): true when it gave something
+    // back. Optional; after evict_one runs out.
+    bool     (*page_out)(void *ctx);
 };
 
 // The most packages unloaded for one sandbox before giving up. A table holds 16;
 // this only stops a broken evict_one that reports progress for ever.
 #define SBX_MAX_EVICT 16
+// The most page-out steps for one sandbox: a compaction step counts as one.
+#define SBX_MAX_PAGE  32
 
 SbxOutcome sbx_obtain(const SbxSteps *st);
 

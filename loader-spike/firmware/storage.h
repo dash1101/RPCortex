@@ -38,6 +38,12 @@ void     storage_close_source(void *handle);
 void    *storage_open_sink(const char *name);          // truncating create
 bool     storage_sink_write(void *handle, const uint8_t *data, uint32_t len);
 bool     storage_close_sink(void *handle);             // false if the tail failed
+// How many sinks are open and were written to in the last 5 s (something is
+// filling the storage; a sink whose writer was killed stops counting), and a hook
+// told each time one has written another 32 KB, outside the filesystem lock
+// (shell/swap.cpp: the page files' room). One hook; null removes it.
+uint32_t storage_sinks_open(void);
+void     storage_set_sink_hook(void (*fn)(uint32_t written));
 void     storage_list(void);
 
 // VFS operations for the shell's filesystem commands. Paths are absolute

@@ -721,6 +721,23 @@ static bool sink_flush(SinkHandle *h) {
     return h->ok;
 }
 
+// Files being written as streams right now: a download, a `put`, a `>`
+// redirect, an update. Swap.Auto writes no page file while one is filling
+// (core/autoswap.h, rule 3), and the hook below hears from each as it grows.
+// "Filling" is open AND written to in the last SINK_ACTIVE_MS: a sink whose
+// writer was killed is never closed, and must not stop paging until a restart.
+static volatile uint32_t g_sinks_open;
+static volatile uint32_t g_sink_wrote_ms;
+static void (*volatile g_sink_hook)(uint32_t written);
+#define SINK_HOOK_EVERY (32u * 1024u)
+#define SINK_ACTIVE_MS  5000u
+
+uint32_t storage_sinks_open(void) {
+    if (!g_sinks_open || (uint32_t)(task_now_ms() - g_sink_wrote_ms) >= SINK_ACTIVE_MS) return 0;
+    return g_sinks_open;
+}
+void storage_set_sink_hook(void (*fn)(uint32_t written)) { g_sink_hook = fn; }
+
 void *storage_open_sink(const char *name) {
     if (SD_ROUTE(name)) return nullptr;
     LockGuard _fs(&g_fs_lock);
@@ -743,27 +760,39 @@ void *storage_open_sink(const char *name) {
         free(h);
         return nullptr;
     }
+    g_sinks_open++;                      // under the filesystem lock
+    g_sink_wrote_ms = task_now_ms();
     return h;
 }
 
 bool storage_sink_write(void *handle, const uint8_t *data, uint32_t len) {
     if (!handle) return false;
     SinkHandle *h = (SinkHandle *)handle;
-    LockGuard _fs(&g_fs_lock);
-    if (!g_mounted) { h->ok = false; return false; }
+    uint32_t before = h->written;
+    bool ok;
+    {
+        LockGuard _fs(&g_fs_lock);
+        if (!g_mounted) { h->ok = false; return false; }
 
-    if (!sink_room(h, len)) { h->ok = false; return false; }
-    h->written += len;
-    while (len && h->ok) {
-        uint32_t room = SINK_BUF - h->held;
-        uint32_t n = len < room ? len : room;
-        memcpy(h->buf + h->held, data, n);
-        h->held += n;
-        data += n;
-        len -= n;
-        if (h->held == SINK_BUF && !sink_flush(h)) return false;
+        if (!sink_room(h, len)) { h->ok = false; return false; }
+        h->written += len;
+        while (len && h->ok) {
+            uint32_t room = SINK_BUF - h->held;
+            uint32_t n = len < room ? len : room;
+            memcpy(h->buf + h->held, data, n);
+            h->held += n;
+            data += n;
+            len -= n;
+            if (h->held == SINK_BUF && !sink_flush(h)) return false;
+        }
+        ok = h->ok;
     }
-    return h->ok;
+    g_sink_wrote_ms = task_now_ms();
+    // Every SINK_HOOK_EVERY bytes, outside the filesystem lock (the hook may ask
+    // how much is free, and may print).
+    void (*hook)(uint32_t) = g_sink_hook;
+    if (ok && hook && before / SINK_HOOK_EVERY != h->written / SINK_HOOK_EVERY) hook(h->written);
+    return ok;
 }
 
 bool storage_close_sink(void *handle) {
@@ -780,6 +809,7 @@ bool storage_close_sink(void *handle) {
         ok = g_mounted && lfs_file_close(&g_lfs, &h->f) >= 0 && h->ok;
         // Inside the lock: stamping the time is a metadata commit like any other.
         if (ok) { touch(h->name); bump(); }
+        if (g_sinks_open) g_sinks_open--;
     }
     free(h);
     return ok;

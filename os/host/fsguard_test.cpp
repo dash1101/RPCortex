@@ -43,7 +43,8 @@ int main(void) {
            "an admin may read every protected path, and change none without sudo");
     }
     for (const char *p : {users, key, "/os/users.bak", "/os/ssh/hostkey", "/os/ssh", "/OS/Users.cfg",
-                          "/os/tailnet/state", "/os/tailnet", "/OS/TailNet/State"}) {
+                          "/os/tailnet/state", "/os/tailnet", "/OS/TailNet/State",
+                          "/os/page", "/os/page/0000002a", "/OS/Page/0000002A"}) {
         ck(!fs_may_read(p) && fs_read_needs_sudo(p),
            "but the files holding passwords and keys it reads only with sudo");
     }

@@ -101,6 +101,13 @@ int main(void) {
     ck(perms_reg_key_system("System.NetworkLock"),
        "reg set System.NetworkLock needs sudo: it must not be the way round `network off`");
 
+    // --- swap: Swap.Auto is read by anyone, changed with sudo --------------------------
+    for (const char *l : {"swap", "swap status", "swap test", "swap test 64", "swap auto"})
+        ck(lv(LEVEL_USER, FORMS_SWAP, l) == LEVEL_USER, l);
+    for (const char *l : {"swap on", "swap off", "swap on /sd/swap.bin 4096", "swap auto on", "swap auto off",
+                          "swap auto frobnicate"})
+        ck(lv(LEVEL_USER, FORMS_SWAP, l) == LEVEL_SYSTEM, l);
+
     // --- update ----------------------------------------------------------------------
     for (const char *l : {"update", "update check", "update rollback", "update revert", "update channel"})
         ck(lv(LEVEL_ADMIN, FORMS_UPDATE, l) == LEVEL_ADMIN, l);

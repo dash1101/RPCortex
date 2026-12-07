@@ -218,6 +218,8 @@ TaskAffinity task_affinity(int pid);
 // could not be moved, which a caller must handle rather than assume.
 bool task_migrate_to(uint32_t core);
 
+// Stack left below the caller, on its task's own stack; 0 on any other stack.
+uint32_t task_stack_left(void);
 void task_crit_enter(void);
 void task_crit_leave(void);
 bool task_crit_active(void);

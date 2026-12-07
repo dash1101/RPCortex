@@ -17,10 +17,13 @@ Summary: Packages built for each kind of Pico from one source, twice as fast or 
 - `tools/pkgbuild.py <app directory>` builds a package written anywhere for every target at once and makes the fat file, with the same checks the package index makes. `pkgbuild.json` in the app's directory holds its settings (leave out a target, position-independent, a WebAssembly build to carry along). PACKAGES.md, "Building".
 - `selftest` 1.3: its armv8m build checks that the floating-point registers stay with their task across a few thousand task switches.
 - `top`: memory (used, free, largest block, cached), the packages holding it, flash activity and the busiest tasks, redrawn in place every 2 seconds until Ctrl+C. It needs no package and no full screen, so it runs where `htop` has no room, such as beside `tailnet` on a Pico 2 W. `top -n 1` prints once.
+- Swap.Auto: when a command, a package's call or a package's sandbox cannot get memory, and idle packages have already been unloaded, the OS now pages idle memory out to the flash by itself and brings it back when it is used. What it pages is what nothing points into while it waits: a background tab's screen and history in `tabs` (written to `/os/page`, which is read-protected and emptied at every boot), and a full-screen app's last frame (dropped, not written; the next frame redraws everything). It never pages while a file is being downloaded or written, never takes the free space below a floor (1/32 of the filesystem, at least 32 KB), and keeps to a flash wear budget sized so that paging flat out for ten years stays within the flash's rated erase cycles. A package that asks for swap memory (`fw_vm_alloc`) with no swap set up now gets one. On by default: `swap auto` shows what it did and, when it could not, why; `sudo swap auto off` turns it off; it is also under MEMORY in `settings`. A download that brings the free space near the floor while memory is paged out says so.
+- Swap in `meminfo` (a line of its own), `fetch` (a Swap line: in use, room, hits) and htop 1.4 (a Swp meter). Packages read the same figures with `fw_swap_stats` (ABI 1.35).
 
 ### Improved
 
 - Rebuilding one package is faster: its files compile side by side (Nova D1 15.8 s to 9.1 s, the wasm runtime 8.6 s to 4.0 s).
+- A package's own memory requests on a Pico and Pico W (where packages are not sandboxed) now make room before failing, as the OS's own requests do: idle packages are unloaded and caches dropped first.
 
 ### Fixed
 

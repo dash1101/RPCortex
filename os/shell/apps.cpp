@@ -838,6 +838,13 @@ static uint32_t sbx_evict(void *) {
     bb_note_phase("apps: sandbox: unloading an idle package");
     return apps_evict_one();
 }
+bool swap_make_room_step(void);
+static bool sbx_page_out(void *) {
+    bb_note_phase("apps: sandbox: paging out idle memory");
+    // Compaction first: the memory a page-out frees may need moving blocks to
+    // join up before it is one piece.
+    return heap_compact_step() || swap_make_room_step();
+}
 static SbxAsk sbx_who(void *c) {
     SbxCtx *x = (SbxCtx *)c;
     if (x->require_sandbox || g_loading_at_boot) return SBX_ASK_NOBODY;
@@ -872,7 +879,7 @@ static int sandbox_get(const LoadedApp *app, SandboxAlloc *sa, TaskAppMem *m, bo
     // since is still taken.
     if (!require_sandbox && task_shell()->unboxed_ok == app->image)
         return sbx_try(&x) ? 1 : 0;
-    SbxSteps st{&x, sbx_try, sbx_reclaim, sbx_evict, sbx_who, sbx_ask};
+    SbxSteps st{&x, sbx_try, sbx_reclaim, sbx_evict, sbx_who, sbx_ask, sbx_page_out};
     bb_note_phase("apps: getting a sandbox");
     switch (sbx_obtain(&st)) {
     case SBX_BOXED:
@@ -1610,6 +1617,11 @@ static bool (*volatile g_room_hook)(void);
 
 void apps_set_room_hook(bool (*fn)(void)) { g_room_hook = fn; }
 
+// Swap.Auto's rung (shell/swap.cpp). Weak so the host suites, which link this
+// file without the pager, have one that never pages.
+__attribute__((weak)) bool swap_make_room_step(void) { return false; }
+__attribute__((weak)) void swap_housekeep(void) {}
+
 // One step of making room for an allocation that failed: the stacks and heaps
 // kept for packages first, then one idle package. False when there was nothing
 // left to give back. Callers retry their allocation after each step.
@@ -1619,6 +1631,10 @@ bool apps_make_room_step(void) {
     if (heap_compact_step()) return true;
     if (apps_pool_reclaim()) return true;
     if (apps_evict_one() != 0) return true;
+    // Then idle memory to the page files (Swap.Auto, core/autoswap.h): it costs
+    // flash wear and comes back when used, so it goes after what costs nothing
+    // to bring back and before what is lost.
+    if (swap_make_room_step()) return true;
     // Last, what a person would miss: a package comes back from flash unseen,
     // a tab's history does not.
     bool (*fn)(void) = g_room_hook;
@@ -1656,6 +1672,8 @@ void apps_housekeep(void) {
     // And the cache gives its memory back once free memory runs low, so an
     // allocation that never asks for room (a new session's stack) finds it.
     cache_trim();
+    // Page files nobody wants any more (a tab closed while its screen was out).
+    swap_housekeep();
 }
 
 int apps_demand_load(const char *cmd, char *pkg, uint32_t cap) {

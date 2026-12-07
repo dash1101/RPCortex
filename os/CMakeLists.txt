@@ -96,6 +96,9 @@ add_executable(rpcortex_v2
     ${OS_ROOT}/core/tui.cpp
     ${OS_ROOT}/core/tuikey.cpp
     ${OS_ROOT}/core/iostat.cpp
+    ${OS_ROOT}/core/rheap.cpp
+    ${OS_ROOT}/core/pager.cpp
+    ${OS_ROOT}/core/autoswap.cpp
     ${OS_ROOT}/core/tuilist.cpp
     ${OS_ROOT}/core/rps.cpp
     ${OS_ROOT}/core/cmdline.cpp
@@ -339,15 +342,19 @@ set(RPC_PERIPHERALS_SOURCES
     ${OS_ROOT}/core/onewire.cpp)
 # Tabs (shell/tabs.cpp): the multiplexer and the terminal each tab keeps in
 # memory. Without them tabs_off.cpp keeps the command, saying why it cannot run.
+# Swap.Auto's page files (shell/swappage.cpp) come with it: a background tab is
+# the only memory that is ever written to one (core/pager.h), so without tabs
+# swappage_off.cpp only drops caches.
 set(RPC_TABS_SOURCES
     ${OS_ROOT}/shell/tabs.cpp
+    ${OS_ROOT}/shell/swappage.cpp
     ${OS_ROOT}/core/vterm.cpp
     ${OS_ROOT}/core/tabbar.cpp
     ${OS_ROOT}/core/scrollback.cpp)
 if(RPC_FEATURE_TABS)
     target_sources(rpcortex_v2 PRIVATE ${RPC_TABS_SOURCES})
 else()
-    target_sources(rpcortex_v2 PRIVATE ${OS_ROOT}/shell/tabs_off.cpp)
+    target_sources(rpcortex_v2 PRIVATE ${OS_ROOT}/shell/tabs_off.cpp ${OS_ROOT}/shell/swappage_off.cpp)
 endif()
 
 if(RPC_FEATURE_PERIPHERALS)
@@ -389,6 +396,7 @@ if(RPC_COLD_SIZE AND CMAKE_BUILD_TYPE STREQUAL "Release")
         ${OS_ROOT}/core/fat12.cpp ${OS_ROOT}/core/fatview.cpp ${OS_ROOT}/core/fatro.cpp
         ${OS_ROOT}/core/rps.cpp ${OS_ROOT}/core/repoindex.cpp ${OS_ROOT}/core/pkgindex.cpp
         ${OS_ROOT}/core/fatapp.cpp ${OS_ROOT}/core/wasmcheck.cpp ${OS_ROOT}/core/iostat.cpp
+        ${OS_ROOT}/core/pager.cpp ${OS_ROOT}/core/autoswap.cpp
         ${OS_ROOT}/core/vterm.cpp ${OS_ROOT}/core/tabbar.cpp ${OS_ROOT}/core/scrollback.cpp
         ${OS_ROOT}/core/ducky.cpp ${OS_ROOT}/core/users.cpp
         ${OS_ROOT}/core/sudo.cpp ${OS_ROOT}/core/perms.cpp
@@ -1161,7 +1169,7 @@ option(RPC_HEAP_NEWLIB "Use newlib's allocator instead of core/rheap" OFF)
 if(RPC_HEAP_NEWLIB)
     target_compile_definitions(rpcortex_v2 PRIVATE RPC_HEAP_NEWLIB=1)
 else()
-    target_sources(rpcortex_v2 PRIVATE ${OS_ROOT}/core/rheap.cpp ${OS_ROOT}/heap_rp2.cpp)
+    target_sources(rpcortex_v2 PRIVATE ${OS_ROOT}/heap_rp2.cpp)
     # From this size up, blocks come from the top (rheap.h). For comparing
     # placements on a board; leave it empty for the default.
     set(RPC_HEAP_LARGE_MIN "" CACHE STRING "Blocks this size and over come from the top of the heap")

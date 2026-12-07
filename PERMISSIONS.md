@@ -47,6 +47,7 @@ device ask every time, and the everyday ones (reading, Wi-Fi, a restart) do not.
 | `ssh` | the client, `keygen`, `pubkey`, `server status`, `server fingerprint` | | `server on`, `off`, `port`, `rekey` |
 | `autonomy` | | `status` | `on`, `off` |
 | `network` | | `status` | `off`; `on`, and only at the board's own USB console |
+| `swap` | its status, `swap test`, `swap auto` (what Swap.Auto did) | | `on`, `off`, `auto on`, `auto off` |
 | `startup` | | `list` | `add`, `remove`, `clear`, `run` |
 | `task` | | `list` | `add`, `remove`, `clear`, `start`, `stop`, `reload` |
 | `service` | | `list`, `status` | `add`, `remove`, `clear`, `start` |

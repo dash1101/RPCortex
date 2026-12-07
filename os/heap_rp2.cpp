@@ -24,6 +24,7 @@
 // The ESP32-S3 keeps ESP-IDF's heap (kernel.cpp): its RAM is several regions
 // and the PSRAM, which this allocator does not model.
 #include "rheap.h"
+#include "pager.h"
 #include "kernel.h"
 
 #include <errno.h>
@@ -53,7 +54,9 @@ static spin_lock_t *heap_lock(void) { return spin_lock_instance(PICO_SPINLOCK_ID
 
 struct HeapHeld {
     uint32_t irq;
-    HeapHeld()  : irq(spin_lock_blocking(heap_lock())) {
+    // Inline on every path: the cold paging calls below would otherwise make
+    // the compiler outline it, and every malloc would pay for the call.
+    __attribute__((always_inline)) HeapHeld()  : irq(spin_lock_blocking(heap_lock())) {
         if (!g_ready) {
             rheap_init(&g_heap, &end, (uint32_t)(&__StackLimit - &end), RPC_HEAP_LARGE_MIN);
             g_ready = true;
@@ -189,6 +192,8 @@ bool heap_info(HeapInfo *out) {
     out->free_blocks = st.free_blocks;
     out->movable = st.movable;
     out->movable_locked = st.movable_locked;
+    out->paged = st.paged;
+    out->paged_bytes = st.paged_bytes;
     out->overhead = (uint32_t)sizeof(g_heap) + 4u * st.used_blocks;
     return true;
 }
@@ -200,23 +205,56 @@ const char *heap_check(void) {
 
 // --- movable blocks --------------------------------------------------------------
 
-int heap_mh_alloc(uint32_t n) {
+static_assert(HEAP_MH_PAGEABLE == RHEAP_MH_PAGEABLE && HEAP_MH_DISCARDABLE == RHEAP_MH_DISCARDABLE &&
+              HEAP_MH_PAGED == RHEAP_MH_PAGED && HEAP_MH_GONE == RHEAP_MH_GONE,
+              "kernel.h's names for the handle flags and states are rheap's");
+
+// The handles' clock: when each was last used, for the pager's "untouched for
+// a while". About a millisecond (1024 us) and a shift, not a division: it is
+// read on every lock of a movable block, and a tab's screen is locked for every
+// write to it. Wraps after 50 days, harmlessly (only differences are used).
+static inline void tick(void) { g_heap.clock = (uint32_t)(time_us_64() >> 10); }
+
+__attribute__((cold, noinline)) int heap_mh_alloc_flags(uint32_t n, uint8_t flags) {
     int id;
     {
         HeapHeld held;
-        id = rheap_mh_alloc(&g_heap, n);
+        tick();
+        id = rheap_mh_alloc_flags(&g_heap, n, flags);
     }
     for (int i = 0; !id && i < 16; i++) {
         HeapHeld held;
         if (!step_locked()) break;
-        id = rheap_mh_alloc(&g_heap, n);
+        id = rheap_mh_alloc_flags(&g_heap, n, flags);
     }
     return id;
 }
+int heap_mh_alloc(uint32_t n) { return heap_mh_alloc_flags(n, 0); }
 
-void *heap_mh_lock(int id)   { HeapHeld held; return rheap_mh_lock(&g_heap, id); }
-void  heap_mh_unlock(int id) { HeapHeld held; rheap_mh_unlock(&g_heap, id); }
+void *heap_mh_lock(int id)   { HeapHeld held; tick(); return rheap_mh_lock(&g_heap, id); }
+void  heap_mh_unlock(int id) { HeapHeld held; tick(); rheap_mh_unlock(&g_heap, id); }
 void  heap_mh_free(int id)   { HeapHeld held; rheap_mh_free(&g_heap, id); }
+__attribute__((noinline)) void heap_mh_set_flags(int id, uint8_t flags) { HeapHeld held; tick(); rheap_mh_set_flags(&g_heap, id, flags); }
+int   heap_mh_state(int id)  { HeapHeld held; return rheap_mh_state(&g_heap, id); }
+
+// --- the pager's view of this heap (core/pager.h; shell/swap.cpp sets its store) --
+__attribute__((cold, noinline)) static uint32_t pager_hold(void) {
+    uint32_t irq = spin_lock_blocking(heap_lock());
+    tick();
+    return irq;
+}
+static void pager_unhold(uint32_t irq) { spin_unlock(heap_lock(), irq); }
+static Pager g_pager;
+
+__attribute__((cold, noinline)) Pager *heap_pager(void) {
+    if (!g_pager.heap) {
+        { HeapHeld held; }                 // the heap exists from here
+        g_pager.hold = pager_hold;
+        g_pager.unhold = pager_unhold;
+        g_pager.heap = &g_heap;
+    }
+    return &g_pager;
+}
 
 uint32_t heap_compact_step(void) {
     HeapHeld held;

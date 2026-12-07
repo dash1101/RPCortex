@@ -6,6 +6,8 @@
 //                                 card: a file that already exists, e.g. /sd/swap.bin)
 //   sudo swap off                 stop it (refused while blocks are in use)
 //   swap test [KB]                write a block through it and read it back, timed
+//   swap auto                     what Swap.Auto has paged out, and why not when it could not
+//   sudo swap auto on|off         Swap.Auto (on unless turned off)
 //
 // On internal flash the swap is a folder of 4 KB chunk files (/swap/c000 ...), on a
 // card one file. The setting is kept (Swap.Path), so it starts again at every boot. A package uses
@@ -17,6 +19,23 @@
 // spreads the wear, but every page written back is a flash write, so it suits
 // data that is mostly read (a page being browsed, a file being viewed) better than
 // data rewritten constantly. Pages are written back only when they changed.
+//
+// SWAP.AUTO (on unless `sudo swap auto off`). Two things happen by themselves
+// when it is on, and only when something could not get memory:
+//
+//   - The OS's own idle memory goes to page files in /os/page, one block at a
+//     time, from the make-room ladder (shell/apps.cpp): a background tab's
+//     screen and history in `tabs`, and (without a write) a full-screen app's
+//     last frame. core/pager.h says what can and cannot be paged and why;
+//     core/autoswap.h has the rules (no lock held, nothing being downloaded,
+//     room left on the flash, a wear budget). The owner brings its block back
+//     when it is next used (swap_page_in).
+//   - A package that asks for swap (fw_vm_alloc) while none is set up gets
+//     one: a folder of chunks at /os/vmswap, sized for what it asked, released
+//     (RAM) when its last block goes and removed (flash) at the next boot.
+//
+// While memory is paged out, a download that brings the free space near the
+// page files' floor is warned once (storage_set_sink_hook).
 //
 // A card cannot have a file created on it from here (the FAT driver reads only), so
 // the swap file on a card is made once on a computer: any file of the size wanted,
@@ -41,6 +60,9 @@
 #include "task.h"
 #include "logring.h"
 #include "../core/vmem.h"
+#include "../core/pager.h"
+#include "../core/autoswap.h"
+#include "swap.h"
 #if defined(RPC_HAS_SD) && RPC_HAS_SD
 #include "sdcard.h"
 #include "../core/swapcard.h"
@@ -53,6 +75,13 @@ extern "C" uint32_t rpc_rand32(void);
 
 #define SWAP_DEFAULT_PATH  "/swap"
 #define SWAP_DEFAULT_KB    256u
+#define SWAP_AUTO_PATH     "/os/vmswap"   // Swap.Auto's, for packages: this boot only
+#define PAGE_DIR           "/os/page"     // Swap.Auto's page files (core/pager.h)
+
+// swappage.cpp, or swappage_off.cpp in an image without `tabs` (see below).
+void swappage_boot(void);
+void swappage_status(void);
+bool swappage_writes(void);
 
 static RpcLock   g_lock;
 static Vm        g_vm;
@@ -62,6 +91,9 @@ static char      g_path[64];
 static bool      g_on;
 static bool      g_waiting;          // a card swap from the settings, not started yet (no card)
 static uint32_t  g_waiting_try;
+static bool      g_file_auto;        // the swap running is Swap.Auto's (SWAP_AUTO_PATH)
+
+bool swap_auto_on(void) { return strcmp(reg_get("Swap.Auto", "true"), "false") != 0; }
 
 // --- backends ----------------------------------------------------------------------
 
@@ -141,7 +173,7 @@ static bool on_card(const char *path) { return !strncmp(path, "/sd/", 4); }
 // The internal swap folder, `kb` KB of chunks, made if it is not there; its size
 // (chunks found) otherwise. Every chunk is written now, so the space is the swap's
 // from the start rather than discovered missing halfway through a write.
-static uint32_t make_internal(const char *path, uint32_t kb, bool quiet) {
+__attribute__((noinline)) static uint32_t make_internal(const char *path, uint32_t kb, bool quiet) {
     bool is_dir = false; uint32_t sz = 0;
     char p[80];
     if (storage_stat(path, &is_dir, &sz)) {
@@ -182,9 +214,57 @@ static void release_locked(void) {
     free(g_map);    g_map = nullptr;
     memset(&g_vm, 0, sizeof(g_vm));
     g_on = false;
+    g_file_auto = false;
 }
 
-static bool start_locked(const char *path, uint32_t kb, bool quiet) {
+// Remove an internal swap folder: its chunks, then itself.
+static void remove_internal(const char *path) {
+    bool is_dir = false; uint32_t sz = 0;
+    if (!storage_stat(path, &is_dir, &sz) || !is_dir) return;
+    char p[80];
+    for (uint32_t i = 0; i < 1000; i++) {
+        snprintf(p, sizeof(p), "%s/c%03u", path, (unsigned)i);
+        if (!storage_remove(p)) break;
+        task_alive();
+    }
+    storage_remove(path);
+}
+
+static bool start_locked(const char *path, uint32_t kb, bool quiet);
+
+// Swap.Auto: a package asked for swap and there is none. Start one for it on
+// internal flash, sized for twice what it asked (64 KB to 1 MB), under the same
+// rules as a page-out: nothing being written, room above the floor.
+static void auto_start_locked(uint32_t bytes) {
+    if (storage_sinks_open()) return;
+    uint32_t kb = (bytes + 1023u) / 1024u * 2u;
+    kb = (kb + 63u) & ~63u;
+    if (kb < 64) kb = 64;
+    if (kb > 1024) return;
+    uint32_t total = storage_total_bytes();
+    bool is_dir = false; uint32_t sz = 0;
+    // One left from earlier in this boot is used again if it is big enough.
+    uint32_t have = 0;
+    if (storage_stat(SWAP_AUTO_PATH, &is_dir, &sz) && is_dir) {
+        have = make_internal(SWAP_AUTO_PATH, kb, true);
+        if (have < kb * 1024u) { remove_internal(SWAP_AUTO_PATH); have = 0; }
+    }
+    if (!have) {
+        uint64_t need = (uint64_t)kb * 1024u + (uint64_t)kb / 4u * 512u + as_floor(total);
+        if (storage_free_bytes() < need) return;
+    }
+    if (start_locked(SWAP_AUTO_PATH, kb, true)) {
+        g_file_auto = true;
+        log_addf(LOG_K_INFO, "swap: started %u KB at %s for a package (Swap.Auto)", (unsigned)kb, SWAP_AUTO_PATH);
+    }
+}
+
+// Swap.Auto's swap goes once nothing is in it: its cache is 8 KB of RAM.
+static void auto_stop_locked(void) {
+    if (g_on && g_file_auto && vm_stats(&g_vm).blocks == 0) release_locked();
+}
+
+__attribute__((noinline)) static bool start_locked(const char *path, uint32_t kb, bool quiet) {
     if (g_on) return true;
     snprintf(g_path, sizeof(g_path), "%s", path);       // the backends name chunks from it
     VmBackend be{nullptr, nullptr, nullptr};
@@ -263,6 +343,7 @@ static void tend_locked(void) {
 int swap_alloc(uint32_t bytes, int owner) {
     LockGuard _l(&g_lock);
     tend_locked();
+    if (!g_on && !g_waiting && swap_auto_on()) auto_start_locked(bytes);
     if (!g_on) return -3;
 #if defined(RPC_HAS_SD) && RPC_HAS_SD
     if (g_card_on) {
@@ -279,6 +360,7 @@ int swap_free(int h, int owner) {
         return 0;
     int r = vm_free(&g_vm, h) ? 1 : 0;
     tend_locked();
+    auto_stop_locked();
     return r;
 }
 int32_t swap_io(int h, int owner, uint32_t off, void *rbuf, const void *wbuf, uint32_t n) {
@@ -294,10 +376,14 @@ void swap_free_owner(int owner) {
     LockGuard _l(&g_lock);
     if (g_on) vm_free_owner(&g_vm, owner);
     tend_locked();
+    auto_stop_locked();
 }
 
 void swap_boot(void) {
+    swappage_boot();
     const char *p = reg_get("Swap.Path", "");
+    // Swap.Auto's swap for packages is for one boot: nothing in it outlives one.
+    if (strcmp(p, SWAP_AUTO_PATH) != 0) remove_internal(SWAP_AUTO_PATH);
     if (!p[0]) return;
     LockGuard _l(&g_lock);
     if (start_locked(p, (uint32_t)atoi(reg_get("Swap.SizeKB", "256")), true)) return;
@@ -311,22 +397,89 @@ void swap_boot(void) {
     }
 }
 
+// --- Swap.Auto -------------------------------------------------------------------------------
+// The page files (swap_make_room_step, swap_page_in, the sink warning) are
+// swappage.cpp, in an image with `tabs` (the only owner of pageable memory);
+// without it, swappage_off.cpp drops caches and writes nothing.
+
+void swap_totals(SwapTotals *o) {
+    memset(o, 0, sizeof(*o));
+    o->auto_on = swap_auto_on();
+    {
+        LockGuard _l(&g_lock);
+        if (g_on) {
+            VmStats s = vm_stats(&g_vm);
+            o->file_on = true;
+            o->file_auto = g_file_auto;
+            o->file_bytes = s.pages_total * VM_PAGE;
+            o->file_used = s.pages_used * VM_PAGE;
+            o->hits = s.hits;
+            o->misses = s.misses;
+            o->writebacks = s.writebacks;
+        }
+    }
+    if (Pager *pg = heap_pager()) {
+        pager_paged(pg, &o->paged_bytes, &o->paged_blocks);
+        o->page_outs = pg->st.outs;
+        o->page_ins = pg->st.ins;
+        o->discards = pg->st.discards;
+        o->discard_kb = pg->st.discard_kb;
+        if (o->auto_on) {
+            uint32_t total = storage_total_bytes(), free_b = storage_free_bytes_display();
+            uint32_t floor = as_floor(total);
+            o->page_room = free_b > floor ? free_b - floor : 0;
+        }
+    }
+    o->used_bytes = o->file_used + o->paged_bytes;
+    o->size_bytes = o->file_bytes + o->paged_bytes + o->page_room;
+}
+
+static void auto_status(void) {
+    SwapTotals t;
+    swap_totals(&t);
+    if (!t.auto_on) {
+        out_multi("  Auto      off: nothing is paged out by itself ('sudo swap auto on').");
+    } else if (!heap_pager()) {
+        out_multi("  Auto      on, but this heap cannot page; packages still get a swap file when they ask.");
+    } else if (swappage_writes()) {
+        out_multi("  Auto      on: idle memory goes to %s when RAM runs short; a package asking", PAGE_DIR);
+        out_multi("            for swap gets one");
+    } else {
+        out_multi("  Auto      on: without tabs nothing here is paged; an idle app's frame is dropped,");
+        out_multi("            and a package asking for swap gets one");
+    }
+    if (heap_pager()) {
+        out_multi("  Paged     %u KB in %u block%s now; %u out, %u back, %u cache%s dropped (%u KB) since boot",
+                  (unsigned)((t.paged_bytes + 1023) / 1024), (unsigned)t.paged_blocks,
+                  t.paged_blocks == 1 ? "" : "s", (unsigned)t.page_outs, (unsigned)t.page_ins,
+                  (unsigned)t.discards, t.discards == 1 ? "" : "s", (unsigned)t.discard_kb);
+        swappage_status();
+    }
+}
+
 // --- the command ----------------------------------------------------------------------------
 
+static void file_status(void);
 static void status(void) {
+    file_status();
+    auto_status();
+}
+
+static void file_status(void) {
     LockGuard _l(&g_lock);
     if (!g_on && g_waiting) {
         out_multi("  Swap      %s (microSD), waiting for the card: it starts when the card is in.", g_path);
         return;
     }
     if (!g_on) {
-        out_multi("  Swap is off. 'sudo swap on' starts it on internal flash (%s, %u KB),",
+        out_multi("  File      none. 'sudo swap on' starts one on internal flash (%s, %u KB),",
                   SWAP_DEFAULT_PATH, (unsigned)SWAP_DEFAULT_KB);
-        out_multi("  'sudo swap on /sd/swap.bin' on a card (a file made on a computer).");
+        out_multi("            'sudo swap on /sd/swap.bin' on a card (a file made on a computer).");
         return;
     }
     VmStats s = vm_stats(&g_vm);
-    out_multi("  Swap      %s (%s)", g_path, on_card(g_path) ? "microSD" : "internal flash");
+    out_multi("  Swap      %s (%s%s)", g_path, on_card(g_path) ? "microSD" : "internal flash",
+              g_file_auto ? ", started by Swap.Auto for a package" : "");
     out_multi("  Size      %u KB, %u KB in use in %u block%s", (unsigned)(s.pages_total * VM_PAGE / 1024),
               (unsigned)(s.pages_used * VM_PAGE / 1024), (unsigned)s.blocks, s.blocks == 1 ? "" : "s");
     out_multi("  Cache     %u KB of RAM; %u hits, %u misses, %u pages written back",
@@ -379,12 +532,34 @@ static int cmd_swap(int argc, char **argv) {
     const char *sub = argc >= 2 ? argv[1] : "";
     if (!sub[0] || !strcmp(sub, "status")) { status(); return 0; }
     if (!strcmp(sub, "test")) return self_test(argc >= 3 ? (uint32_t)atoi(argv[2]) : 0);
+    if (!strcmp(sub, "auto")) {
+        const char *v = argc >= 3 ? argv[2] : "";
+        if (!v[0]) { auto_status(); return 0; }
+        bool on = !strcmp(v, "on");
+        if (!on && strcmp(v, "off") != 0) { help_usage("swap"); return 1; }
+        reg_set("Swap.Auto", on ? "true" : "false");
+        persist_save_registry();
+        if (on) out_ok("Swap.Auto on: when RAM runs short, idle memory is paged out to the flash.");
+        else    out_ok("Swap.Auto off. What is paged out now comes back as it is used.");
+        return 0;
+    }
     if (!strcmp(sub, "on")) {
         const char *path = argc >= 3 ? argv[2] : SWAP_DEFAULT_PATH;
         uint32_t kb = argc >= 4 ? (uint32_t)atoi(argv[3]) : SWAP_DEFAULT_KB;
         if (kb < 8) kb = 8;
         bool ok;
-        { LockGuard _l(&g_lock); ok = start_locked(path, kb, false); }
+        {
+            LockGuard _l(&g_lock);
+            // The one Swap.Auto started for a package goes first: this replaces it.
+            if (g_on && g_file_auto) {
+                if (vm_stats(&g_vm).blocks) {
+                    out_err("The swap file Swap.Auto started is in use by a package; try again when it is done.");
+                    return 1;
+                }
+                release_locked();
+            }
+            ok = start_locked(path, kb, false);
+        }
         if (!ok) return 1;
         char k[12]; snprintf(k, sizeof(k), "%u", (unsigned)kb);
         reg_set("Swap.Path", path);

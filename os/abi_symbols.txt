@@ -214,3 +214,4 @@ fw_tun_open
 fw_tun_read
 fw_tun_write
 fw_tun_close
+fw_swap_stats

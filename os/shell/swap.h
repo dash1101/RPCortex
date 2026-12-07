@@ -1,0 +1,45 @@
+// Swap as the rest of the OS sees it (shell/swap.cpp): the totals for
+// meminfo, fetch, htop and top, the make-room rung that pages memory out, and
+// the call an owner of a paged block makes to bring it back.
+#ifndef RPC_SWAP_H
+#define RPC_SWAP_H
+
+#include <stdint.h>
+
+struct SwapTotals {
+    // The whole picture in two numbers: what is in swap now, and what it can hold.
+    uint32_t used_bytes, size_bytes;
+    // The swap file packages use (fw_vm_*): on, how big, how full, its cache.
+    bool     file_on;
+    bool     file_auto;           // started by Swap.Auto for a package, not by `swap on`
+    uint32_t file_bytes, file_used;
+    uint32_t hits, misses, writebacks;
+    // Swap.Auto: the OS's own memory in page files (core/pager.h).
+    bool     auto_on;
+    uint32_t paged_bytes, paged_blocks;
+    uint32_t page_outs, page_ins, discards;     // since boot
+    uint32_t discard_kb;
+    uint32_t page_room;           // what the page files may still take now
+};
+
+// The totals. Cheap: no filesystem walk (the free space is the cached figure).
+void swap_totals(SwapTotals *out);
+
+// Swap.Auto, "true" unless set otherwise.
+bool swap_auto_on(void);
+
+// One rung of apps_make_room_step: throw away one idle cache block, or write
+// one idle pageable block to a page file, under Swap.Auto's rules
+// (core/autoswap.h). True when memory was given back.
+bool swap_make_room_step(void);
+
+// Bring a movable block back into RAM (a page-in). From task level only,
+// holding no lock. 1: it is in RAM; 0: no memory for it now (it stays paged;
+// room is made first, so this means none could be); -1: its contents are lost
+// (its owner frees the handle and starts afresh).
+int  swap_page_in(int id);
+
+// Quiet-time work: delete page files nobody wants any more.
+void swap_housekeep(void);
+
+#endif  // RPC_SWAP_H

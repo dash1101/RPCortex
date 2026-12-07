@@ -128,6 +128,11 @@ void  heap_mh_free(int id) {
     free(p);
 }
 uint32_t heap_compact_step(void) { return 0; }
+// Nothing pages here: every block stays where it is.
+int   heap_mh_alloc_flags(uint32_t n, uint8_t) { return heap_mh_alloc(n); }
+void  heap_mh_set_flags(int, uint8_t) {}
+int   heap_mh_state(int id) { return heap_mh_lock(id) ? HEAP_MH_RESIDENT : -1; }
+Pager *heap_pager(void) { return nullptr; }
 #endif
 
 // WHERE THE BOOT-STRIKE COUNT LIVES, and why it is not scratch[4].

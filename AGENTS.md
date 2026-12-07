@@ -535,11 +535,21 @@ D1's workers do this, on either core), and `link`'s `EXEC`. So:
   unlock.** Unlocked, it can move at any allocation, from either core. Keep the
   pointer in a local, never in a static or across an unlock; lock around the
   whole of anything that reads it, including output that may wait, and handle a
-  null from `heap_mh_lock` (an unlocked block may one day be paged out to swap and
-  need memory to come back: core/rheap.h, "PAGING"). Only buffers
+  null from `heap_mh_lock`. Only buffers
   the OS owns and finds again through one variable are movable (today: the
-  terminal's last frame in tuiterm.cpp). TLS buffers are not (mbedTLS keeps raw
-  pointers into them), and neither are stacks, package code or network buffers.
+  terminal's last frame in tuiterm.cpp, a tab's screen and history in tabs.cpp).
+  TLS buffers are not (mbedTLS keeps raw pointers into them), and neither are
+  stacks, package code or network buffers.
+- **A movable block can also leave RAM (Swap.Auto, core/pager.h)** if its owner
+  marks it: `HEAP_MH_DISCARDABLE` (a cache; thrown away) or `HEAP_MH_PAGEABLE`
+  (written to /os/page and freed). Then `heap_mh_lock` returns null and does no
+  I/O; the owner calls `swap_page_in` (shell/swap.h) from task level, holding no
+  lock, before it next needs it. Mark a block only while nothing can reach it
+  from a place that cannot wait (tabs marks a tab's screen only while the tab
+  is in the background at its prompt: the output layer writes the screen and
+  must never yield). A page-out runs only from the make-room ladder, from a
+  task holding no lock and with 3 KB of stack (core/autoswap.h); never call it
+  from `_malloc_r` or anything under a lock.
 - **`heap_largest()` is exact; do not probe with malloc.** The old probe asked
   for blocks it expected to be refused, and on this heap a refusal runs a
   compaction step first.

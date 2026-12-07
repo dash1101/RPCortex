@@ -105,7 +105,10 @@ static CmdLevel lv_autonomy(int argc, char **argv, const char *) {
 }
 
 static CmdLevel lv_swap(int argc, char **argv, const char *) {
-    return (argc >= 2 && (is(argv[1], "on") || is(argv[1], "off"))) ? LEVEL_SYSTEM : LEVEL_USER;
+    if (argc >= 2 && (is(argv[1], "on") || is(argv[1], "off"))) return LEVEL_SYSTEM;
+    // `swap auto` reads; `swap auto on|off` changes Swap.Auto.
+    if (argc >= 3 && is(argv[1], "auto")) return LEVEL_SYSTEM;
+    return LEVEL_USER;
 }
 
 static CmdLevel lv_mkacct(int argc, char **argv, const char *) {
@@ -180,7 +183,7 @@ static const FormsRule kForms[FORMS_COUNT] = {
     /* RUN      */ { lv_run, 1, "of a package (on this board packages run with the OS's privileges)" },
     /* BT       */ { lv_bt, 3, "link on|off" },
     /* NETWORK  */ { lv_network, 2, "off, on" },
-    /* SWAP     */ { lv_swap, 2, "on, off" },
+    /* SWAP     */ { lv_swap, 2, "on, off, auto on|off" },
 };
 
 CmdLevel perms_level(CmdLevel base, uint8_t forms, int argc, char **argv, const char *user) {

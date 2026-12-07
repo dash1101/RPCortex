@@ -45,6 +45,12 @@
 // free space. So it is a handle, locked only inside the calls below that read
 // or write it, and the heap may move it in between. Never keep the pointer past
 // the unlock.
+//
+// AND DISCARDABLE (kernel.h HEAP_MH_DISCARDABLE). It is only a copy of what the
+// terminal shows, kept to send the differences: when memory runs short and the
+// app has not drawn for a few seconds (an editor nobody is typing in), the
+// make-room ladder throws it away (core/pager.h), and the next frame finds it
+// gone, takes a new one and sends everything, as the first frame does.
 #define TXBUF 1024
 #define TT_MAX 6
 
@@ -81,8 +87,9 @@ static void shown_unlock(TuiTerm *t) { if (t->shown) heap_mh_unlock(t->shown); }
 // A frame sized for w x h, empty, so the first present sends everything.
 // DEVICE-UNCONFIRMED: the frame being moved while an app runs.
 static int shown_alloc(uint16_t w, uint16_t h) {
-    int id = heap_mh_alloc(tui_bytes(w, h));
-    for (int k = 0; !id && k < TT_ROOM_STEPS && apps_make_room_step(); k++) id = heap_mh_alloc(tui_bytes(w, h));
+    int id = heap_mh_alloc_flags(tui_bytes(w, h), HEAP_MH_DISCARDABLE);
+    for (int k = 0; !id && k < TT_ROOM_STEPS && apps_make_room_step(); k++)
+        id = heap_mh_alloc_flags(tui_bytes(w, h), HEAP_MH_DISCARDABLE);
     if (!id) return 0;
     TuiScreen *s = tui_init(heap_mh_lock(id), w, h);
     s->w = 0; s->h = 0;
@@ -368,6 +375,13 @@ void tuiterm_present(const TuiScreen *s) {
     // it, skip the frame rather than write past the end.
     uint32_t area = (uint32_t)s->w * s->h;
     TuiScreen *shown = shown_lock(t);
+    if (!shown && (!t->shown || heap_mh_state(t->shown) == HEAP_MH_GONE)) {
+        // Thrown away to make room while the app was idle (or no memory for it
+        // last time): a new one, and this frame sends everything.
+        if (t->shown) heap_mh_free(t->shown);
+        t->shown = shown_alloc(s->w, s->h);
+        shown = shown_lock(t);
+    }
     if (!shown) return;
     if (area > tui_capacity(shown)) {
         shown_unlock(t);

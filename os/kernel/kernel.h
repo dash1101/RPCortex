@@ -114,6 +114,7 @@ struct HeapInfo {
     uint32_t low_holes, high_holes;     // free bytes in holes below / above it
     uint32_t used_blocks, free_blocks;
     uint32_t movable, movable_locked;
+    uint32_t paged, paged_bytes;        // movable blocks whose contents are in page files
     uint32_t moved_blocks, moved_bytes; // by compaction, since boot
     uint32_t compact_worst_us;          // the longest one move held the heap's lock
     uint32_t compact_total_us;          // all moves together
@@ -134,6 +135,23 @@ int   heap_mh_alloc(uint32_t n);
 void *heap_mh_lock(int id);
 void  heap_mh_unlock(int id);
 void  heap_mh_free(int id);
+
+// What may happen to a movable block while it is unlocked (core/rheap.h,
+// core/pager.h): PAGEABLE, its contents may go to a page file on the flash and
+// come back (heap_mh_lock then returns null until its owner brings it back
+// with swap_page_in, shell/swap.h); DISCARDABLE, they may be thrown away (a
+// cache: heap_mh_lock returns null and heap_mh_state says GONE). Neither: it
+// only moves. Where the heap cannot page, these are plain flags nobody reads.
+#define HEAP_MH_PAGEABLE     1u
+#define HEAP_MH_DISCARDABLE  2u
+enum { HEAP_MH_RESIDENT = 0, HEAP_MH_OUT, HEAP_MH_PAGED, HEAP_MH_IN, HEAP_MH_GONE };
+int   heap_mh_alloc_flags(uint32_t n, uint8_t flags);
+void  heap_mh_set_flags(int id, uint8_t flags);
+// HEAP_MH_*, or -1 for no such handle.
+int   heap_mh_state(int id);
+// The pager over this heap (core/pager.h), or null where the heap is not rheap.
+struct Pager;
+Pager *heap_pager(void);
 // One step of compaction (at most one block moved); the bytes moved, 0 when
 // there is nothing worth moving.
 uint32_t heap_compact_step(void);

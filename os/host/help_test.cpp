@@ -403,11 +403,11 @@ int main(int argc, char **argv) {
     // --- a command's page ---------------------------------------------------------
     std::string sw = run("help swap");
     ck(has(sw, "sudo swap on [path] [KB]") && has(sw, "sudo swap off"), "help swap shows every form");
-    ck(has(sw, "Needs sudo: on, off."), "and which need sudo, from the command's own forms");
+    ck(has(sw, "Needs sudo: on, off, auto on|off."), "and which need sudo, from the command's own forms");
     ck(has(sw, "See also: meminfo, freeup") == (RPC_HELP_DETAIL != 0), "and what is related (RP2350)");
     ck(has(sw, "Topic: memory"), "and its topic");
     ck(has(sw, "Examples:") == (RPC_HELP_DETAIL != 0), "examples only where RPC_HELP_DETAIL is set");
-    ck(has(sw, "Paging for packages") == (RPC_HELP_DETAIL != 0), "and the longer description");
+    ck(has(sw, "budget") == (RPC_HELP_DETAIL != 0), "and the longer description");
     std::string del = run("help delete");
     ck(has(del, "'delete' is another name for rm") && has(del, "rm -r <dir>"), "help delete is rm's page");
     ck(has(run("help rm"), "Also typed as: del, delete, rmdir"), "rm's page lists its other names");

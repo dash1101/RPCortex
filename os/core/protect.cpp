@@ -38,8 +38,10 @@ static bool canon(const char *path, char *out) {
 // The SSH host key, and anything else the server keeps, lives here: a reader
 // of the host key can impersonate the device to everybody who trusts it.
 // /os/tailnet holds the tailnet package's machine and node keys: a reader can
-// join the device's tailnet as the device.
-static const char *const kSecretDirs[] = { "/os/ssh", "/os/tailnet" };
+// join the device's tailnet as the device. /os/page holds memory paged out by
+// Swap.Auto (core/pager.h): a tab's screen and history are another session's
+// terminal, an SSH login's included.
+static const char *const kSecretDirs[] = { "/os/ssh", "/os/tailnet", "/os/page" };
 
 // The directory itself or anything in it.
 static bool in_secret_dir(const char *c) {
@@ -56,7 +58,7 @@ bool protect_secret(const char *path) {
     if (!canon(path, c)) return true;
     for (int i = 0; i < N_SECRET; i++)
         if (strcmp(c, kSecret[i]) == 0) return true;
-    // Everything in /os/ssh and /os/tailnet, and the directories themselves (a
+    // Everything in /os/ssh, /os/tailnet and /os/page, and the directories themselves (a
     // listing names the files).
     return in_secret_dir(c);
 }

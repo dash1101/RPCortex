@@ -209,6 +209,14 @@ int fw_storage_io(FwStorageIo *out, int max) {
     out[0].kind = FW_ROOT_FLASH;
     return 1;
 }
+// A board with Swap.Auto on and nothing in swap yet; a test sets fakehw_swap.
+FwSwapStats fakehw_swap = {0, 512, 0, 0, 0, 0, 0, 0, 0, 1, 0, {0, 0}};
+int fw_swap_stats(FwSwapStats *out, uint32_t size) {
+    if (!out) return -1;
+    if (size > sizeof(FwSwapStats)) size = sizeof(FwSwapStats);
+    memcpy(out, &fakehw_swap, size);
+    return (int)size;
+}
 void     fw_progress(const char *) {}
 
 int rpc_register_command(const char *, const char *, int (*)(int, char **)) { return 0; }

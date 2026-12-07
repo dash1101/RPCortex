@@ -921,6 +921,25 @@ bool task_migrate_to(uint32_t core) {
     return task_this_core() == core;
 }
 
+// Stack left below the caller's frame: on the task's own stack, or on a
+// sandboxed package's (where its ABI calls run, with a reserve for exactly this
+// kind of firmware work: apps.cpp FW_CALL_RESERVE). 0 on any other stack,
+// which is the answer "do not start anything deep here" wants.
+__attribute__((cold, noinline)) uint32_t task_stack_left(void) {
+    Task *t = cur();
+    uintptr_t sp = (uintptr_t)__builtin_frame_address(0);
+    if (!t || !t->stack) return task_main_stack_headroom();
+    uintptr_t lo = (uintptr_t)t->stack + TASK_GUARD_BYTES;
+    uintptr_t hi = (uintptr_t)t->stack + t->info.stack_size;
+    if (sp >= lo && sp <= hi) return (uint32_t)(sp - lo);
+    if (const TaskAppMem *m = task_app_mem_current()) {
+        lo = (uintptr_t)m->stack + TASK_GUARD_BYTES;
+        hi = (uintptr_t)m->stack + m->stack_size;
+        if (m->stack && sp >= lo && sp <= hi) return (uint32_t)(sp - lo);
+    }
+    return 0;
+}
+
 // --- "busy, do not interrupt" ------------------------------------------------
 //
 // Held against the TASK. Before the scheduler exists there is no task to hold

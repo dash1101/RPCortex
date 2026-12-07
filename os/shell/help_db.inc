@@ -51,18 +51,23 @@ H("meminfo", "m", "heap memory used fragmentation",
   "Free RAM, and the largest single block. A big allocation needs that block, "
   "so memory can be free and still too broken up to use.",
   "", "freeup swap apps")
-H("swap", "m", "paging page pages paged virtual vm swapfile more extend",
+H("swap", "m", "paging page pages paged virtual vm swapfile more extend auto automatic",
   "swap [status]\twhere it is, its size, how much is in use\n"
   "swap test [KB]\twrite a block through it and read it back\n"
-  "sudo swap on [path] [KB]\tstart it: /swap and 256 KB unless given\n"
+  "swap auto\twhat Swap.Auto has paged out, and why not\n"
+  "sudo swap auto on|off\tSwap.Auto (on unless turned off)\n"
+  "sudo swap on [path] [KB]\tstart a swap file: /swap and 256 KB unless given\n"
   "sudo swap off\tstop it",
-  "Paging for packages: what does not fit in RAM is kept in a swap file, on the "
-  "flash or on a microSD card, and brought back as it is used. Off until you turn "
-  "it on; then it starts again at every boot. A card is the better home for one "
-  "that is written a lot. A card file is made once on a computer, any size.",
+  "Memory that does not fit in RAM, kept on the flash or a microSD card. With "
+  "Swap.Auto on, when RAM runs short the OS writes idle memory (a background "
+  "tab's screen and history) to /os/page by itself, and brings it back when it "
+  "is used; never while a file is being downloaded, never below a floor of free "
+  "storage, and within a flash wear budget. A package that asks for swap gets "
+  "one. A swap file of your own (swap on) starts again at every boot; a card is "
+  "the better home for one written a lot.",
+  "swap\thow it is doing\n"
   "sudo swap on\t256 KB in /swap, on the flash\n"
-  "sudo swap on /sd/swap.bin 4096\t4 MB on a card\n"
-  "swap\thow it is doing",
+  "sudo swap on /sd/swap.bin 4096\t4 MB on a card",
   "meminfo freeup sd")
 H("freeup", "m", "garbage collect reclaim free release unload",
   "", "Gives back the memory kept for packages and unloads the ones nobody is "

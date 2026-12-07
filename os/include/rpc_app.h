@@ -1016,6 +1016,27 @@ int fw_tun_read(void *buf, unsigned cap, uint32_t timeout_ms);
 int fw_tun_write(const void *pkt, unsigned len);
 int fw_tun_close(void);
 
+// --- swap (API 1.34) ---------------------------------------------------------------
+//
+// What `swap` and `meminfo` say about swap, for a meter (htop's Swp line): what
+// is in it, what it can hold, and how often something was found there. Swap is
+// the swap file packages use (fw_vm_*) and, with Swap.Auto on, the OS's own
+// idle memory paged out to the flash. Pass sizeof(FwSwapStats): later firmware
+// may add fields at the end and fills only what the caller has room for.
+typedef struct FwSwapStats {
+    uint32_t used_kb;           // in swap now
+    uint32_t size_kb;           // what it can hold now (the file, and room for page files)
+    uint32_t paged_kb;          // of used_kb, the OS's memory paged out by Swap.Auto
+    uint32_t page_outs, page_ins;   // since boot
+    uint32_t file_kb, file_used_kb; // the swap file for packages (0 with none)
+    uint32_t hits, misses;      // its cache
+    uint8_t  auto_on;           // Swap.Auto
+    uint8_t  file_on;
+    uint8_t  pad[2];
+} FwSwapStats;
+// The bytes filled (at most `size`), or -1 on a bad pointer.
+int fw_swap_stats(FwSwapStats *out, uint32_t size);
+
 // Send one ICMP echo and time the reply. Returns the round trip in
 // MICROSECONDS, or negative: -1 could not send, -2 no reply in time.
 //
