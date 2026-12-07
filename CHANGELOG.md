@@ -48,6 +48,7 @@ Summary: Packages built for each kind of Pico from one source, twice as fast or 
 - The display hub, `display` and `driver` are a build feature, `drivers`: in the Pico 2 and Pico 2 W images, left out of the Pico and Pico W ones for room (`sudo features add drivers` finds an image with them).
 - On a Pico W, `update install` now says straight away to `rpc flash` the release's `.uf2`: its filesystem has never been able to hold an image, and the code that tried is gone, which gives its firmware about 3 KB back.
 - `oled` is a display driver: `driver use display oled kind=ssd1309 sda=4 scl=5`.
+- `./build.sh --without drivers` now leaves out the new drivers feature (the display hub and `driver`); the add-on drivers (NFC, iButton, sub-GHz, LoRa) are `peripherals`, or `periph`, as before. `drivers` used to be another name for them.
 - The package index has a `builds` field (format 3): an entry's own `url` stays the armv6m build, so firmware before this installs what it always did. An armv8m build needs firmware with package API 1.34, and an RP2040 refuses one from its header.
 
 ### Known issues

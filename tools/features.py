@@ -139,7 +139,7 @@ FEATURES = (
             # Not in the RP2040 boards' standard images: their slots are the
             # smallest, and the boards these add-ons are wired to (Nova D1) are the
             # RP2350 ones. Either can still have them: ./build.sh pico_w --with peripherals.
-            BOARDS, aliases=("periph", "drivers", "addons"),
+            BOARDS, aliases=("periph", "addons"),
             default=lambda board: CHIP[board] == "RP2350"),
     # The terminal multiplexer. Its own feature because of the two RP2040 slots: about
     # 19 KB there with each tab's history, which fits neither beside microSD
@@ -159,7 +159,7 @@ FEATURES = (
             "The display hub driver packages attach to (fw_display_*: one display for every "
             "program, and the console on it), the driver command (drivers by class, install, "
             "use) and driver scan, which finds what is on an I2C bus and suggests its driver.",
-            BOARDS, aliases=("driver", "display", "pnp"),
+            BOARDS, aliases=("driver", "display"),
             default=lambda board: CHIP[board] == "RP2350"),
     Feature("devpkgs", "dev", "RPC_DEV_PACKAGES", "RPC_DEV_PACKAGES", "Development packages",
             "bench, probe, stress and havoc, baked into the image so a board can be tested "

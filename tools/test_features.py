@@ -268,6 +268,21 @@ class Sizes(unittest.TestCase):
                     chosen, _ = F.resolve(b, with_=f.name)
                     self.assertIn(F.variant(b, chosen), tags[b], "%s %s" % (b, f.name))
 
+    def test_every_name_means_one_thing(self):
+        # A feature's name or alias, a module's name, alias or package: each names exactly
+        # one thing, on a computer (build.sh) and on the board (features add) alike.
+        # "drivers" was an alias of peripherals when the drivers feature arrived, and
+        # "pnp" one of drivers while it is also the scan module's package.
+        seen = {}
+        for f in F.FEATURES:
+            for n in (f.name,) + tuple(f.aliases):
+                self.assertNotIn(n, seen, "%s names both %s and %s" % (n, seen.get(n), f.name))
+                seen[n] = f.name
+        for m in F.MODULES:
+            for n in {m.name, m.package} | set(m.aliases):
+                self.assertNotIn(n, seen, "%s names both %s and module %s" % (n, seen.get(n), m.name))
+                seen[n] = m.name
+
     def test_the_list_prints_without_sizes(self):
         rc, out, err = run("list")
         self.assertEqual(rc, 0, err)
