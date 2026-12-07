@@ -840,7 +840,7 @@ static uint32_t sbx_evict(void *) {
 }
 bool swap_make_room_step(void);
 static bool sbx_page_out(void *) {
-    bb_note_phase("apps: sandbox: paging out idle memory");
+    bb_note_phase("apps: sandbox: paging");
     // Compaction first: the memory a page-out frees may need moving blocks to
     // join up before it is one piece.
     return heap_compact_step() || swap_make_room_step();

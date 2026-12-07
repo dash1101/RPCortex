@@ -2116,7 +2116,7 @@ extern "C" int fw_vm_write(int h, uint32_t off, const void *buf, uint32_t n) {
     return (int)swap_io(h, vm_owner(), off, nullptr, buf, n);
 }
 
-// --- swap, for a meter (API 1.34) --------------------------------------------------------
+// --- swap, for a meter (API 1.35) --------------------------------------------------------
 #include "swap.h"
 extern "C" int fw_swap_stats(FwSwapStats *out, uint32_t size) {
     task_alive();
@@ -2383,7 +2383,7 @@ static const ApiSymbol kSymbols[] = {
     SYM(fw_tun_write),
     SYM(fw_tun_close),
 
-    // API 1.34 — swap, for a meter (shell/swap.cpp).
+    // API 1.35 — swap, for a meter (shell/swap.cpp).
     SYM(fw_swap_stats),
 };
 static const uint32_t kSymbolCount = sizeof(kSymbols) / sizeof(kSymbols[0]);

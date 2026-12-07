@@ -38,7 +38,14 @@
 #define RHEAP_LARGE_MIN_DEFAULT 2048u
 
 #define RHEAP_NCLASS   128
+// Movable blocks at once. Their owners: a full-screen app's frame (tuiterm, at
+// most six) and two per tab of `tabs`, which the RP2040 images leave out; each
+// slot is 32 bytes of static RAM, which a Pico W counts.
+#if defined(PICO_RP2040) && PICO_RP2040
+#define RHEAP_NHANDLE  12
+#else
 #define RHEAP_NHANDLE  24
+#endif
 
 enum RheapSide { RHEAP_LOW = 0, RHEAP_HIGH = 1, RHEAP_AUTO = 2 };
 
@@ -95,7 +102,6 @@ struct RheapStats {
     uint32_t used_blocks, free_blocks;
     uint32_t low_holes, high_holes;      // bytes in free blocks below / above it
     uint32_t movable, movable_locked;    // handle blocks
-    uint32_t paged, paged_bytes;         // handles whose contents are in page files
 };
 
 // `size` bytes at `mem`; false when it is too small to hold anything.
@@ -179,6 +185,9 @@ bool  rheap_mh_out_commit(RHeap *h, int id, const RheapOut *o, uint32_t sum);
 // Throw a discardable block's contents away: the handle is GONE (its owner
 // allocates afresh when it next wants it). False when it cannot be now.
 bool  rheap_mh_discard(RHeap *h, int id);
+// The same for the first discardable block untouched for min_idle_ms: its
+// bytes, 0 when there is none. All an image that writes no page files needs.
+uint32_t rheap_mh_discard_idle(RHeap *h, uint32_t min_idle_ms);
 // Start bringing a PAGED handle back: a block for it, or null (no memory, or
 // not PAGED). The handle is IN until rheap_mh_in_commit.
 void *rheap_mh_in_begin(RHeap *h, int id, uint32_t *bytes, uint32_t *key, uint32_t *sum);

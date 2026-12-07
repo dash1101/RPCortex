@@ -132,6 +132,7 @@ uint32_t heap_compact_step(void) { return 0; }
 int   heap_mh_alloc_flags(uint32_t n, uint8_t) { return heap_mh_alloc(n); }
 void  heap_mh_set_flags(int, uint8_t) {}
 int   heap_mh_state(int id) { return heap_mh_lock(id) ? HEAP_MH_RESIDENT : -1; }
+uint32_t heap_mh_discard_idle(uint32_t) { return 0; }
 Pager *heap_pager(void) { return nullptr; }
 #endif
 

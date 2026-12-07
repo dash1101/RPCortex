@@ -27,7 +27,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define PAGE_DIR "/os/page"
 
 static RpcLock  g_pg_lock;           // one page-out or page-in at a time
 static AsBudget g_budget;            // flash wear (core/autoswap.h)
@@ -105,9 +104,26 @@ static void why_note(AsWhy w) {
     g_why_ms = task_now_ms() | 1;
 }
 
+// Files being written as streams (storage's sink hook). "Filling" is one open
+// AND written to in the last 5 s: a sink whose writer was killed is never
+// closed, and must not stop paging until a restart.
+static volatile uint32_t g_sinks, g_sink_ms;
+static uint32_t storage_sinks_open(void) {
+    if (!g_sinks || (uint32_t)(task_now_ms() - g_sink_ms) >= 5000u) return 0;
+    return g_sinks;
+}
+
 // A download is filling the storage (every 32 KB it writes). With memory paged
 // out, say once in a while that the page files are running out of room.
-static void sink_note(uint32_t) {
+static void sink_note(void);
+static void sink_event(int ev, uint32_t written, uint32_t len) {
+    if (ev == STORAGE_SINK_CLOSE) { if (g_sinks) g_sinks--; return; }
+    g_sink_ms = task_now_ms();
+    if (ev == STORAGE_SINK_OPEN) { g_sinks++; return; }
+    if (written / 32768u != (written - len) / 32768u) sink_note();
+}
+
+static void sink_note(void) {
     uint32_t now = task_now_ms();
     if (g_warned_ms && (uint32_t)(now - g_warned_ms) < 30000u) return;
     SwapTotals t;
@@ -131,7 +147,54 @@ static void sink_note(uint32_t) {
              (unsigned)(free_b / 1024), (unsigned)(paged / 1024));
 }
 
+// Remove an internal swap folder: its chunks, then itself.
+static void remove_internal(const char *path) {
+    bool is_dir = false; uint32_t sz = 0;
+    if (!storage_stat(path, &is_dir, &sz) || !is_dir) return;
+    char p[80];
+    for (uint32_t i = 0; i < 1000; i++) {
+        snprintf(p, sizeof(p), "%s/c%03u", path, (unsigned)i);
+        if (!storage_remove(p)) break;
+        task_alive();
+    }
+    storage_remove(path);
+}
+
+// A package asked for swap and there is none (rule 1, for fw_vm_alloc). Start
+// one on internal flash, sized for twice what it asked (64 KB to 1 MB), under
+// the same rules as a page-out: nothing being written, room above the floor.
+// One left from earlier in this boot is removed first, whatever its size.
+void swappage_vm_start(uint32_t bytes) {
+    if (storage_sinks_open()) return;
+    uint32_t kb = (bytes + 1023u) / 1024u * 2u;
+    kb = (kb + 63u) & ~63u;
+    if (kb < 64) kb = 64;
+    if (kb > 1024) return;
+    remove_internal(SWAP_AUTO_PATH);
+    uint64_t need = (uint64_t)kb * 1024u + (uint64_t)kb / 4u * 512u + as_floor(storage_total_bytes());
+    if (storage_free_bytes() < need) return;
+    if (swap_start_auto_locked(kb))
+        log_addf(LOG_K_INFO, "swap: started %u KB at %s for a package (Swap.Auto)", (unsigned)kb, SWAP_AUTO_PATH);
+}
+
+void swappage_totals(SwapTotals *o) {
+    Pager *pg = heap_pager();
+    if (!pg) return;
+    pager_paged(pg, &o->paged_bytes, &o->paged_blocks);
+    o->page_outs = pg->st.outs;
+    o->page_ins = pg->st.ins;
+    o->discards = pg->st.discards;
+    o->discard_kb = pg->st.discard_kb;
+    if (o->auto_on) {
+        uint32_t total = storage_total_bytes(), free_b = storage_free_bytes_display();
+        uint32_t floor = as_floor(total);
+        o->page_room = free_b > floor ? free_b - floor : 0;
+    }
+}
+
 void swappage_boot(void) {
+    // Swap.Auto's swap for packages is for one boot: nothing in it outlives one.
+    if (strcmp(reg_get("Swap.Path", ""), SWAP_AUTO_PATH) != 0) remove_internal(SWAP_AUTO_PATH);
     Pager *pg = pager();
     if (!pg) return;
     bool is_dir = false; uint32_t sz = 0;
@@ -140,7 +203,7 @@ void swappage_boot(void) {
     LockGuard _l(&g_pg_lock);
     uint32_t n = pager_sweep(pg, true);
     if (n) log_addf(LOG_K_INFO, "swap: %u page file%s from before the restart removed", (unsigned)n, n == 1 ? "" : "s");
-    storage_set_sink_hook(sink_note);
+    storage_set_sink_hook(sink_event);
 }
 
 // --- a page-out done by somebody with the stack for it ----------------------------------
@@ -297,9 +360,19 @@ void swap_housekeep(void) {
     pager_sweep(pg, false);
 }
 
-bool swappage_writes(void) { return true; }
-
 void swappage_status(void) {
+    SwapTotals t;
+    swap_totals(&t);
+    if (!t.auto_on) {
+        out_multi("  Auto      off: nothing is paged out by itself ('sudo swap auto on').");
+    } else {
+        out_multi("  Auto      on: idle memory goes to %s when RAM runs short; a package asking", PAGE_DIR);
+        out_multi("            for swap gets one");
+    }
+    out_multi("  Paged     %u KB in %u block%s now; %u out, %u back, %u cache%s dropped (%u KB) since boot",
+              (unsigned)((t.paged_bytes + 1023) / 1024), (unsigned)t.paged_blocks,
+              t.paged_blocks == 1 ? "" : "s", (unsigned)t.page_outs, (unsigned)t.page_ins,
+              (unsigned)t.discards, t.discards == 1 ? "" : "s", (unsigned)t.discard_kb);
     if (g_why_ms && g_why != AS_OK)
         out_multi("  Last      could not page out %u s ago: %s",
                   (unsigned)((task_now_ms() - g_why_ms) / 1000), as_why_str(g_why));

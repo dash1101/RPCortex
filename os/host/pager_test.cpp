@@ -128,7 +128,7 @@ int main(void) {
     pager_paged(&P, &pb, &pk);
     ck(pb == 9000 && pk == 1, "what is paged out is counted");
     RheapStats st; rheap_stats(&H, &st);
-    ck(st.paged == 1 && st.paged_bytes == 9000, "and the heap's statistics say so too");
+    ck(st.movable == 1, "and the heap counts only the block still in it as movable");
     ck(pager_pick(&P, 0, 0, &disc, &bytes) == 0, "a paged block is not picked again");
     ck(pager_in(&P, a) == PAGER_IN_OK && rheap_mh_state(&H, a) == RHEAP_MH_RESIDENT, "it comes back");
     ok_heap(&H, "after a page-in");
@@ -270,6 +270,28 @@ int main(void) {
         ck(rheap_mh_state(&H, k) == -1, "the slot is free");
         ok_heap(&H, "after the commit of a freed IN block");
     }
+
+    // --- the stand-in's whole rung: drop one idle cache (swappage_off.cpp) -----------------
+    reset();
+    H.clock = 0;
+    int pg1 = make(9000, RHEAP_MH_PAGEABLE, 51);
+    int c1 = make(6000, RHEAP_MH_DISCARDABLE, 53);
+    H.clock = 3000;
+    ck(rheap_mh_discard_idle(&H, 5000) == 0, "a cache used 3 s ago is not dropped with a 5 s rule");
+    H.clock = 10000;
+    {
+        void *p = rheap_mh_lock(&H, c1);
+        ck(rheap_mh_discard_idle(&H, 5000) == 0, "nor one that is locked");
+        rheap_mh_unlock(&H, c1);
+    }
+    H.clock = 20000;
+    uint32_t fr = H.free_bytes;
+    ck(rheap_mh_discard_idle(&H, 5000) == 6000 && rheap_mh_state(&H, c1) == RHEAP_MH_GONE,
+       "an idle cache is dropped, its size returned");
+    ck(H.free_bytes > fr + 6000 && rheap_mh_lock(&H, c1) == nullptr, "its block is free and it gives nothing");
+    ck(rheap_mh_discard_idle(&H, 5000) == 0 && intact(pg1, 51), "and a pageable block is never dropped");
+    ok_heap(&H, "after dropping a cache");
+    rheap_mh_free(&H, c1);
 
     // --- caches are discarded, first --------------------------------------------------------
     reset();

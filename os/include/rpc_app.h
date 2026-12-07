@@ -32,8 +32,10 @@ extern "C" {
 // no firmware that lacks the target check and the per-task FPU registers ever
 // carries this minor or a later one: a branch that bumps the minor for some
 // other reason and is released first takes 1.34, and this one moves up past it.
+//
+// 1.35 added fw_swap_stats (swap, for a meter).
 #define RPC_API_MAJOR 1
-#define RPC_API_MINOR 34
+#define RPC_API_MINOR 35
 
 typedef struct {
     uint32_t magic;          // RPC_APP_MAGIC
@@ -1016,7 +1018,7 @@ int fw_tun_read(void *buf, unsigned cap, uint32_t timeout_ms);
 int fw_tun_write(const void *pkt, unsigned len);
 int fw_tun_close(void);
 
-// --- swap (API 1.34) ---------------------------------------------------------------
+// --- swap (API 1.35) ---------------------------------------------------------------
 //
 // What `swap` and `meminfo` say about swap, for a meter (htop's Swp line): what
 // is in it, what it can hold, and how often something was found there. Swap is

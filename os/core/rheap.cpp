@@ -356,10 +356,8 @@ void rheap_stats(const RHeap *h, RheapStats *st) {
             else if (b >= h->w_hi) st->high_holes += s;
         }
     }
-    for (int i = 0; i < RHEAP_NHANDLE; i++) {
+    for (int i = 0; i < RHEAP_NHANDLE; i++)
         if (h->mh[i].blk) { st->movable++; if (h->mh[i].locks) st->movable_locked++; }
-        if (h->mh[i].used && h->mh[i].state == RHEAP_MH_PAGED) { st->paged++; st->paged_bytes += h->mh[i].bytes; }
-    }
 }
 
 const char *rheap_check(const RHeap *h) {
@@ -446,13 +444,10 @@ static RheapHandle *slot(RHeap *h, int id) {
     if (id < 1 || id > RHEAP_NHANDLE || !h->mh[id - 1].used) return nullptr;
     return &h->mh[id - 1];
 }
-static const RheapHandle *cslot(const RHeap *h, int id) {
-    if (id < 1 || id > RHEAP_NHANDLE || !h->mh[id - 1].used) return nullptr;
-    return &h->mh[id - 1];
-}
+static const RheapHandle *cslot(const RHeap *h, int id) { return slot((RHeap *)h, id); }
 
 // A block for handle slot i, n bytes of contents. 0 when there is no room.
-COLD static uint32_t mh_block(RHeap *h, int i, uint32_t n) {
+static uint32_t mh_block(RHeap *h, int i, uint32_t n) {
     if (n > 0x7FFFFF00u - MH_PREFIX) return 0;
     uint32_t bs = need(n + MH_PREFIX);
     int side = n >= h->large_min ? RHEAP_HIGH : RHEAP_LOW;
@@ -466,7 +461,7 @@ COLD static uint32_t mh_block(RHeap *h, int i, uint32_t n) {
 }
 
 // Give a handle's block back to the heap; the handle keeps its slot.
-COLD static void mh_unblock(RHeap *h, RheapHandle *m) {
+static void mh_unblock(RHeap *h, RheapHandle *m) {
     uint32_t b = m->blk;
     if (!b) return;
     m->blk = 0;
@@ -597,6 +592,19 @@ COLD bool rheap_mh_discard(RHeap *h, int id) {
     mh_unblock(h, m);
     m->state = RHEAP_MH_GONE;
     return true;
+}
+
+COLD uint32_t rheap_mh_discard_idle(RHeap *h, uint32_t min_idle_ms) {
+    for (int i = 0; i < RHEAP_NHANDLE; i++) {
+        RheapHandle *m = &h->mh[i];
+        if (!m->used || m->locks || m->state != RHEAP_MH_RESIDENT || !(m->flags & RHEAP_MH_DISCARDABLE) ||
+            (uint32_t)(h->clock - m->stamp) < min_idle_ms)
+            continue;
+        mh_unblock(h, m);
+        m->state = RHEAP_MH_GONE;
+        return m->bytes ? m->bytes : 1;
+    }
+    return 0;
 }
 
 COLD void *rheap_mh_in_begin(RHeap *h, int id, uint32_t *bytes, uint32_t *key, uint32_t *sum) {

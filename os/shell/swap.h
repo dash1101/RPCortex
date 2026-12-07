@@ -39,6 +39,19 @@ bool swap_make_room_step(void);
 // (its owner frees the handle and starts afresh).
 int  swap_page_in(int id);
 
+// --- between swap.cpp and swappage.cpp (or swappage_off.cpp) ----------------------
+
+#define SWAP_AUTO_PATH "/os/vmswap"   // Swap.Auto's swap file for packages: this boot only
+#define PAGE_DIR       "/os/page"     // Swap.Auto's page files (core/pager.h)
+
+void swappage_boot(void);
+void swappage_status(void);                 // what `swap auto` prints
+void swappage_totals(SwapTotals *out);      // the paging half of swap_totals
+// No swap and a package asked for `bytes` of it: start one if the rules allow
+// (swap_start_auto_locked). With swap.cpp's lock held.
+void swappage_vm_start(uint32_t bytes);
+bool swap_start_auto_locked(uint32_t kb);
+
 // Quiet-time work: delete page files nobody wants any more.
 void swap_housekeep(void);
 

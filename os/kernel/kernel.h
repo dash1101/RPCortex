@@ -114,7 +114,6 @@ struct HeapInfo {
     uint32_t low_holes, high_holes;     // free bytes in holes below / above it
     uint32_t used_blocks, free_blocks;
     uint32_t movable, movable_locked;
-    uint32_t paged, paged_bytes;        // movable blocks whose contents are in page files
     uint32_t moved_blocks, moved_bytes; // by compaction, since boot
     uint32_t compact_worst_us;          // the longest one move held the heap's lock
     uint32_t compact_total_us;          // all moves together
@@ -149,6 +148,8 @@ int   heap_mh_alloc_flags(uint32_t n, uint8_t flags);
 void  heap_mh_set_flags(int id, uint8_t flags);
 // HEAP_MH_*, or -1 for no such handle.
 int   heap_mh_state(int id);
+// Throw away one DISCARDABLE block unused for min_idle_ms: its bytes, or 0.
+uint32_t heap_mh_discard_idle(uint32_t min_idle_ms);
 // The pager over this heap (core/pager.h), or null where the heap is not rheap.
 struct Pager;
 Pager *heap_pager(void);

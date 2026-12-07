@@ -1,13 +1,12 @@
 *** Comments ***
 Swap.Auto on a board with no tabs: it is on by default and says what it can do,
-meminfo and fetch show swap, a swap test with no swap set up gets a swap file
-started for it (and given back after), and `sudo swap auto off` turns it off.
+meminfo and fetch show swap, and `sudo swap auto off` turns it off.
 #
 #     emu/run-tests.sh emu/tests/swapauto.robot
 #
-# The emulator image is a Pico's: no `tabs`, so nothing is written to page
-# files here (core/pager.h); what this proves is the setting, the status lines
-# and the swap file Swap.Auto starts for a caller that asks for swap.
+# The emulator image is a Pico's: no `tabs`, so Swap.Auto here is the stand-in
+# (shell/swappage_off.cpp), which writes nothing and starts no swap file; what
+# this proves is the setting and the status lines on such an image.
 
 *** Settings ***
 Suite Setup                   Setup
@@ -67,33 +66,24 @@ Swap Auto On A Board Without Tabs
     Set Up And Log In
 
     Type                      swap auto
-    Wait For Line On Uart     Auto[ ]+on: without tabs nothing here is paged    treatAsRegex=true
-    Wait For Line On Uart     Paged[ ]+0 KB in 0 blocks now    treatAsRegex=true
+    Wait For Line On Uart     Auto[ ]+on [(]no tabs: 0 app frames, 0 KB, dropped[)]    treatAsRegex=true
     Done
 
     Type                      meminfo
-    Wait For Line On Uart     Swap[ ]+: nothing in it [(]Swap.Auto on[)]    treatAsRegex=true
+    Wait For Line On Uart     Swap[ ]+: 0 of 0 KB, 0 KB paged out [(]Swap.Auto on[)]    treatAsRegex=true
     Done
 
     Type                      fetch
-    Wait For Line On Uart     Swap[ ]+[0-9]+ KB of [0-9.]+ [KM]B, 0 hits[ ]+[(]Swap.Auto[)]    treatAsRegex=true
+    Wait For Line On Uart     Swap[ ]+0 KB of 0 KB, 0 hits    treatAsRegex=true
     Done
 
-    # No swap set up: asking for some starts one (Swap.Auto, rule 1).
-    Type                      swap test 16
-    Wait For Line On Uart     16 KB written in
-    Done
-    Type                      log | tail -4
-    Wait For Line On Uart     swap: started 64 KB at /os/vmswap for a package [(]Swap.Auto[)]    treatAsRegex=true
-    Done
-    # And it went again once nothing was in it (its cache is RAM).
     Type                      swap
-    Wait For Line On Uart     File[ ]+none[.]    treatAsRegex=true
+    Wait For Line On Uart     Swap file off[.]    treatAsRegex=true
     Done
 
     Write Line To Uart        sudo swap auto off    waitForEcho=false
     Answer                    Password    ${PW}
     Wait For Line On Uart     Swap.Auto off.
     Type                      meminfo
-    Wait For Line On Uart     Swap[ ]+: nothing in it [(]Swap.Auto off[)]    treatAsRegex=true
+    Wait For Line On Uart     Swap[ ]+: 0 of 0 KB, 0 KB paged out [(]Swap.Auto off[)]    treatAsRegex=true
     Done

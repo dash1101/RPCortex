@@ -318,14 +318,9 @@ static int cmd_meminfo(int argc, char **argv) {
         // packages use. Not counted in Used above: it is not in RAM.
         SwapTotals sw;
         swap_totals(&sw);
-        if (sw.paged_bytes || sw.file_on)
-            out_multi("  Swap          : %u KB in use of %u KB  (%u KB paged out in %u block%s; %u out, %u back)",
-                      (unsigned)((sw.used_bytes + 1023) / 1024), (unsigned)(sw.size_bytes / 1024),
-                      (unsigned)((sw.paged_bytes + 1023) / 1024), (unsigned)sw.paged_blocks,
-                      sw.paged_blocks == 1 ? "" : "s", (unsigned)sw.page_outs, (unsigned)sw.page_ins);
-        else
-            out_multi("  Swap          : nothing in it (Swap.Auto %s)%s", sw.auto_on ? "on" : "off",
-                      sw.page_outs || sw.discards ? "; 'swap auto' says what it did" : "");
+        out_multi("  Swap          : %u of %u KB, %u KB paged out (Swap.Auto %s)",
+                  (unsigned)((sw.used_bytes + 1023) / 1024), (unsigned)(sw.size_bytes / 1024),
+                  (unsigned)((sw.paged_bytes + 1023) / 1024), sw.auto_on ? "on" : "off");
     }
     if (verbose) {
         free_blocks();

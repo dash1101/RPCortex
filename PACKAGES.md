@@ -189,6 +189,7 @@ nested ones included, so a nested `url` would replace the real one there.
 - 1.34 added no call: it is the firmware that runs armv8m builds (the target in
   the header, the FPU registers kept per task). An armv8m build is therefore
   always 1.34 or later, and older firmware refuses it as too new.
+- 1.35 added `fw_swap_stats`.
 
 New calls are only ever added at the **end** of the export table. A package
 installed into a flash slot has each call's table position written into it, so
@@ -205,8 +206,8 @@ anything but an append would point existing packages at the wrong function.
 | Registry | `fw_reg_get`, `fw_reg_set`, `fw_reg_get_int`, `fw_reg_has`, `fw_reg_save` | the persistent key-value store |
 | Disk activity (1.32) | `fw_storage_io` | how busy the flash and the card were over the last second, and how much was read and written: what `iostat` shows |
 | Outbound, UDP, tunnel (1.33) | `fw_tcp_connect` (with `FW_TCP_TLS`), `fw_udp_open`/`send`/`recv`/`close`, `fw_tun_open`/`read`/`write`/`close` | a connection the package opens (plain or verified TLS; read and written with `fw_tcp_recv`/`send`/`close`), datagrams both ways, and a network interface whose far side is the package, so packets it hands in reach the device's own servers. What the `tailnet` package is built on. Two TLS connections, four UDP sockets and one tunnel for the whole device |
-| Swap memory (1.31) | `fw_vm_alloc`, `fw_vm_read`, `fw_vm_write`, `fw_vm_free` | a block in the swap file, read and written through an 8 KB cache; for data too big for RAM. Needs `swap on`, or Swap.Auto on (the default), which starts one for the package when it asks; freed when the package unloads |
-| Swap figures (1.34) | `fw_swap_stats` | what is in swap and what it can hold, the OS's memory paged out by Swap.Auto, page-outs and page-ins, the swap file's cache hits: what `swap` and `meminfo` show, for a meter |
+| Swap memory (1.31) | `fw_vm_alloc`, `fw_vm_read`, `fw_vm_write`, `fw_vm_free` | a block in the swap file, read and written through an 8 KB cache; for data too big for RAM. Needs `swap on`, or on a Pico 2 and Pico 2 W Swap.Auto on (the default), which starts one for the package when it asks; freed when the package unloads |
+| Swap figures (1.35) | `fw_swap_stats` | what is in swap and what it can hold, the OS's memory paged out by Swap.Auto, page-outs and page-ins, the swap file's cache hits: what `swap` and `meminfo` show, for a meter |
 | Terminal UI | `fw_tui_begin` … `fw_tui_present`, `fw_tui_poll` | a full-screen grid; only changes reach the wire |
 | Framebuffer | `fw_fb_*` | drawing for a small display the package pushes itself |
 | GPIO, ADC | `fw_gpio_*`, `fw_adc_*` | `fw_gpio_usable` says which pins the board leaves free |

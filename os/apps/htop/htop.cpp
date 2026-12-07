@@ -198,7 +198,7 @@ static void draw(void) {
     fmt_kb(a, sizeof(a), (uint32_t)used); fmt_kb(b, sizeof(b), (uint32_t)tot);
     snprintf(text, sizeof(text), "%s/%s", a, b);
     meter(1, y++, half - 2, "Mem", tot ? (unsigned)(used * 1000 / tot) : 0, text);
-    // Swap (1.34): with Swap.Auto on, or a swap file, even when nothing is in it,
+    // Swap (API 1.35, so htop 1.4 needs firmware with it): with Swap.Auto on, or a swap file, even when nothing is in it,
     // as htop shows a Swp meter at 0.
     FwSwapStats sw;
     if (fw_swap_stats(&sw, sizeof(sw)) > 0 && (sw.size_kb || sw.used_kb || sw.auto_on)) {

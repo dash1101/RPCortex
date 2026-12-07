@@ -60,7 +60,7 @@ static const Row kRows[] = {
     {ROW_BOOL, "Keep rollback", "Update.Keep_Rollback", "false", "Save the old firmware on update (uses flash; RP2350 keeps it anyway)"},
 
     {ROW_HEAD, "MEMORY",        nullptr,               nullptr,  nullptr},
-    {ROW_BOOL, "Auto paging",   "Swap.Auto",           "true",   "Idle memory to flash when RAM runs short ('swap auto')"},
+    {ROW_BOOL, "Auto paging",   "Swap.Auto",           "true",   "Page idle memory to flash"},
 
     {ROW_HEAD, "SHELL",         nullptr,               nullptr,  nullptr},
     {ROW_BOOL, "Colour",        "Shell.Color",         "true",   "ANSI colour in output"},

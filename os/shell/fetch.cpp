@@ -30,13 +30,6 @@
 #include <stdarg.h>
 #include <stdlib.h>
 
-// "640 KB", "1.2 MB": a size in the units that keep it short.
-static void fmt_kb_mb(char *out, uint32_t cap, uint32_t bytes) {
-    uint32_t kb = (bytes + 1023u) / 1024u;
-    if (kb < 1024u) snprintf(out, cap, "%u KB", (unsigned)kb);
-    else snprintf(out, cap, "%u.%u MB", (unsigned)(kb / 1024u), (unsigned)(kb % 1024u * 10u / 1024u));
-}
-
 // Through the output layer, not printf, so a redirect, a pipe or a remote
 // login gets the picture rather than the serial port.
 static void put(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
@@ -203,12 +196,8 @@ static void draw_fetch(const Accent *ac, uint32_t every) {
     {
         SwapTotals sw;
         swap_totals(&sw);
-        char u[16], z[16];
-        fmt_kb_mb(u, sizeof(u), sw.used_bytes);
-        fmt_kb_mb(z, sizeof(z), sw.size_bytes);
-        if (!sw.size_bytes && !sw.auto_on) add("Swap", "off");
-        else add("Swap", "%s of %s, %u hits%s", u, z, (unsigned)(sw.hits + sw.page_ins),
-                 sw.auto_on ? "  (Swap.Auto)" : "");
+        add("Swap", "%u KB of %u KB, %u hits", (unsigned)((sw.used_bytes + 1023) / 1024),
+            (unsigned)(sw.size_bytes / 1024), (unsigned)(sw.hits + sw.page_ins));
     }
 
     uint32_t dtotal = storage_total_bytes(), dfree = storage_free_bytes_display();

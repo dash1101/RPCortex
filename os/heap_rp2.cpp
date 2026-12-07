@@ -199,8 +199,6 @@ bool heap_info(HeapInfo *out) {
     out->free_blocks = st.free_blocks;
     out->movable = st.movable;
     out->movable_locked = st.movable_locked;
-    out->paged = st.paged;
-    out->paged_bytes = st.paged_bytes;
     out->overhead = (uint32_t)sizeof(g_heap) + 4u * st.used_blocks;
     return true;
 }
@@ -243,6 +241,11 @@ void  heap_mh_unlock(int id) { HeapHeld held; tick(); rheap_mh_unlock(&g_heap, i
 void  heap_mh_free(int id)   { HeapHeld held; rheap_mh_free(&g_heap, id); }
 __attribute__((noinline)) void heap_mh_set_flags(int id, uint8_t flags) { HeapHeld held; tick(); rheap_mh_set_flags(&g_heap, id, flags); }
 int   heap_mh_state(int id)  { HeapHeld held; return rheap_mh_state(&g_heap, id); }
+uint32_t heap_mh_discard_idle(uint32_t min_idle_ms) {
+    HeapHeld held;
+    tick();
+    return rheap_mh_discard_idle(&g_heap, min_idle_ms);
+}
 
 // --- the pager's view of this heap (core/pager.h; shell/swap.cpp sets its store) --
 __attribute__((cold, noinline)) static uint32_t pager_hold(void) {

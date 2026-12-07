@@ -375,9 +375,10 @@ void tuiterm_present(const TuiScreen *s) {
     // it, skip the frame rather than write past the end.
     uint32_t area = (uint32_t)s->w * s->h;
     TuiScreen *shown = shown_lock(t);
-    if (!shown && (!t->shown || heap_mh_state(t->shown) == HEAP_MH_GONE)) {
-        // Thrown away to make room while the app was idle (or no memory for it
-        // last time): a new one, and this frame sends everything.
+    if (!shown) {
+        // Thrown away to make room while the app was idle (a frame is only ever
+        // DISCARDABLE, so a lock that fails means that), or no memory for one
+        // last time: a new one, and this frame sends everything.
         if (t->shown) heap_mh_free(t->shown);
         t->shown = shown_alloc(s->w, s->h);
         shown = shown_lock(t);
