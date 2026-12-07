@@ -239,7 +239,7 @@ five entries; `images-pico_w.json` has three images, `images-pico.json` two.
 What this work costs in each standard image's slot, measured on top of the multiarch
 work (build 924; slot left without this work, then with it): Pico 8.1 KB, 7.1 KB; Pico W
 6.5 KB, 7.7 KB (the Pico W gains: it leaves out image downloads it could never do); Pico 2
-24.5 KB, 13.0 KB; Pico 2 W 20.1 KB, 8.8 KB. On the RP2350 boards about 8 KB of it is the
+24.5 KB, 9.1 KB; Pico 2 W 20.1 KB, 4.8 KB. On the RP2350 boards about 8 KB of it is the
 `drivers` feature (the display hub, `display`, `driver`), which a board that wants the room
 leaves out with `features remove drivers`, and about 7 KB is image switching and the
 size table. On the RP2040 boards only the size table and the `features` list remain, about
