@@ -8,22 +8,18 @@ good notes is in `RELEASING.md`.
 
 ## Unreleased
 
-Summary: 
+Summary: Join a Tailscale network with the new `tailnet` package (Pico 2 W), scroll back through each tab's history with the mouse wheel, choose between stable and rolling updates, and more firmware room on every board.
 
 ### New
 
 - Update channels. `update channel` shows which release list a board follows, and `sudo update channel stable|rolling|default` changes it. **rolling** gets every release, betas included; **stable** gets milestones only, the first being the finished v2.0 "Vela II", then v2.1. Left unset, a beta image follows rolling and a final image follows stable. Until v2.0 is out there is no stable release, and `update check` on stable says so.
-- `tailnet`, a package that joins the device to a Tailscale network (tailscale.com or a self-hosted Headscale): `sudo tailnet up --authkey <key>` gives it a 100.x address, and its SSH server and other services answer on it from every machine on the tailnet, directly when the network allows and through Tailscale's relays when it does not. `tailnet status` shows the connection, the relay and each peer's path; `tailnet ping <ip>` pings through the tunnel. Pico 2 W only (apps/tailnet/DESIGN.md says why the Pico W cannot hold it).
-- Packages can open outbound TCP and TLS connections (`fw_tcp_connect`, the TLS one verified against the board's roots), use UDP (`fw_udp_open`, `fw_udp_send`, `fw_udp_recv`, `fw_udp_close`) and give the device a tunnel interface whose far side is the package (`fw_tun_open`, `fw_tun_read`, `fw_tun_write`, `fw_tun_close`). ABI 1.33.
+- `tailnet`, a package that joins the device to a Tailscale network (tailscale.com or a self-hosted Headscale): `sudo tailnet up --authkey <key>` gives it a 100.x address, and its SSH server and other services answer on it from every machine on the tailnet, directly when the network allows and through Tailscale's relays when it does not. `tailnet status` shows the connection, the relay and each peer's path; `tailnet ping <ip>` pings through the tunnel. `--authkey-file` keeps the key out of the shell's history, and `sudo service add tailnet run` starts it at every boot. Pico 2 W only (apps/tailnet/DESIGN.md says why the Pico W cannot hold it). Tried on a Pico 2 W on tailscale.com and on Headscale: SSH to its 100.x address works directly and through a relay.
+- Packages can open outbound TCP and TLS connections (`fw_tcp_connect`, the TLS one verified against the board's roots), use UDP (`fw_udp_open`, `fw_udp_send`, `fw_udp_recv`, `fw_udp_close`) and give the device a tunnel interface whose far side is the package (`fw_tun_open`, `fw_tun_read`, `fw_tun_write`, `fw_tun_close`). ABI 1.33. They are the `tunnel` feature, in the Pico 2 W's standard image and left out of the Pico W's (`./build.sh pico_w --with tunnel`).
 
 ### Improved
 
 - More firmware room on every board: help's pages are stored packed and unpacked only while `help` (or a usage message) is on screen. The Pico W has 11 KB left in its slot instead of 6, the Pico 13 instead of 9. The unpacked pages take about 10 KB of memory for the length of the command, 14 KB with the longer pages on the RP2350 boards, and help still lists every command if that memory is not there.
 - A full-screen app (htop, the editor, browse) that is short of memory when it starts now unloads idle packages, and gives back the history `tabs` keeps, before it is refused.
-- `tailnet`, a package that joins the device to a Tailscale network (tailscale.com or a self-hosted Headscale): `sudo tailnet up --authkey <key>` gives it a 100.x address, and its SSH server and other services answer on it from every machine on the tailnet, directly when the network allows and through Tailscale's relays when it does not. `tailnet status` shows the connection, the relay and each peer's path; `tailnet ping <ip>` pings through the tunnel. `--authkey-file` keeps the key out of the shell's history, and `sudo service add tailnet run` starts it at every boot. Pico 2 W only (apps/tailnet/DESIGN.md says why the Pico W cannot hold it). Tried on a Pico 2 W on tailscale.com and on Headscale: SSH to its 100.x address works directly and through a relay.
-- Packages can open outbound TCP and TLS connections (`fw_tcp_connect`, the TLS one verified against the board's roots), use UDP (`fw_udp_open`, `fw_udp_send`, `fw_udp_recv`, `fw_udp_close`) and give the device a tunnel interface whose far side is the package (`fw_tun_open`, `fw_tun_read`, `fw_tun_write`, `fw_tun_close`). ABI 1.33. They are the `tunnel` feature, in the Pico 2 W's standard image and left out of the Pico W's (`./build.sh pico_w --with tunnel`).
-
-
 - A package too big for the package cache no longer keeps a copy of its data for it while it runs. The copy is what lets a cached package start fresh, and a package over an eighth of the memory is never cached; the `tailnet` node held 54 KB that way (on a Pico 2 W, free memory with it running went from 59 KB to 96 KB).
 
 ### Fixed
