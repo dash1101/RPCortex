@@ -425,7 +425,28 @@ if(RPC_COLD_SIZE AND CMAKE_BUILD_TYPE STREQUAL "Release")
         ${OS_ROOT}/core/ducky.cpp ${OS_ROOT}/core/users.cpp
         ${OS_ROOT}/core/sudo.cpp ${OS_ROOT}/core/perms.cpp
         ${OS_ROOT}/core/httpfetch.cpp ${OS_ROOT}/core/httpparse.cpp ${OS_ROOT}/core/bridge.cpp
-        ${OS_ROOT}/usbmsc.cpp ${OS_ROOT}/usbhid.cpp)
+        ${OS_ROOT}/usbmsc.cpp ${OS_ROOT}/usbhid.cpp
+        # Measured per object at -O3 and at -Os on a pico2_w (build 945): the next
+        # largest differences, each waiting on a person typing, a terminal, the
+        # flash, a radio, or run once. The line editor (4.6 KB), the Bluetooth
+        # keys and secure channel (2.8), the TUI with its keys and lists (2.7),
+        # swap's block cache (1.5), the registry and its saving (1.8), the sealed
+        # secrets and the path guard (1.8), SHA-256 (1.9: a transfer is bound by
+        # USB at 37 KB/s, and SHA-256 at -Os is nowhere near that), and a dozen
+        # smaller ones. Left at -O3 on purpose: task.cpp, latency.cpp,
+        # interrupt.cpp, rheap.cpp and api.cpp (the scheduler, every package call,
+        # every allocation), out.cpp (bulk console output), framebuf.cpp (Nova D1
+        # draws its frames with it) and onewire.cpp (bit timing).
+        ${OS_ROOT}/core/lineedit.cpp ${OS_ROOT}/core/btcred.cpp ${OS_ROOT}/core/blechan.cpp
+        ${OS_ROOT}/core/tui.cpp ${OS_ROOT}/core/tuikey.cpp ${OS_ROOT}/core/tuilist.cpp
+        ${OS_ROOT}/core/vmem.cpp ${OS_ROOT}/core/registry.cpp ${OS_ROOT}/core/persist.cpp
+        ${OS_ROOT}/core/secret.cpp ${OS_ROOT}/core/protect.cpp ${OS_ROOT}/core/sha256.cpp
+        ${OS_ROOT}/core/b64.cpp ${OS_ROOT}/core/cmdline.cpp ${OS_ROOT}/core/clockcfg.cpp
+        ${OS_ROOT}/core/detach.cpp ${OS_ROOT}/core/nfcframe.cpp ${OS_ROOT}/core/advice.cpp
+        ${OS_ROOT}/core/linkreq.cpp ${OS_ROOT}/core/logring.cpp ${OS_ROOT}/core/joblist.cpp
+        ${OS_ROOT}/core/scanlist.cpp ${OS_ROOT}/core/history.cpp ${OS_ROOT}/core/crashlog.cpp
+        ${OS_ROOT}/core/btbank.c ${OS_ROOT}/core/path.cpp ${OS_ROOT}/core/fmt.cpp
+        ${OS_ROOT}/core/civil.cpp ${OS_ROOT}/core/scanint.cpp)
     set_source_files_properties(
         ${RPC_COLD_SHELL} ${RPC_COLD_LIBS} ${RPC_COLD_CORE}
         ${LFS_DIR}/lfs.c ${LFS_DIR}/lfs_util.c
