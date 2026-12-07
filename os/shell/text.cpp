@@ -10,6 +10,7 @@
 #include "help.h"
 #include "out.h"
 #include "storage.h"
+#include "kernel.h"
 #include "textcore.h"
 #include "path.h"
 #include "fsguard.h"
@@ -56,19 +57,47 @@ static char *read_text(const char *arg, uint32_t *out_len, bool *truncated) {
 
 // The file and only the file, whether or not a pipe is also feeding this
 // command: `wc -l a b` names what it wants counted.
+// What to say when read_file or read_text gave nothing. read_file explains a
+// refusal (fs_allow_read) and a shortage of memory itself, so only a file that
+// is not there is left to say. Every text command used to say "No such file"
+// for all three: found by the soak on a Pico W with SSH sessions open, where
+// `wc` of a file `cp` had just written said it did not exist (no 16 KB block).
+static void say_missing(const char *arg) {
+    char path[128];
+    bool is_dir = false;
+    if (path_resolve(fs_cwd(), arg, path, sizeof(path)) && storage_stat(path, &is_dir, nullptr) && !is_dir)
+        return;                                   // there: read_file has said why
+    out_err("No such file: %s", arg);
+}
+
+// For read_text, which reads the pipe instead when there is one.
+static void say_unreadable(const char *arg) {
+    if (shell_stdin()) { out_err("Not enough memory for the piped input."); return; }
+    if (!arg) { out_err("No such file: (stdin)"); return; }
+    say_missing(arg);
+}
+
 static char *read_file(const char *arg, uint32_t *out_len, bool *truncated) {
     if (truncated) *truncated = false;
     char path[128];
-    path_resolve(fs_cwd(), arg, path, sizeof(path));
+    if (!path_resolve(fs_cwd(), arg, path, sizeof(path))) return nullptr;
     if (!fs_allow_read(path)) return nullptr;
     bool is_dir = false;
-    if (!storage_stat(path, &is_dir, nullptr) || is_dir) return nullptr;
-    char *buf = (char *)malloc(TEXT_CAP + 1);
-    if (!buf) return nullptr;
-    uint32_t n = storage_read_file(path, (uint8_t *)buf, TEXT_CAP);
+    uint32_t size = 0;
+    if (!storage_stat(path, &is_dir, &size) || is_dir) return nullptr;
+    // Sized to the file (up to the cap), not always 16 KB: a Pico W with an SSH
+    // session open often has no 16 KB block, and a 2 KB file needs 2 KB.
+    uint32_t cap = size < TEXT_CAP ? size : TEXT_CAP;
+    char *buf = (char *)malloc(cap + 1);
+    if (!buf) {
+        out_err("Not enough memory to read %s (%u KB, %u KB in one piece). 'freeup' shows what is holding it.",
+                arg, (unsigned)((cap + 1023) / 1024), (unsigned)(heap_largest() / 1024));
+        return nullptr;
+    }
+    uint32_t n = storage_read_file(path, (uint8_t *)buf, cap);
     buf[n] = 0;
     if (out_len) *out_len = n;
-    if (truncated) *truncated = (n == TEXT_CAP);
+    if (truncated) *truncated = (size > TEXT_CAP);
     return buf;
 }
 
@@ -92,7 +121,7 @@ static int cmd_grep(int argc, char **argv) {
     if (argc < 3 && !shell_stdin()) { help_usage("grep"); return 1; }
     uint32_t len = 0; bool trunc = false;
     char *buf = read_text(argc > 2 ? argv[2] : nullptr, &len, &trunc);
-    if (!buf) { out_err("No such file: %s", argc > 2 ? argv[2] : "(stdin)"); return 1; }
+    if (!buf) { say_unreadable(argc > 2 ? argv[2] : nullptr); return 1; }
     GrepCtx g{argv[1], 0};
     text_for_lines(buf, len, grep_line, &g);
     if (trunc) out_warn("File truncated at %u KB.", TEXT_CAP / 1024);
@@ -150,7 +179,7 @@ static int cmd_wc(int argc, char **argv) {
     if (!files) {
         uint32_t len = 0;
         char *buf = read_text(nullptr, &len, nullptr);
-        if (!buf) { out_err("No such file: (stdin)"); return 1; }
+        if (!buf) { say_unreadable(nullptr); return 1; }
         WcCount c{0, 0, 0, false};
         text_count(buf, len, &c.l, &c.w, &c.b);
         free(buf);
@@ -166,7 +195,7 @@ static int cmd_wc(int argc, char **argv) {
         uint32_t len = 0;
         WcCount c{0, 0, 0, false};
         char *buf = read_file(a, &len, &c.trunc);
-        if (!buf) { out_err("No such file: %s", a); rc = 1; continue; }
+        if (!buf) { say_missing(a); rc = 1; continue; }
         text_count(buf, len, &c.l, &c.w, &c.b);
         free(buf);
         wc_print(c, fl, fw, fc, files > 1 ? a : nullptr);
@@ -199,7 +228,7 @@ static int cmd_head(int argc, char **argv) {
     uint32_t n = line_limit(argc, argv);
     uint32_t len = 0;
     char *buf = read_text(argc > 1 ? argv[1] : nullptr, &len, nullptr);
-    if (!buf) { out_err("No such file: %s", argc > 1 ? argv[1] : "(stdin)"); return 1; }
+    if (!buf) { say_unreadable(argc > 1 ? argv[1] : nullptr); return 1; }
     HeadCtx h{n, 0};
     text_for_lines(buf, len, head_line, &h);
     free(buf);
@@ -216,7 +245,7 @@ static int cmd_tail(int argc, char **argv) {
     uint32_t n = line_limit(argc, argv);
     uint32_t len = 0;
     char *buf = read_text(argc > 1 ? argv[1] : nullptr, &len, nullptr);
-    if (!buf) { out_err("No such file: %s", argc > 1 ? argv[1] : "(stdin)"); return 1; }
+    if (!buf) { say_unreadable(argc > 1 ? argv[1] : nullptr); return 1; }
     uint32_t total = text_line_count(buf, len);
     TailCtx t{total, n < total ? n : total, 0};
     text_for_lines(buf, len, tail_line, &t);
@@ -263,7 +292,7 @@ static int cmd_sort(int argc, char **argv) {
     if (argc < 2 && !shell_stdin()) { help_usage("sort"); return 1; }
     uint32_t len = 0; bool trunc = false;
     char *buf = read_text(argc > 1 ? argv[1] : nullptr, &len, &trunc);
-    if (!buf) { out_err("No such file: %s", argc > 1 ? argv[1] : "(stdin)"); return 1; }
+    if (!buf) { say_unreadable(argc > 1 ? argv[1] : nullptr); return 1; }
 
     char **lines = (char **)malloc(SORT_MAX * sizeof(char *));
     if (!lines) { free(buf); out_err("Not enough memory to sort."); return 1; }
@@ -313,7 +342,7 @@ static int cmd_uniq(int argc, char **argv) {
     if (argc < 2 && !shell_stdin()) { help_usage("uniq"); return 1; }
     uint32_t len = 0;
     char *buf = read_text(argc > 1 ? argv[1] : nullptr, &len, nullptr);
-    if (!buf) { out_err("No such file: %s", argc > 1 ? argv[1] : "(stdin)"); return 1; }
+    if (!buf) { say_unreadable(argc > 1 ? argv[1] : nullptr); return 1; }
     UniqCtx u; u.prev[0] = 0; u.has_prev = false; u.dropped = 0;
     text_for_lines(buf, len, uniq_line, &u);
     free(buf);
