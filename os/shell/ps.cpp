@@ -75,12 +75,17 @@ static int ps_stalls(int argc, char **argv) {
     }
     // Core 0, sampled by the preemption tick every 100 ms: where the code was
     // while the core was held. `addr2line -e rpcortex_v2.elf <pc> <lr>` names it.
-    uint32_t sms = 0, spc = 0, slr = 0; bool scrit = false;
-    bb_hold_live(&sms, &spc, &slr, &scrit);
+    uint32_t sms = 0, spc = 0, slr = 0, sisr = 0, sexc = 0; bool scrit = false;
+    bb_hold_live(&sms, &spc, &slr, &scrit, &sisr, &sexc);
     if (sms >= 100)
         out_multi("  Core 0's longest hold seen by the tick: %lu ms at pc 0x%08lx, lr 0x%08lx%s",
                   (unsigned long)sms, (unsigned long)spc, (unsigned long)slr,
                   scrit ? " (a lock held)" : "");
+    // Time a task did not take: an interrupt handler ran over it (the radio's
+    // lwIP work on a W board). The task named above only had the core.
+    if (sms >= 100 && sisr)
+        out_multi("    of which about %lu ms in interrupt handler %lu (exception number), not the task",
+                  (unsigned long)sisr, (unsigned long)sexc);
     out_multi("  Per task, the longest slice and the longest wait:");
     for (uint32_t i = 0; i < task_count(); i++) {
         const TaskInfo *t = task_at(i);

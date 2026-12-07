@@ -125,12 +125,13 @@ void bb_note_hw_twice(uint8_t core, uint32_t pc) {
 
 // Plain statics, not in the record that survives a reset: its layout is fixed
 // by BB_MAGIC, and this is only for looking at the run in progress.
-static uint32_t g_live_ms, g_live_pc, g_live_lr;
+static uint32_t g_live_ms, g_live_pc, g_live_lr, g_live_isr_ms, g_live_exc;
 static bool     g_live_crit;
 
-void bb_note_hold(uint32_t ms, uint32_t pc, uint32_t lr, bool crit) {
+void bb_note_hold(uint32_t ms, uint32_t pc, uint32_t lr, bool crit, uint32_t isr_ms, uint32_t exc) {
     if (ms <= g_live_ms) return;
     g_live_ms = ms; g_live_pc = pc; g_live_lr = lr; g_live_crit = crit;
+    g_live_isr_ms = isr_ms; g_live_exc = exc;
 }
 
 void bb_note_stall(uint32_t ms, bool crit, uint32_t pc) {
@@ -141,14 +142,19 @@ void bb_note_stall(uint32_t ms, bool crit, uint32_t pc) {
     g_bb.max_stall_pc = pc;
 }
 
-void bb_hold_live(uint32_t *ms, uint32_t *pc, uint32_t *lr, bool *crit) {
+void bb_hold_live(uint32_t *ms, uint32_t *pc, uint32_t *lr, bool *crit, uint32_t *isr_ms, uint32_t *exc) {
+    if (isr_ms) *isr_ms = g_live_isr_ms;
+    if (exc) *exc = g_live_exc;
     if (ms) *ms = g_live_ms;
     if (pc) *pc = g_live_pc;
     if (lr) *lr = g_live_lr;
     if (crit) *crit = g_live_crit;
 }
 
-void bb_hold_live_reset(void) { g_live_ms = g_live_pc = g_live_lr = 0; g_live_crit = false; }
+void bb_hold_live_reset(void) {
+    g_live_ms = g_live_pc = g_live_lr = g_live_isr_ms = g_live_exc = 0;
+    g_live_crit = false;
+}
 
 void bb_note_yield(uint32_t now_ms) {
     g_bb.last_yield_ms = now_ms;

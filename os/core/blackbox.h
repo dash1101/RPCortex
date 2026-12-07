@@ -126,8 +126,12 @@ void bb_note_stall(uint32_t ms, bool crit, uint32_t pc);
 // inside a library function still names its caller). Measured from the switch,
 // not from the stall clock above, which task_alive() resets without yielding and
 // which therefore cannot see a long loop that keeps calling it. Reset starts over.
-void bb_note_hold(uint32_t ms, uint32_t pc, uint32_t lr, bool crit);
-void bb_hold_live(uint32_t *ms, uint32_t *pc, uint32_t *lr, bool *crit);
+// isr_ms: how much of the hold the tick found the core in an interrupt handler,
+// and exc the exception number it last found there (0: none). On the W boards
+// the radio's lwIP work, a TLS handshake included, runs in a low-priority
+// interrupt, and its time reads as the interrupted task's hold otherwise.
+void bb_note_hold(uint32_t ms, uint32_t pc, uint32_t lr, bool crit, uint32_t isr_ms, uint32_t exc);
+void bb_hold_live(uint32_t *ms, uint32_t *pc, uint32_t *lr, bool *crit, uint32_t *isr_ms, uint32_t *exc);
 void bb_hold_live_reset(void);
 
 // Read what the previous run left behind. Returns null when there is nothing —

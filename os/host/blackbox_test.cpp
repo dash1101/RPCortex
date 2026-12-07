@@ -184,6 +184,26 @@ int main(void) {
     bb_init();
     ck(bb_previous_crash() == nullptr, "a record with no task in it reports nothing");
 
+    // The live hold keeps how much of it the tick found in an interrupt handler,
+    // from the same sample as the longest hold, and forgets it on a reset. On a
+    // Pico W the radio's TLS work in an interrupt read as 1.8 s of "persist:
+    // saving the registry" with nothing to say it was not the shell's.
+    {
+        bb_hold_live_reset();
+        bb_note_hold(300, 0x1000, 0x2000, false, 0, 0);
+        bb_note_hold(1790, 0x1004, 0x2004, true, 1700, 31);
+        bb_note_hold(900, 0x1008, 0x2008, false, 0, 0);       // shorter: ignored
+        uint32_t ms = 0, pc = 0, lr = 0, isr = 0, exc = 0; bool crit = false;
+        bb_hold_live(&ms, &pc, &lr, &crit, &isr, &exc);
+        ck(ms == 1790 && pc == 0x1004 && crit, "the longest hold is kept");
+        ck(isr == 1700 && exc == 31, "with the interrupt time and the exception from its sample");
+        bb_hold_live_reset();
+        bb_hold_live(&ms, &pc, &lr, &crit, &isr, &exc);
+        ck(ms == 0 && isr == 0 && exc == 0, "and a reset forgets both");
+        bb_hold_live(nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
+        ck(true, "every output may be left out");
+    }
+
     printf("  blackbox: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }

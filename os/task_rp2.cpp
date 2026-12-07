@@ -361,7 +361,19 @@ extern "C" void preempt_tick(uint32_t *frame) {
     // frame[6] is the stacked PC — the layout the redirect below relies on.
     bb_note_stall(stall, crit_active(), frame ? frame[6] : 0);
     uint32_t held = task_slice_us();
-    if (held >= 100000u && frame) bb_note_hold(held / 1000u, frame[6], frame[5], crit_active());
+    // Ticks of this hold that landed in an interrupt handler: the stacked xPSR's
+    // exception number is nonzero when the tick preempted one. The tick is
+    // above the radio's low-priority interrupt, so its lwIP work (a TLS
+    // handshake is 1.7 s on a Pico W) is seen here instead of being put down to
+    // whichever task it interrupted. Plain statics: core 0's tick only.
+    static uint32_t s_isr_ticks, s_isr_exc;
+    if (held < 100000u || !frame) { s_isr_ticks = 0; s_isr_exc = 0; }
+    else {
+        uint32_t exc = frame[7] & 0x1ffu;
+        if (exc) { s_isr_ticks++; s_isr_exc = exc; }
+        bb_note_hold(held / 1000u, frame[6], frame[5], crit_active(),
+                     s_isr_ticks * (PREEMPT_TICK_US / 1000u), s_isr_exc);
+    }
     if (stall < STALL_KILL_MS) { g_acted = false; return; }
     if (g_acted) return;
 
