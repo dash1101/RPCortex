@@ -19,7 +19,7 @@ Between samples the board is used the way a person uses it, one action at a time
 picked at random from what the board can do:
 
   * help pages and searches, `ls -R`, `ps`, `meminfo`, `history`;
-  * a file grown to 64 KB, copied, compared by sha256 and removed;
+  * a file written with a redirect, copied eight times, each copy compared and removed;
   * full-screen apps started and dropped: htop and tuidemo (when installed) and
     the editor (a line typed and saved);
   * `tabs`: a second tab opened, output scrolled through it, closed, left;
@@ -508,20 +508,22 @@ class Soak:
         return not self.board.stuck and "not a command" not in out
 
     def act_files(self):
-        said = [self.cmd("tree / > /soak/blob", 30)]
-        for _ in range(8):
-            said.append(self.cmd("cat /soak/blob /soak/blob > /soak/b2 ; mv /soak/b2 /soak/blob", 60))
-            if (num(r"(\d+)", self.cmd("wc -c /soak/blob", 15)) or 0) > 64 * 1024:
-                break
-        said.append(self.cmd("cp /soak/blob /soak/blob.copy", 60))
-        # Lines, words and bytes of each: the shell has no checksum command.
-        a = self.cmd("wc /soak/blob", 30).split()[:3]
-        b = self.cmd("wc /soak/blob.copy", 30).split()[:3]
-        self.cmd("rm /soak/blob.copy ; rm /soak/blob", 30)
-        ok = len(a) == 3 and a[2].isdigit() and int(a[2]) > 0 and a == b
+        # A redirect keeps at most 2047 bytes (shell.cpp, PIPE_BUF), so the file is
+        # made once that way and then copied: eight copies, each compared with the
+        # original by lines, words and bytes (the shell has no checksum command).
+        said = [self.cmd("help -a > /soak/blob", 30)]
+        a = self.cmd("wc /soak/blob", 15).split()[:3]
+        ok = len(a) == 3 and a[2].isdigit() and int(a[2]) > 0
+        for i in range(8):
+            said.append(self.cmd("cp /soak/blob /soak/blob.{}".format(i), 60))
+            b = self.cmd("wc /soak/blob.{}".format(i), 15).split()[:3]
+            if b != a:
+                ok = False
+                said.append("copy {} reads {}, the original {}".format(i, b, a))
+        said.append(self.cmd("rm /soak/blob.0 /soak/blob.1 /soak/blob.2 /soak/blob.3", 30))
+        said.append(self.cmd("rm /soak/blob.4 /soak/blob.5 /soak/blob.6 /soak/blob.7 /soak/blob", 30))
         if not ok:
-            self.log.block("FAIL  files: the copy reads {}, the original {}; what the steps said:".format(b, a),
-                           "\n".join(x for x in said if x)[-800:])
+            self.log.block("FAIL  files; what the steps said:", "\n".join(x for x in said if x)[-800:])
         return ok
 
     def back_to_prompt(self, what):
