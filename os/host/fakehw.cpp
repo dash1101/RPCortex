@@ -544,6 +544,18 @@ int fw_tun_read(void *, unsigned, uint32_t) { return -1; }
 int fw_tun_write(const void *, unsigned) { return -1; }
 int fw_tun_close(void) { return -1; }
 
+// --- the display (1.34) ---------------------------------------------------------
+// No panel: a program is told there is no display, and a driver that attaches is
+// told at once that it is stopping. core/disphub is what holds the real behaviour,
+// and disphub_test tests it.
+int  fw_display_info(FwDisplayInfo *) { return 0; }
+int  fw_display_show(const struct FwFrameBuf *) { return 0; }
+void fw_display_release(void) {}
+int  fw_display_control(int, int) { return 0; }
+int  fw_display_attach(const FwDisplayInfo *) { return 1; }
+int  fw_display_wait(struct FwFrameBuf *, FwDisplayEvent *, unsigned) { return -1; }
+void fw_display_detach(void) {}
+
 // --- files ------------------------------------------------------------------
 
 int      fw_file_write(const char *, const void *, uint32_t) { return 0; }

@@ -7,6 +7,7 @@
 // it hears goes into a small ring under a spin lock (stdio can be written from
 // anywhere), and a task drains the ring into the hub ten times a second.
 #include "command.h"
+#include "help.h"
 #include "out.h"
 #include "task.h"
 #include "lock.h"
@@ -20,6 +21,7 @@
 #include <stddef.h>
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
 #include "pico/stdio.h"
 #include "pico/stdio/driver.h"
 #include "hardware/sync.h"
@@ -244,7 +246,7 @@ static int cmd_display(int argc, char **argv) {
     if (!strcmp(sub, "console")) {
         bool on = argc > 2 && !strcmp(argv[2], "on");
         bool off = argc > 2 && !strcmp(argv[2], "off");
-        if (!on && !off) { out_err("Usage: display console on|off"); return 1; }
+        if (!on && !off) { help_usage("display"); return 1; }
         reg_set("Display.Console", on ? "on" : "off");
         persist_save_dirty();
         if (!mirror_set(on)) { out_err("No room for the mirror's task."); return 1; }
@@ -253,15 +255,18 @@ static int cmd_display(int argc, char **argv) {
         return 0;
     }
     if (!strcmp(sub, "test")) {
-        static uint8_t buf[DH_FRAME_MAX];
+        // On the heap for the call: a command can run on two tasks at once.
+        uint8_t *buf = (uint8_t *)malloc(DH_FRAME_MAX);
+        if (!buf) { out_err("Not enough memory."); return 1; }
         int w, h, r;
         {
             LockGuard g(&g_lock);
-            if (!dh_has_driver(&g_hub, alive)) { out_err("No display driver is attached."); return 1; }
+            if (!dh_has_driver(&g_hub, alive)) { free(buf); out_err("No display driver is attached."); return 1; }
             w = g_hub.w; h = g_hub.h;
         }
         test_pattern(buf, w, h);
         { LockGuard g(&g_lock); r = dh_show(&g_hub, task_self(), buf, w, h, alive); }
+        free(buf);
         if (r == -2) { out_err("A program is using the display."); return 1; }
         out_ok("A box with 'RPCortex' in it, for three seconds.");
         task_sleep_ms(3000);
@@ -285,12 +290,7 @@ static int cmd_display(int argc, char **argv) {
         if (!r) { out_err("No display driver is attached."); return 1; }
         return 0;
     }
-    out_multi("Usage:");
-    out_multi("  display                    the driver, and what it is showing");
-    out_multi("  display console on|off     show the console's last lines when no program is");
-    out_multi("  display test               a pattern for three seconds");
-    out_multi("  display on|off             the panel's power");
-    out_multi("  display contrast 0-255 | invert on|off");
+    help_usage("display");
     return 1;
 }
 
