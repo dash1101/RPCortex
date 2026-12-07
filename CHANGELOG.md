@@ -37,13 +37,14 @@ Summary: Packages built for each kind of Pico from one source, twice as fast or 
 - Packages that never call `fw_malloc` can say so with `RPC_APP_F_NO_HEAP` and get a token sandbox heap instead of 12 KB for every command and task of theirs that is running.
 
 
-- `tailnet` 0.2 holds 114 KB instead of 145 KB on a Pico 2 W on tailscale.com, and leaves a 76 KB free block instead of 34 KB, so it loads again on a board that is in use (it was refused at 97 KB free).
-- `tailnet` keeps packets moving while it does a WireGuard handshake. A rekey used to stop the tunnel for up to half a second every two minutes (worst ping 567 ms); five minutes of pings every 0.2 s now: none lost, worst 17.5 ms.
+- `tailnet` 0.2 holds 115 KB instead of 145 KB on a Pico 2 W on tailscale.com, and leaves a 76 KB free block instead of 34 KB, so it loads again on a board that is in use (it was refused at 97 KB free).
+- `tailnet` keeps packets moving while it does a WireGuard handshake. A rekey used to stop the tunnel for up to half a second every two minutes (worst of 300 pings a second apart: 567 ms); the same 300 pings now, three rekeys among them: none lost, worst 14.1 ms. A handshake message arriving during another's arithmetic waits for it instead of being dropped.
 - A package's UDP sockets and tunnel are read without entering the network stack, and datagrams no longer hold lwIP's receive buffers while they wait.
 
 ### Fixed
 
 - The RP2350 kept no task's floating-point registers s16-s31 across a task switch or a move to the other core, though the firmware already parks values there in code that waits (the HTTP client keeps a 64-bit constant in one across a download). Each task's are kept now, and only for a task that has used the FPU.
+- `net` with the radio off (after `wifi off`) restarted the board: it entered the Wi-Fi driver's lock after the driver was gone. Nothing takes that lock with the radio off now.
 
 ### Security
 

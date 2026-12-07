@@ -180,22 +180,28 @@ package stays loaded while a task it started is running.
 ## Memory and flash
 
 Measured on a Pico 2 W at its console, on tailscale.com (a TLS relay connection,
-nine peers in the map), right after a restart (224 KB free, the largest block
-192 KB). Version 0.1 is the first release; 0.2 came out of measuring it:
+nine peers in the map): restart (224 KB free, the largest block 192 KB),
+`tailnet up`, 20 seconds, `meminfo`. Version 0.1 is the first release, measured
+on firmware v2.0.884; 0.2 came out of measuring it, on the firmware after it:
 
 | | 0.1 | 0.2 |
 |---|---|---|
-| Free with the node running | 79 KB | 110 KB |
+| Free with the node running | 79 KB | 109 KB |
 | Largest free block | 34 KB | 76 KB |
-| What the node holds | 145 KB | 114 KB |
+| What the node holds | 145 KB | 115 KB |
 
-Where the 114 KB goes in 0.2:
+On v2.0.884 firmware 0.2 holds more, about 131 KB by estimate (not measured):
+that firmware gives it the 12 KB sandbox heap regardless, and a tunnel queue of
+10 KB instead of 6, though it has no UDP queue of its own (datagrams wait in
+lwIP's buffers).
+
+Where the 115 KB goes in 0.2:
 
 | | KB |
 |---|---|
 | Package code, in RAM (Nova D1 holds the board's one flash slot) | 48.6 |
 | Package static data: the map (32 peers, 40 relay regions, the filter), 8 WireGuard sessions, path state for 8 active peers, the control connection's 4 KB receive record | 38.2 |
-| The node's task: its sandbox stack (3 KB of its own and the 8 KB every package call may use; 5 KB used at the deepest) and the task's own 2 KB | 13.3 |
+| The node's task: its sandbox stack (3 KB of its own and the 8 KB every package call may use; 2.4 KB used at the deepest through ten minutes with six rekeys, `mpu`) and the task's own 2 KB | 13.3 |
 | The tunnel's queue in the firmware (packets at their own length) | 6 |
 | The UDP socket's queue in the firmware | 4 |
 | The rest: TLS state on the heap (its record buffers are lwIP's, reserved at build time), lwIP's connections | about 4 |
@@ -225,10 +231,22 @@ A handshake message needs two to four X25519s, half a second at worst on the M0+
 The node does not stop for it: the static-static one is kept per peer, the
 ephemeral key is made while the tunnel is quiet, and X25519 calls a hook sixteen
 times per operation through which the node moves the data packets waiting on the
-UDP socket and the tunnel (`tn_x25519_yield`). Measured over the LAN to the
-official client, a ping every 0.2 s for five minutes, two rekeys included: 0
-lost, median 3.5 ms, worst 17.5 ms (0.1: a ping a second, median 4.6 ms, worst
-567 ms, the rekeys).
+UDP socket and the tunnel (`tn_x25519_yield`). A handshake or disco message that
+arrives meanwhile is handled as soon as that X25519 returns.
+
+Measured over the LAN to the official client, 300 pings a second apart with the
+node already talking to it, as 0.1 was measured:
+
+| | 0.1 | 0.2 |
+|---|---|---|
+| Lost | 0 | 0 |
+| Median | 4.6 ms | 3.7 ms |
+| 99th percentile | 9.4 ms | 11.5 ms |
+| Worst | 567 ms (a rekey, every two minutes) | 14.1 ms (three rekeys in the run) |
+
+The first contact is still slow: with no keys yet there is nothing to move
+while the handshake's X25519s run, and the first ping after a restart took 812
+ms. On a Cortex-M33 build those X25519s would take a quarter of the time.
 
 SSH through the tunnel, 1 MB from the board after the login: 150 KB/s, against 216
 KB/s for the same SSH over the LAN; the board's own SSH cipher is most of the
