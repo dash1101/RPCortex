@@ -148,10 +148,22 @@ On RP2040 an image of any build is written over the running one. With
 `Update.Keep_Rollback` set, the running firmware is saved first and the ladder can
 restore it.
 
-**The Pico W cannot download an image.** Its 384 KB filesystem cannot hold an 830 KB
-image, so `features add` there names the `.uf2` from the release page and `rpc flash`,
-and the code that would download one is left out of its firmware (`RPC_OTA_IMAGES=0`,
-about 3 KB of its slot). The same goes for `update install`.
+**The RP2040 boards change images from a computer.** Their slots cannot spare the
+5 KB the switching takes (reading `images-<board>.json`, the pick, staging for the
+reboot), so it is compiled out there (`RPC_FEATURE_SWITCH=0`, plain `if`s on the
+define). `features` on a Pico or Pico W lists what the image has and what each feature
+costs, and `add`, `remove` and `available` say to build with `./build.sh <board>
+--with|--without <name>` or take the release's `<board>-<variant>.uf2`, then `rpc flash`.
+The dependency solving and the choice of image belong on the computer: an `rpc features
+add|remove` in RPC Studio that reads the same `images-<board>.json` (or builds the exact
+image) is the next step there. Every published RP2040 variant is in `latest.json`
+(`LATEST_VARIANTS`), which is what `update` on those boards reads, so a board on a
+variant stays on it.
+
+**The Pico W cannot download an image at all.** Its 384 KB filesystem cannot hold an
+830 KB image, so the code that would download one is left out of its firmware
+(`RPC_OTA_IMAGES=0`, about 3 KB of its slot), and `update install` there says to
+`rpc flash` the `.uf2`.
 
 **ESP32-S3.** The port cannot update over the air yet (ESP32.md), so `features add`
 answers that, and `features` still lists what its image has, with the sizes measured
@@ -224,14 +236,15 @@ per release go from 11.0 MB to 13.0 MB (the three new variants' `.bin` files onl
 GitHub release carries 17.1 MB (every image as `.bin` and `.uf2`). `latest.json` keeps its
 five entries; `images-pico_w.json` has three images, `images-pico.json` two.
 
-What this work costs in each standard image's slot, measured after it was rebased onto
-`main` (which had just gained `top`), against `main` for the Pico 2 and the last release
-for the others: Pico 2 W 25 KB left before, 6 KB after; Pico 2 24 KB, 10 KB; Pico W 11 KB,
-4 KB; Pico 12 KB, 2.6 KB. On the RP2350 boards most of it is the `drivers` feature (8 KB),
-which a board that wants the room can leave out with `features remove drivers`; on the
-RP2040 boards it is `features` itself (about 7 KB with the image switching). The Pico is
-now the tightest board, and the next thing added to every image will not fit it without
-something moving to a package.
+What this work costs in each standard image's slot, measured on top of the multiarch
+work (build 924; slot left without this work, then with it): Pico 8.1 KB, 7.1 KB; Pico W
+6.5 KB, 7.7 KB (the Pico W gains: it leaves out image downloads it could never do); Pico 2
+24.5 KB, 13.0 KB; Pico 2 W 20.1 KB, 8.8 KB. On the RP2350 boards about 8 KB of it is the
+`drivers` feature (the display hub, `display`, `driver`), which a board that wants the room
+leaves out with `features remove drivers`, and about 7 KB is image switching and the
+size table. On the RP2040 boards only the size table and the `features` list remain, about
+1 KB on the Pico. The RP2040 boards are the tight ones: the next thing added to every
+image will not fit them without something moving to a package.
 
 ---
 

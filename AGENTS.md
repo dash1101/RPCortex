@@ -247,6 +247,10 @@ publishes. README.md, "What each board has", is the table of it.
 - **`drivers`** (the display hub, `display`, `driver`) is a feature, left out of the
   RP2040 standard images for room; `drivers_off.cpp` keeps the commands and the
   `fw_display_*` calls. docs/DRIVERS.md is the design.
+- **`RPC_FEATURE_SWITCH=0` on the RP2040 boards:** `features` lists and sizes only;
+  the image switching (images lists, the pick, the pending change) is compiled out by
+  plain `if`s for room, and every RP2040 variant goes in `latest.json`
+  (`LATEST_VARIANTS`, which test_release checks).
 - **`RPC_OTA_IMAGES=0` on the Pico W:** its filesystem can never hold an image, so the
   code that downloads one is compiled out (`update install` says to `rpc flash`).
 - **Not features, deliberately:** the USB drive (`download`) and the USB keyboard

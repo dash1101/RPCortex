@@ -173,8 +173,9 @@ with no board attached.
 On the board itself, `features` lists every feature with what it costs there, measured,
 and `sudo features add <name>` or `remove <name>` moves to the published image with that
 set at the next `sudo reboot`, keeping files and settings; where none is published it
-prints the `./build.sh` line that makes one (docs/FEATURES.md). A Pico W cannot download
-an image, so there it names the `.uf2` to flash. On a computer:
+prints the `./build.sh` line that makes one (docs/FEATURES.md). On a Pico or Pico W
+`features` lists the same, and the switch is made from a computer: the release's variant
+`.uf2`, or a build. On a computer:
 
 Every board's standard image has everything that board can do, except where the slot
 is too small: the Pico W leaves out Bluetooth Classic and the speaker audio, to make room
