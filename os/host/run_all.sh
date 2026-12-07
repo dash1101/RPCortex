@@ -64,6 +64,11 @@ declare -A SRC=(
     # The tailnet package: its cryptography against RFC 8439, 7748 and 7693 and
     # against vectors from independent implementations (gen_tailnet_vectors.py).
     [tailnet_crypto_test]="../apps/tailnet/tn_crypto.cpp ../apps/tailnet/x25519.cpp"
+    # Its parsers, fed in pieces: the JSON reader, HPACK (RFC 7541's examples) and
+    # HTTP/2 framing, the network map and its deltas, the packet filter.
+    [tailnet_proto_test]="../apps/tailnet/tn_json.cpp ../apps/tailnet/tn_h2.cpp ../apps/tailnet/tn_netmap.cpp"
+    # Its data plane, two engines talking: what WireGuard and the filter must refuse.
+    [tailnet_wg_test]="../apps/tailnet/tn_engine.cpp ../apps/tailnet/tn_derp.cpp ../apps/tailnet/tn_netmap.cpp ../apps/tailnet/tn_json.cpp ../apps/tailnet/tn_crypto.cpp ../apps/tailnet/x25519.cpp"
     [arena_test]="$CORE/arena.cpp"
     [rheap_test]="$CORE/rheap.cpp"
     [heapsim_test]="$CORE/rheap.cpp"
@@ -223,6 +228,9 @@ declare -A SRC=(
 
 # Extra flags for tests that need them. smp_test runs two real threads.
 declare -A FLAGS=( [smp_test]="-pthread" )
+# The device's multiply (tn_mul.h), not the PC's, so the code that runs on a
+# Cortex-M0+ is the code these vectors check.
+FLAGS[tailnet_crypto_test]="-DTN_SOFT_MUL"
 
 # --- SSH: the suites that need mbedTLS ---------------------------------------
 #
@@ -436,6 +444,25 @@ for t in $PLAIN; do
         fail=$((fail+1))
     fi
 done
+
+# The tailnet package against a real Headscale and tailscaled, on 127.0.0.1 with
+# its own state and ports (tailnet_interop_test.sh). Exit 77: the programs are
+# not on this machine, reported as skipped.
+if want tailnet_interop; then
+    printf '  %-16s ' "tailnet_interop"
+    ./tailnet_interop_test.sh > "$OUT/tailnet_interop.out" 2>&1
+    rc=$?
+    if [ $rc -eq 0 ]; then
+        echo "ok   $(grep -oE '[0-9]+ checks' "$OUT/tailnet_interop.out" | tail -1)"
+        pass=$((pass+1))
+    elif [ $rc -eq 77 ]; then
+        echo "SKIPPED $(grep -o 'SKIPPED: .*' "$OUT/tailnet_interop.out" | head -1 | cut -c10-)"
+        skip=$((skip+1))
+    else
+        echo "FAILED"; sed 's/^/      /' "$OUT/tailnet_interop.out" | tail -20
+        fail=$((fail+1))
+    fi
+fi
 
 # Named suites only: the checks below (the CA bundle, the lock rule, the ABI order,
 # the Studio and interop tests) are the whole run's.

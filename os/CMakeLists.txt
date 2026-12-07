@@ -517,6 +517,7 @@ set(RPC_WIFI_SOURCES
     ${OS_ROOT}/shell/net.cpp
     ${OS_ROOT}/shell/netapps.cpp
     ${OS_ROOT}/shell/nettcp.cpp
+    ${OS_ROOT}/shell/netpkg.cpp
     ${OS_ROOT}/shell/httptransport.cpp
     ${OS_ROOT}/core/scanlist.cpp
     ${OS_ROOT}/core/joinguard.cpp)
@@ -1482,6 +1483,8 @@ rpc_add_app(fileexp)
 rpc_add_app(sysmon)
 rpc_add_app(selftest)
 rpc_add_app(htop)
+# A Tailscale-compatible node (apps/tailnet/DESIGN.md).
+rpc_add_app(tailnet)
 # The WebAssembly runtime (os/apps/wasm): WAMR's classic interpreter, vendored in
 # os/wamr, with the "rpc" import module. RPC_WAMR_SOURCES and RPC_WAMR_FLAGS
 # (apps/wasm/wamr.cmake) are the one description of that build; the ESP32-S3,

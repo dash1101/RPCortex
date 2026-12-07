@@ -188,12 +188,12 @@ static int records(TnCtl *c, const uint8_t *in, uint32_t n) {
         uint32_t len = c->rlen - 3;
         uint8_t nonce[12];
         tn_nonce_be(nonce, c->rx_n++);
-        if (tn_aead_open(c->pbuf, c->rx_k, nonce, c->rbuf + 3, len, nullptr, 0) < 0) {
+        if (tn_aead_open(c->rbuf + 3, c->rx_k, nonce, c->rbuf + 3, len, nullptr, 0) < 0) {
             seterr(c, "a record from the control server did not decrypt");
             return -1;
         }
         c->rlen = 0;
-        if (!plaintext(c, c->pbuf, len - 16)) { seterr(c, "HTTP/2 error from the control server"); return -1; }
+        if (!plaintext(c, c->rbuf + 3, len - 16)) { seterr(c, "HTTP/2 error from the control server"); return -1; }
     }
     return 0;
 }

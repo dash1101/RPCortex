@@ -4,6 +4,7 @@
 // document's test vectors and to PyNaCl / Python's hashlib for the rest.
 #include "tn_crypto.h"
 #include "rpc_app.h"
+#include "tn_mul.h"
 
 #include <string.h>
 
@@ -98,11 +99,11 @@ static void poly_blocks(Poly *p, const uint8_t *m, uint32_t n, uint32_t hibit) {
         h2 += (ld32(m + 6) >> 4) & 0x3ffffff;
         h3 += (ld32(m + 9) >> 6) & 0x3ffffff;
         h4 += (ld32(m + 12) >> 8) | hibit;
-        uint64_t d0 = (uint64_t)h0 * r0 + (uint64_t)h1 * s4 + (uint64_t)h2 * s3 + (uint64_t)h3 * s2 + (uint64_t)h4 * s1;
-        uint64_t d1 = (uint64_t)h0 * r1 + (uint64_t)h1 * r0 + (uint64_t)h2 * s4 + (uint64_t)h3 * s3 + (uint64_t)h4 * s2;
-        uint64_t d2 = (uint64_t)h0 * r2 + (uint64_t)h1 * r1 + (uint64_t)h2 * r0 + (uint64_t)h3 * s4 + (uint64_t)h4 * s3;
-        uint64_t d3 = (uint64_t)h0 * r3 + (uint64_t)h1 * r2 + (uint64_t)h2 * r1 + (uint64_t)h3 * r0 + (uint64_t)h4 * s4;
-        uint64_t d4 = (uint64_t)h0 * r4 + (uint64_t)h1 * r3 + (uint64_t)h2 * r2 + (uint64_t)h3 * r1 + (uint64_t)h4 * r0;
+        uint64_t d0 = tn_mul64(h0, r0) + tn_mul64(h1, s4) + tn_mul64(h2, s3) + tn_mul64(h3, s2) + tn_mul64(h4, s1);
+        uint64_t d1 = tn_mul64(h0, r1) + tn_mul64(h1, r0) + tn_mul64(h2, s4) + tn_mul64(h3, s3) + tn_mul64(h4, s2);
+        uint64_t d2 = tn_mul64(h0, r2) + tn_mul64(h1, r1) + tn_mul64(h2, r0) + tn_mul64(h3, s4) + tn_mul64(h4, s3);
+        uint64_t d3 = tn_mul64(h0, r3) + tn_mul64(h1, r2) + tn_mul64(h2, r1) + tn_mul64(h3, r0) + tn_mul64(h4, s4);
+        uint64_t d4 = tn_mul64(h0, r4) + tn_mul64(h1, r3) + tn_mul64(h2, r2) + tn_mul64(h3, r1) + tn_mul64(h4, r0);
         uint32_t c;
         c = (uint32_t)(d0 >> 26); h0 = (uint32_t)d0 & 0x3ffffff;
         d1 += c; c = (uint32_t)(d1 >> 26); h1 = (uint32_t)d1 & 0x3ffffff;

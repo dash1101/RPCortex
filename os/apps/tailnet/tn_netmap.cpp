@@ -352,7 +352,8 @@ static void peer_value(TnNetmap *m, TnJson *j, const char *key, TnjType t, const
         else if (!strcmp(key, "HomeDERP") || !strcmp(key, "DERPRegion")) { c.derp = (uint16_t)to_int(v); m->patch_fields |= PF_DERP; }
         else if (!strcmp(key, "DERP") && !c.derp) {
             // The legacy form, "127.3.3.40:<region>".
-            const char *colon = strrchr(v, ':');
+            const char *colon = nullptr;
+            for (const char *q = v; *q; q++) if (*q == ':') colon = q;
             if (colon) { c.derp = (uint16_t)to_int(colon + 1); m->patch_fields |= PF_DERP; }
         }
         else if (!strcmp(key, "Online")) { c.online = t == TNJ_TRUE; m->patch_fields |= PF_ONLINE; }

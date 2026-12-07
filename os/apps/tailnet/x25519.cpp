@@ -30,6 +30,7 @@
 // packet); the point's top bit is masked as RFC 7748 section 5 requires; and
 // tn_x25519 reports an all-zero result.
 #include "tn_crypto.h"
+#include "tn_mul.h"
 
 #include <string.h>
 
@@ -41,7 +42,7 @@ typedef int64_t  sdlimb_t;
 typedef limb_t fe[NLIMBS];
 
 static inline limb_t umaal(limb_t *carry, limb_t acc, limb_t mand, limb_t mier) {
-    dlimb_t tmp = (dlimb_t)mand * mier + acc + *carry;
+    dlimb_t tmp = tn_mul64(mand, mier) + acc + *carry;
     *carry = (limb_t)(tmp >> WBITS);
     return (limb_t)tmp;
 }

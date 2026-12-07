@@ -30,9 +30,8 @@ struct TnCtl {
     int      fd;
     uint8_t  tx_k[32], rx_k[32];
     uint64_t tx_n, rx_n;
-    uint8_t  rbuf[4096 + 3];       // one record as it arrives
+    uint8_t  rbuf[4096 + 3];       // one record as it arrives, decrypted where it lies
     uint32_t rlen;
-    uint8_t  pbuf[4096];           // its plaintext
     uint8_t  tbuf[4096];           // plaintext waiting to be sealed and sent
     uint32_t tlen;
     uint8_t  ep_state;             // the early payload: 0 header, 1 skipping it, 2 done
