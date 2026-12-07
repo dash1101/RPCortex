@@ -577,6 +577,7 @@ class Soak:
         b.keys(b"y", 1.0)
         b.keys(CTRL_B + b"d", 1.0)          # leave
         b.keys(b"y", 1.0)
+        b.keys(CTRL_C, 0.5)                 # a 'y' nobody asked for, left at the prompt
         return self.back_to_prompt("tabs")
 
     def act_reinstall(self):
