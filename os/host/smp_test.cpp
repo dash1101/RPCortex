@@ -267,9 +267,16 @@ int main(void) {
     // a window of a few instructions, sampled by the other core continuously,
     // is hit many times over rather than once if lucky.
     pthread_t stopper;
+    // Three seconds at least, then until the count is reached or 30 s have
+    // gone. A fixed three seconds failed "the cores actually got work done" on a
+    // build machine running several other builds at once (load average 15):
+    // the test measured the machine, not the scheduler.
     pthread_create(&stopper, nullptr, [](void *) -> void * {
-        struct timespec ts = { 3, 0 };
-        nanosleep(&ts, nullptr);
+        struct timespec ts = { 0, 100 * 1000 * 1000 };
+        for (int tenths = 0; tenths < 300; tenths++) {
+            if (tenths >= 30 && g_rounds.load() > 10000) break;
+            nanosleep(&ts, nullptr);
+        }
         g_stop.store(true);
         return nullptr;
     }, nullptr);
