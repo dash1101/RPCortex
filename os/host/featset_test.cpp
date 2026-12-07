@@ -207,6 +207,18 @@ static void arithmetic(void) {
         ck(featset_pick_nearest(cands, 4, w, core, (FeatMask)(1u << btc), &dropped, &x) == -1,
            "tier two: never one holding what is forbidden");
     }
+    // A Pico 2 W: the drivers come in place of the Bluetooth audio player (nobta-drv).
+    {
+        FeatTable tw{pico2_w::rows, (int)(sizeof(pico2_w::rows) / sizeof(pico2_w::rows[0]))};
+        int drv = featset_find(&tw, "drivers"), bta = featset_find(&tw, "btaudio");
+        FeatMask wstd = featset_std(&tw), nobt = 0, nobta_drv = 0;
+        ck(featset_parse(&tw, "nobt", &nobt) && featset_parse(&tw, "nobta-drv", &nobta_drv), "pico2_w: names read");
+        FeatMask wc[] = {wstd, nobt, nobta_drv};
+        FeatMask want = featset_add(&tw, wstd, drv), dropped = 0, x = 0;
+        ck(featset_pick(wc, 3, want, 0, &x) == -1, "pico2_w add drivers: nothing has them beside everything");
+        ck(featset_pick_nearest(wc, 3, want, featset_add(&tw, 0, drv), 0, &dropped, &x) == 2 &&
+           dropped == (FeatMask)(1u << bta), "pico2_w add drivers: nobta-drv, dropping the audio player");
+    }
     // A Pico: the drivers come without microSD (nosd-drv).
     {
         FeatTable tp{pico::rows, (int)(sizeof(pico::rows) / sizeof(pico::rows[0]))};
