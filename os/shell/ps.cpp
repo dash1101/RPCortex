@@ -260,8 +260,8 @@ static int top_frame(uint32_t window_ms, const uint32_t *before_ms, const int *b
     kb(a, sizeof a, total - free_b); kb(b, sizeof b, total); kb(c, sizeof c, free_b); kb(d, sizeof d, largest);
     char cs[32] = "";
     if (cached) { char e[16]; kb(e, sizeof e, cached); snprintf(cs, sizeof cs, "  \u00b7  cached %s", e); }
-    out_multi("  %sMem%s   %s used of %s  ·  %s free, largest block %s%s%s",
-              C_CYAN, C_RESET, a, b, c, d, cached ? "  ·  cached " : "", el);
+    out_multi("  %sMem%s   %s of %s used  ·  %s free  ·  largest %s%s%s",
+              C_CYAN, C_RESET, a, b, c, d, cs, el);
     lines++;
 
     IoRates r;
@@ -322,7 +322,7 @@ static int top_frame(uint32_t window_ms, const uint32_t *before_ms, const int *b
     for (uint32_t i = 0; i < n && i < TOP_SHOW; i++) {
         const TopRow &w = rows[i];
         char st[40] = "-";
-        if (w.stack_size) { kb(a, sizeof a, w.stack_used); kb(b, sizeof b, w.stack_size); snprintf(st, sizeof st, "%s/%s", a, b); }
+        if (w.stack_size) { fmt_size(w.stack_used, a, sizeof a); fmt_size(w.stack_size, b, sizeof b); snprintf(st, sizeof st, "%s/%s", a, b); }
         out_multi("  %s%-4d%s %-14s %-6s %-4u %3u.%u  %-11s%s", C_CYAN, w.pid, C_RESET, w.name, w.state,
                   (unsigned)w.core, (unsigned)(w.pct10 / 10), (unsigned)(w.pct10 % 10), st, el);
         lines++;
