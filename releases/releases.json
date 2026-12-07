@@ -2,6 +2,130 @@
   "schema": 1,
   "releases": [
     {
+      "tag": "v2.0.884-beta",
+      "display": "v2.0.884-beta",
+      "version": "2.0",
+      "build": 884,
+      "commit": "271501b0e2f3bb4d1169437df74fc490ae585e68",
+      "codename": "Vela II",
+      "date": "2026-12-06",
+      "prerelease": true,
+      "stable": false,
+      "title": "RPCortex v2.0.884-beta",
+      "summary": "Join a Tailscale network with the new `tailnet` package (Pico 2 W), scroll back through each tab's history with the mouse wheel, choose between stable and rolling updates, and more firmware room on every board.",
+      "notes": {
+        "new": [
+          "Update channels. `update channel` shows which release list a board follows, and `sudo update channel stable|rolling|default` changes it. **rolling** gets every release, betas included; **stable** gets milestones only, the first being the finished v2.0 \"Vela II\", then v2.1. Left unset, a beta image follows rolling and a final image follows stable. Until v2.0 is out there is no stable release, and `update check` on stable says so.",
+          "`tailnet`, a package that joins the device to a Tailscale network (tailscale.com or a self-hosted Headscale): `sudo tailnet up --authkey <key>` gives it a 100.x address, and its SSH server and other services answer on it from every machine on the tailnet, directly when the network allows and through Tailscale's relays when it does not. `tailnet status` shows the connection, the relay and each peer's path; `tailnet ping <ip>` pings through the tunnel. `--authkey-file` keeps the key out of the shell's history, and `sudo service add tailnet run` starts it at every boot. Pico 2 W only (apps/tailnet/DESIGN.md says why the Pico W cannot hold it). Tried on a Pico 2 W on tailscale.com and on Headscale: SSH to its 100.x address works directly and through a relay.",
+          "Packages can open outbound TCP and TLS connections (`fw_tcp_connect`, the TLS one verified against the board's roots), use UDP (`fw_udp_open`, `fw_udp_send`, `fw_udp_recv`, `fw_udp_close`) and give the device a tunnel interface whose far side is the package (`fw_tun_open`, `fw_tun_read`, `fw_tun_write`, `fw_tun_close`). ABI 1.33. They are the `tunnel` feature, in the Pico 2 W's standard image and left out of the Pico W's (`./build.sh pico_w --with tunnel`)."
+        ],
+        "improved": [
+          "More firmware room on every board: help's pages are stored packed and unpacked only while `help` (or a usage message) is on screen. The Pico W has 11 KB left in its slot instead of 6, the Pico 13 instead of 9. The unpacked pages take about 10 KB of memory for the length of the command, 14 KB with the longer pages on the RP2350 boards, and help still lists every command if that memory is not there.",
+          "A full-screen app (htop, the editor, browse) that is short of memory when it starts now unloads idle packages, and gives back the history `tabs` keeps, before it is refused.",
+          "A package too big for the package cache no longer keeps a copy of its data for it while it runs. The copy is what lets a cached package start fresh, and a package over an eighth of the memory is never cached; the `tailnet` node held 54 KB that way (on a Pico 2 W, free memory with it running went from 59 KB to 96 KB)."
+        ],
+        "fixed": [
+          "A `sudo` that cannot ask for its password (a line from `rpc exec`, RPC Studio or a script run by a program) now stops the rest of the line. The rest used to run without it before the computer sent the password and the line again, so `sudo pkg install x; rm x` deleted x before the install could use it. RPC Studio 1.7.1 also sends the password first for a line that says `sudo`, so nothing in it runs twice.",
+          "In `tabs`, the mouse wheel scrolls back through what a tab printed, as it does in a terminal without tabs. `tabs` draws on the terminal's alternate screen, which keeps no scrollback, and reads the mouse so a click can pick a tab, which sends the wheel to the board; there it was dropped. Each tab now keeps the lines that scroll off its screen, in its own history, and the wheel, Shift+PgUp and Shift+PgDn move through it, with the bar saying how far back the view is. Any other key, or new output in the tab, returns to the live screen. Ctrl+B [ (or Ctrl+B PgUp) is a scroll mode, as in tmux: Up, Down, PgUp, PgDn, g and G move, the view stays put while output arrives, and q or Escape leave. In a full-screen program that does not read the mouse, the wheel sends Up and Down, as GNOME Terminal does (and xterm with alternateScroll). The history is kept compactly (about 30 to 45 bytes a line, colours included) and grows only as lines arrive, up to `Tabs.Scrollback` KB per tab (also in `settings`): 16 KB on a Pico 2 W and Pico 2, a few hundred lines, 4 KB on a Pico, and none on a Pico W, where two tabs and htop already take 93 of its 100 KB (`reg set Tabs.Scrollback 4` turns it on there, and then htop may not start beside two tabs). It stops growing when free memory runs down to what `tabs` keeps back for commands, and when a full-screen app or a package cannot find room, a tab's history is given back, after idle packages. It adds about 4 KB to `tabs` in flash, so on a Pico too `tabs` now needs `--without sd` beside it (`./build.sh pico --with tabs --without sd`, 5 KB left)."
+        ],
+        "security": [
+          "`/os/tailnet`, where the tailnet package keeps the device's machine and node keys, is read only with sudo, like `/os/ssh`: whoever reads those keys can join the tailnet as the device."
+        ],
+        "changed": [
+          "In `tabs`, Ctrl+B [ is the scroll mode now, as in tmux; Ctrl+B < and > still scroll the bar, and Ctrl+B ] does nothing."
+        ],
+        "issues": [
+          "Most terminals (xterm, GNOME Terminal, Konsole, PuTTY) keep Shift+PgUp and Shift+PgDn for their own scrollback and never send them, so in `tabs` they scroll the tab only in a terminal that passes them on. The wheel and Ctrl+B [ work everywhere.",
+          "`tailnet` does not do MagicDNS, exit nodes, subnet routes, IPv6, Tailscale SSH or Tailnet Lock, and does not answer a peer's WireGuard cookie (sent only under a handshake flood; the handshake is retried). The ESP32-S3 builds with `--with tunnel` but does not load native packages yet, and a Pico W built `--with tunnel` has not been run."
+        ]
+      },
+      "assets": [
+        {
+          "board": "pico2_w",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.884-beta-pico2_w.bin",
+          "size": 1018232,
+          "sha256": "489722529910cb43780fff26b950418c3213bdc8955d89d520813cc65048a803",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.884-beta/rpcortex-v2.0.884-beta-pico2_w.bin"
+        },
+        {
+          "board": "pico2_w",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.884-beta-pico2_w.uf2",
+          "size": 2061312,
+          "sha256": "a5bef4ece69f2f36ca05129ad8cda00a367d3a630724fc7677c73b54a32ecaa4",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.884-beta/rpcortex-v2.0.884-beta-pico2_w.uf2"
+        },
+        {
+          "board": "pico_w",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.884-beta-pico_w.bin",
+          "size": 841044,
+          "sha256": "954f519cbd893db6b27a705fb64b3872650d5b13ee06432ad05227cdf84f0c70",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.884-beta/rpcortex-v2.0.884-beta-pico_w.bin"
+        },
+        {
+          "board": "pico_w",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.884-beta-pico_w.uf2",
+          "size": 1682432,
+          "sha256": "a26a95363999fb3c6c1245deb4b44111bc65ee5085de30f520c10ecb90e1e229",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.884-beta/rpcortex-v2.0.884-beta-pico_w.uf2"
+        },
+        {
+          "board": "pico2",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.884-beta-pico2.bin",
+          "size": 492572,
+          "sha256": "259c0967b71311ce656ac2b67fa7cebb1bce7ebdb4ecfc8c643dc0066f6194dd",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.884-beta/rpcortex-v2.0.884-beta-pico2.bin"
+        },
+        {
+          "board": "pico2",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.884-beta-pico2.uf2",
+          "size": 1010176,
+          "sha256": "a038b2db1cf174313f56d0c8d70bc55a630105088b8f2f328cef538766f837c6",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.884-beta/rpcortex-v2.0.884-beta-pico2.uf2"
+        },
+        {
+          "board": "pico",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.884-beta-pico.bin",
+          "size": 380672,
+          "sha256": "64d4cc534771d2fd72552199845e4f49cbeb9f7f88091a37e9a90bb64c3162e1",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.884-beta/rpcortex-v2.0.884-beta-pico.bin"
+        },
+        {
+          "board": "pico",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.884-beta-pico.uf2",
+          "size": 761344,
+          "sha256": "32ae67f86900f059e3f02579e189c86ac6a25313aaab09f69a779c64b78f5556",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.884-beta/rpcortex-v2.0.884-beta-pico.uf2"
+        },
+        {
+          "board": "pico_w",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.884-beta-pico_w-btc-nosd.bin",
+          "size": 842344,
+          "sha256": "3691e898af4b2be9932c382e5e5b486b33d2bc3773810060b7004e7add9aab42",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.884-beta/rpcortex-v2.0.884-beta-pico_w-btc-nosd.bin",
+          "variant": "btc-nosd"
+        },
+        {
+          "board": "pico_w",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.884-beta-pico_w-btc-nosd.uf2",
+          "size": 1684992,
+          "sha256": "7875748023255557249af6b1e07c617eb1051a736c1a8399682e2fb26b890a9a",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.884-beta/rpcortex-v2.0.884-beta-pico_w-btc-nosd.uf2",
+          "variant": "btc-nosd"
+        }
+      ],
+      "url": "https://github.com/dash1101/RPCortex/releases/tag/v2.0.884-beta"
+    },
+    {
       "tag": "v2.0.864-beta",
       "display": "v2.0.864-beta",
       "version": "2.0",

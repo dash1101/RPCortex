@@ -8,6 +8,22 @@ good notes is in `RELEASING.md`.
 
 ## Unreleased
 
+Summary: 
+
+### New
+
+### Improved
+
+### Fixed
+
+### Security
+
+### Changed
+
+### Known issues
+
+## v2.0.884-beta, 2026-12-06
+
 Summary: Join a Tailscale network with the new `tailnet` package (Pico 2 W), scroll back through each tab's history with the mouse wheel, choose between stable and rolling updates, and more firmware room on every board.
 
 ### New
