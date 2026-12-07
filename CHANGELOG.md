@@ -81,6 +81,7 @@ Summary: Packages built for each kind of Pico from one source, twice as fast or 
 - The display and `oled` have run on a Pico 2 W and a Pico 2 through the real calls, but not yet on a real panel. Nova D1's GUI keeps its own screen code for now; `oled` will not start while it runs.
 - On a Pico W, each HTTPS connection stops everything else on core 0 (the USB console, SSH sessions, the shell) while the TLS handshake's arithmetic runs in the radio's interrupt: 1.6 s for raw.githubusercontent.com and 3.6 s for github.com, measured with `ps -s`. Nothing is lost and the watchdog allows 16 s, but typing and SSH output pause. The Pico 2 W does the same for about 3 s when `tailnet` connects to its control server.
 - A redirect or a pipe keeps at most 16 KB of a command's output on the RP2350 boards, and from 2 KB to about 7 KB on the RP2040 boards, depending on free memory: `cat a b > c` stops there and says "Output truncated at N bytes." `cp` copies a file of any size.
+- A Pico 2 W running `tailnet` restarted once in a 2-hour soak (build 900): the watchdog found core 0 stuck for 16 s in the shell's task, waiting for a lock (the stall sampler's address is the SDK's `mutex_enter_blocking`), while a package was connecting with `fw_tcp_connect`. The crash report names it; the cause is not found yet.
 - A line typed at the prompt can be at most 127 characters; a longer one is refused whole ("That line was too long to take in whole"). Lines sent by RPC Studio (`rpc exec`) are not limited this way.
 
 ## v2.0.884-beta, 2026-12-06
