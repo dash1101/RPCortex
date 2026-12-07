@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """tools/pkgcheck.py against packages compiled here, each built to do one thing.
 
-Every case is real compiler output for the RP2040 (arm-none-eabi-g++, the flags
-rpc_add_app uses), so what is tested is what the checker meets in a real package,
-including the constants a compiler builds in two instructions and the float
-constants that look like peripheral addresses. Skipped without the compiler.
+Every case is real compiler output (arm-none-eabi-g++, the flags tools/pkgbuild.py
+uses), for the RP2040 and, in Pkgcheck8, for the RP2350's armv8m target, so what is
+tested is what the checker meets in a real package, including the constants a
+compiler builds in two instructions and the float constants that look like
+peripheral addresses. Skipped without the compiler.
 """
 import os
 import shutil
@@ -24,14 +25,18 @@ HAVE_CC = shutil.which(CC) is not None
 PRELUDE = '#include "rpc_app.h"\nRPC_APP_VER("t", "1.0");\n'
 
 
-def build(body):
+V6 = ["-mcpu=cortex-m0plus"]
+V8 = ["-mcpu=cortex-m33", "-mfloat-abi=softfp"]
+
+
+def build(body, cpu=V6, prelude=PRELUDE):
     d = tempfile.mkdtemp()
     src, obj = os.path.join(d, "t.cpp"), os.path.join(d, "t.app")
     # Packages are C++ (rpc_app.h is), with the entry point unmangled.
     body = body.replace("int app_main(", 'extern "C" int app_main(')
     body = body.replace("extern void ", 'extern "C" void ')
-    open(src, "w").write(PRELUDE + body)
-    r = subprocess.run([CC, "-x", "c++", "-c", "-mcpu=cortex-m0plus", "-mthumb", "-Os",
+    open(src, "w").write(prelude + body)
+    r = subprocess.run([CC, "-x", "c++", "-c"] + cpu + ["-mthumb", "-Os",
                         "-ffreestanding", "-fno-exceptions", "-fno-rtti", "-fno-common",
                         "-I", os.path.join(ROOT, "os", "include"), "-o", obj, src],
                        capture_output=True, text=True)
@@ -95,6 +100,76 @@ class Pkgcheck(unittest.TestCase):
                     " return a; }")
         self.assertEqual([m for m in errors(obj) if "fixed address" in m], [])
 
+
+
+@unittest.skipUnless(HAVE_CC, "needs arm-none-eabi-g++")
+class Pkgcheck8(unittest.TestCase):
+    """The armv8m target: Thumb-2 builds its constants differently, and has
+    instructions an ARMv6-M package cannot contain at all."""
+
+    def test_a_float_and_divide_package_passes(self):
+        obj = build("float g; int app_main(int a) { g = a * 2.5f; fw_printf(\"%d\", a / (a + 3));"
+                    " return (int)(g / 3.0f); }", V8)
+        self.assertEqual(errors(obj), [])
+        self.assertEqual(pkgcheck.code_target(pkgcheck.Elf(open(obj, "rb").read())), "armv8m")
+
+    def test_writing_the_watchdog_is_refused(self):
+        obj = build("int app_main(int a) { *(volatile unsigned *)0x40058000u = 0; return a; }", V8)
+        self.assertTrue(any("writes 0x40058000" in m for m in errors(obj)), errors(obj))
+
+    def test_an_address_built_with_movw_and_movt_is_followed(self):
+        obj = build('int app_main(int a) { __asm volatile("movw r3, #0x8000\\n movt r3, #0x4005\\n'
+                    ' str %0, [r3]" :: "r"(a) : "r3"); return 0; }', V8)
+        self.assertTrue(any("writes 0x40058000" in m for m in errors(obj)), errors(obj))
+
+    def test_a_store_pair_to_a_fixed_address_is_refused(self):
+        obj = build('int app_main(int a) { __asm volatile("movw r3, #0x8000\\n movt r3, #0x4005\\n'
+                    ' strd %0, %0, [r3, #8]" :: "r"(a) : "r3"); return 0; }', V8)
+        self.assertTrue(any("writes 0x40058008" in m for m in errors(obj)), errors(obj))
+
+    def test_a_coprocessor_is_refused(self):
+        # The RP2350's GPIO coprocessor drives pins with no MPU in the way.
+        obj = build('int app_main(int a) { __asm volatile("mcrr p0, #4, %0, %0, c0" :: "r"(a));'
+                    ' return 0; }', V8)
+        self.assertTrue(any(m.startswith("mcrr") for m in errors(obj)), errors(obj))
+
+    def test_changing_the_fpu_mode_is_refused(self):
+        obj = build('int app_main(int a) { __asm volatile("vmsr fpscr, %0" :: "r"(a)); return 0; }', V8)
+        self.assertTrue(any(m.startswith("vmsr") for m in errors(obj)), errors(obj))
+
+    def test_a_non_secure_branch_is_refused(self):
+        obj = build('int app_main(int a) { __asm volatile("bxns %0" :: "r"(a)); return 0; }',
+                    V8 + ["-mcmse"])
+        self.assertTrue(any(m.startswith("bxns") for m in errors(obj)), errors(obj))
+
+    def test_a_header_that_claims_the_other_target_is_refused(self):
+        # Written by hand rather than by RPC_APP_VER, which cannot get it wrong: an
+        # RP2040 would take Thumb-2 code labelled armv6m and fault on it.
+        hand = ('#include "rpc_app.h"\n__attribute__((section(".rpc_app_header"), used))\n'
+                'const RpcAppHeader rpc_app_header = {RPC_APP_MAGIC, 1, 34, "t", "1.0", 0};\n')
+        obj = build("int app_main(int a) { return a / 3; }", V8, prelude=hand)
+        self.assertTrue(any("header says armv6m but the code is built for armv8m" in m
+                            for m in errors(obj)), errors(obj))
+        self.assertEqual(errors(build("int app_main(int a) { return a / 3; }", V6, prelude=hand)), [])
+
+    def test_a_fat_package_is_checked_slice_by_slice(self):
+        import fatapp
+        good6 = open(build('int app_main(int a) { fw_printf("x"); return a; }'), "rb").read()
+        good8 = open(build('int app_main(int a) { fw_printf("x"); return a; }', V8), "rb").read()
+        bad8 = open(build("int app_main(int a) { *(volatile unsigned *)0x40058000u = 0; return a; }",
+                          V8), "rb").read()
+        d = tempfile.mkdtemp()
+        fat = os.path.join(d, "t.app")
+        open(fat, "wb").write(fatapp.pack([("armv6m", good6), ("armv8m", good8)]))
+        self.assertEqual(errors(fat), [])
+        open(fat, "wb").write(fatapp.pack([("armv6m", good6), ("armv8m", bad8)]))
+        self.assertTrue(any("0x40058000" in m for m in errors(fat)), errors(fat))
+        open(fat, "wb").write(fatapp.pack([("armv6m", good8)]))
+        self.assertTrue(any("listed as armv6m is armv8m" in m for m in errors(fat)), errors(fat))
+        blob = bytearray(fatapp.pack([("armv6m", good6), ("armv8m", good8)]))
+        blob[-20] ^= 0xFF
+        open(fat, "wb").write(bytes(blob))
+        self.assertTrue(any("does not match its SHA-256" in m for m in errors(fat)), errors(fat))
 
 
 class Model(unittest.TestCase):

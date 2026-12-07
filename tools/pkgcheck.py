@@ -2,6 +2,7 @@
 """pkgcheck: refuse a package that reaches past the ABI.
 
     tools/pkgcheck.py build/apps/greet.app [more.app ...]
+    tools/pkgcheck.py build/apps/fat/greet.app  a fat package: every slice in it
     tools/pkgcheck.py --json x.app             one JSON object per package
     tools/pkgcheck.py --warnings-fail x.app    warnings fail it too
 
@@ -13,11 +14,22 @@ the watchdog, the flash controller or the interrupt controller can stop the boar
 leave it unable to boot. This tool is the check before that can happen. The build
 runs it on every package, and the package index refuses one that fails.
 
+Both targets are checked (tools/pkgbuild.py builds armv6m and armv8m), and a fat
+package (tools/fatapp.py) is checked slice by slice: each one must match its hash,
+be the target the table says, and pass on its own. A WebAssembly slice goes to
+tools/wasmcheck.py.
+
 What it refuses (errors):
+  * a header that names another processor than the code is built for;
   * undefined symbols that are not in the ABI (os/abi_symbols.txt);
   * relocation types the loader does not apply;
   * instructions no package needs: cpsid/cpsie (interrupts off for the whole board),
     msr (core registers), svc (supervisor calls are the loader's to build), bkpt;
+    and in armv8m code, the coprocessor instructions (mcr, mrc, mcrr, mrrc, cdp, ldc,
+    stc: the RP2350's GPIO, double-precision and redundancy coprocessors answer an
+    unprivileged package, and the memory protection does not cover them), the
+    Security Extension's sg, bxns and blxns, and vmsr (the FPU's modes, which are
+    not kept per task);
   * a fixed address used as an address: a constant built or loaded into a register
     and then read, written or called through, when it points into the peripherals,
     the core's private registers, the flash controller, the OS's RAM or the boot ROM.
@@ -73,6 +85,17 @@ FORBIDDEN = {
     "svc": "makes a supervisor call; the loader builds the ones a package needs",
     "bkpt": "stops the core (a hard fault without a debugger attached)",
 }
+_COPRO = ("reaches a coprocessor: on the RP2350 the GPIO, double-precision and redundancy "
+          "coprocessors answer unprivileged code and the sandbox does not cover them")
+for _op in ("mcr", "mcr2", "mrc", "mrc2", "mcrr", "mcrr2", "mrrc", "mrrc2", "cdp", "cdp2",
+            "ldc", "ldc2", "ldcl", "ldc2l", "stc", "stc2", "stcl", "stc2l"):
+    FORBIDDEN[_op] = _COPRO
+FORBIDDEN.update({
+    "sg": "is a Secure Gateway: an entry point for code outside the OS",
+    "bxns": "branches to the Non-secure state, which nothing on these boards runs",
+    "blxns": "calls into the Non-secure state, which nothing on these boards runs",
+    "vmsr": "changes the FPU's rounding and flush modes, which are not kept per task",
+})
 # Packages that do these things on purpose, by name, with the reason. Their findings
 # are still printed; they do not fail. Nothing else gets in this way.
 DELIBERATE = {
@@ -263,6 +286,20 @@ def scan_code(path, elf, sec, relocs, findings):
         if base in ("movs", "mov") and mm:
             known[reg(mm.group(1))] = int(mm.group(2)) & 0xFFFFFFFF
             continue
+        # Thumb-2 (armv8m) builds a 32-bit constant in two halves: movw sets the low
+        # 16 bits and clears the rest, movt replaces the top 16. A half the loader
+        # relocates is an address of the package's own, not a constant.
+        if base in ("movw", "movt") and mm:
+            r, v = reg(mm.group(1)), int(mm.group(2)) & 0xFFFF
+            if at in relocs:
+                known.pop(r, None)
+            elif base == "movw":
+                known[r] = v
+            elif r in known:
+                known[r] = (known[r] & 0xFFFF) | (v << 16)
+            else:
+                known.pop(r, None)
+            continue
         sm = re.match(REG + r",\s*" + REG + r",\s*#(\d+)$", args)
         if base in ("lsls", "lsl", "adds", "add", "subs", "sub", "orrs") and sm:
             d, s, imm = reg(sm.group(1)), reg(sm.group(2)), int(sm.group(3))
@@ -298,6 +335,16 @@ def scan_code(path, elf, sec, relocs, findings):
                         findings.append((sev, where, "%s %#010x, a fixed address in %s"
                                          % ("writes" if base.startswith("str") else "reads",
                                             addr, name)))
+        dm = re.match(REG + r",\s*" + REG + r",\s*\[" + REG + r"(?:,\s*#(-?\d+))?\]", args)
+        if dm and base in ("ldrd", "strd") and reg(dm.group(3)) in known:
+            addr = (known[reg(dm.group(3))] + int(dm.group(4) or 0)) & 0xFFFFFFFF
+            hit = region_of(addr)
+            if hit:
+                name, rd, wr = hit
+                sev = wr if base == "strd" else rd
+                if sev != "ok":
+                    findings.append((sev, where, "%s %#010x, a fixed address in %s"
+                                     % ("writes" if base == "strd" else "reads", addr, name)))
         if base in ("ldm", "ldmia", "stm", "stmia"):
             bm = re.match(REG, args)
             if bm and reg(bm.group(1)) in known:
@@ -332,10 +379,38 @@ def scan_code(path, elf, sec, relocs, findings):
             known = {}
 
 
+# The processor the code was compiled for, from the build attributes (Tag_CPU_name,
+# compared without regard to case: GCC writes "6S-M" for cortex-m0plus and "8-M.MAIN"
+# for cortex-m33), against the target its header claims.
+CODE_ARCH = ((b"8-M.MAIN", "armv8m"), (b"8-M.BASE", None), (b"7E-M", None), (b"7-M", None),
+             (b"6S-M", "armv6m"), (b"6-M", "armv6m"))
+
+
+def code_target(elf):
+    s = elf.section(".ARM.attributes")
+    if not s:
+        return "unknown"
+    blob = elf.data[s["off"]:s["off"] + s["size"]].upper()
+    for tag, target in CODE_ARCH:
+        if tag in blob:
+            return target or tag.decode()
+    return "unknown"
+
+
+def header_target(elf):
+    s = elf.section(".rpc_app_header")
+    if not s or s["size"] < 48:
+        return None
+    flags, = struct.unpack_from("<I", elf.data, s["off"] + 44)
+    return {0: "armv6m", 1: "armv8m"}.get((flags >> 16) & 0xF, "unknown")
+
+
 def check(path, abi=None):
     abi = abi if abi is not None else load_abi()
-    findings = []
     data = open(path, "rb").read()
+    if data[:4] == b"RPCF":
+        return check_fat(path, data, abi)
+    findings = []
     try:
         elf = Elf(data)
     except ValueError as e:
@@ -347,6 +422,13 @@ def check(path, abi=None):
         findings.append(("error", "-", "not ARM code (machine %d)" % elf.machine))
     if not elf.section(".rpc_app_header"):
         findings.append(("error", "-", "no .rpc_app_header: not built with RPC_APP_VER"))
+    else:
+        # The loader decides from the header which boards may run it; the code has
+        # to be what the header says, or an RP2040 loads Thumb-2 it cannot execute.
+        claimed, built = header_target(elf), code_target(elf)
+        if claimed != built:
+            findings.append(("error", "-", "the header says %s but the code is built for %s"
+                             % (claimed, built)))
 
     syms = elf.symbols()
     for s in syms:
@@ -368,6 +450,50 @@ def check(path, abi=None):
                 scan_code(path, elf, s, rels.get(s["i"], {}), findings)
             except RuntimeError as e:
                 findings.append(("error", s["name"], str(e)))
+    return findings
+
+
+def check_fat(path, data, abi):
+    """Every slice of a fat package, each named by its target."""
+    sys.path.insert(0, HERE)
+    import fatapp
+    import tempfile
+    try:
+        slices = fatapp.parse(data)
+    except fatapp.FatError as e:
+        return [("error", "-", str(e))]
+    findings = []
+    for target, off, size, _digest in slices:
+        try:
+            blob = fatapp.slice_bytes(data, target)
+        except fatapp.FatError as e:
+            findings.append(("error", target, str(e)))
+            continue
+        got = fatapp.thin_target(blob)
+        if got != target:
+            findings.append(("error", target, "the slice listed as %s is %s" % (target, got or "neither an .app nor a module")))
+            continue
+        if target == "wasm":
+            import wasmcheck
+            with tempfile.NamedTemporaryFile(suffix=".wasm", delete=False) as t:
+                t.write(blob)
+            try:
+                res = wasmcheck.check(t.name, wasmcheck.load_api())
+            finally:
+                os.remove(t.name)
+            findings += [("error", "wasm", m) for m in res["errors"]]
+            findings += [("warn", "wasm", m) for m in res["warnings"]]
+            continue
+        # objdump reads a file; the slice keeps the fat file's name so DELIBERATE
+        # still knows it.
+        d = tempfile.mkdtemp()
+        p = os.path.join(d, os.path.basename(path))
+        try:
+            open(p, "wb").write(blob)
+            findings += [(sev, "%s:%s" % (target, w), m) for sev, w, m in check(p, abi)]
+        finally:
+            os.remove(p)
+            os.rmdir(d)
     return findings
 
 
