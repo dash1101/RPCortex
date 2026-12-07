@@ -156,6 +156,10 @@ uint32_t task_now_ms(void) {
 static bool     g_wd_on;
 static uint32_t g_last_stage;      // which escalation has already been reported
 static bool     g_named;           // the stalling task has been recorded once
+// Of the slice in progress on core 0, how long the tick found the core in an
+// interrupt handler (preempt_tick). Written by the tick, read by the feed.
+static volatile uint32_t g_slice_isr_ms;
+static volatile uint32_t g_slice_isr_exc;
 
 void task_watchdog_start(void) {
     watchdog_enable(WATCHDOG_MS, /*pause_on_debug*/true);
@@ -196,6 +200,15 @@ void task_watchdog_feed(void) {
     // set a flag nothing cleared, which silently broke every later scan and ping.
     if (!t || t->pid == 1) return;
     if (t->pid == task_shell_pid()) return;
+    // Nor a task that only had the core while an interrupt handler ran over it.
+    if (stall_was_interrupts(stall, g_slice_isr_ms)) {
+        if (g_last_stage < 1) {
+            g_last_stage = 1;
+            log_addf(LOG_K_WARN, "watchdog: %u ms of it in interrupt handler %u (the radio's network work); "
+                     "'%s' was not asked to stop", (unsigned)g_slice_isr_ms, (unsigned)g_slice_isr_exc, t->name);
+        }
+        return;
+    }
 
     if (stall >= STALL_KILL_MS && g_last_stage < 2) {
         g_last_stage = 2;
@@ -264,6 +277,8 @@ static bool should_force(void) {
     const TaskInfo *t = task_current();
     if (!t || t->pid == 1) return false;              // the idle task
     if (t->pid == task_shell_pid()) return false;    // and never the shell
+    // Nor a task an interrupt handler held the core over (task_watchdog_feed).
+    if (stall_was_interrupts(bb_stall_ms(task_now_ms()), g_slice_isr_ms)) return false;
 
     uint32_t now = task_now_ms();
     PreemptState ps{};
@@ -374,6 +389,8 @@ extern "C" void preempt_tick(uint32_t *frame) {
         bb_note_hold(held / 1000u, frame[6], frame[5], crit_active(),
                      s_isr_ticks * (PREEMPT_TICK_US / 1000u), s_isr_exc);
     }
+    g_slice_isr_ms  = s_isr_ticks * (PREEMPT_TICK_US / 1000u);
+    g_slice_isr_exc = s_isr_exc;
     if (stall < STALL_KILL_MS) { g_acted = false; return; }
     if (g_acted) return;
 

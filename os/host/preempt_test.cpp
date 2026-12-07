@@ -186,6 +186,17 @@ int main(void) {
         }
     }
 
+    // A stall that was the radio's interrupt, not the task. On a Pico 2 W a TLS
+    // handshake in lwIP's interrupt held core 0 for 3.2 s and the watchdog asked
+    // the USB task, which merely had the core, to stop.
+    ok(stall_was_interrupts(3224, 3200), "3.2 s of a 3.2 s stall in an interrupt: not the task's");
+    ok(stall_was_interrupts(3600, 1900), "more than half is enough");
+    ok(!stall_was_interrupts(3600, 1800), "exactly half is not");
+    ok(!stall_was_interrupts(6000, 0), "a task spinning on its own is still the task's");
+    ok(!stall_was_interrupts(0, 0), "no stall, nothing to excuse");
+    ok(!stall_was_interrupts(0xF0000000u, 0x70000000u), "no wrap: under half of a huge stall");
+    ok(stall_was_interrupts(0xF0000000u, 0xF0000000u), "and all of a huge stall");
+
     printf("  %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }

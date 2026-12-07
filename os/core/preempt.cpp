@@ -58,3 +58,9 @@ StallAction stall_decide(const StallFacts &f) {
     // in_package is carried through the answer so the report can say which.
     return STALL_NO_RECOURSE;
 }
+
+bool stall_was_interrupts(uint32_t stall_ms, uint32_t isr_ms) {
+    if (!stall_ms) return false;
+    // In 64 bits: a long stall times two must not wrap into a small number.
+    return (uint64_t)isr_ms * 2u > (uint64_t)stall_ms;
+}

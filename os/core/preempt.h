@@ -88,4 +88,12 @@ StallAction stall_decide(const StallFacts &f);
 // that made the graded watchdog fire constantly.
 uint32_t preempt_held_ms(uint32_t now_ms, uint32_t last_yield_ms);
 
+// Was a stall mostly time the core spent in an interrupt handler, as the
+// preemption tick counted it (isr_ms)? Then the task holding the core did not
+// cause it, and asking it to stop, or ending it, punishes the wrong one. On
+// the W boards the radio's lwIP work runs in an interrupt, and a TLS handshake
+// there took 3.2 s on a Pico 2 W and 3.6 s on a Pico W: the watchdog asked the
+// USB task to stop for it. More than half counts.
+bool stall_was_interrupts(uint32_t stall_ms, uint32_t isr_ms);
+
 #endif  // RPC_PREEMPT_H
