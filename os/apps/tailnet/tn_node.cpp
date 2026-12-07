@@ -140,6 +140,7 @@ static void open_control(TnNode *n) {
     if (r == 0 && tnc_start_map(&n->ctl) == 0) {
         n->backoff = 0;
         n->map_ms = now();
+        n->eng.endpoints_dirty = true;      // a new session: tell it where this node is
         set_status(n, "connected");
         return;
     }
@@ -224,7 +225,13 @@ void tnn_run(TnNode *n) {
             n->reopen_at = t + 3000;
             if (e->udp < 0) {
                 e->udp = fw_udp_open(e->udp_port ? e->udp_port : 41641);
-                if (e->udp >= 0) e->endpoints_dirty = true;
+                if (e->udp >= 0) {
+                    if (!e->udp_port) e->udp_port = 41641;
+                    e->endpoints_dirty = true;
+                }
+                char ipb[24];
+                TnPrefix lp2;
+                if (fw_net_ip(ipb, sizeof ipb) > 0 && tn_parse_prefix(ipb, &lp2)) e->lan_ip = lp2.ip;
             }
             if (!n->tun_open && n->nm.self_addr && fw_tun_open(n->nm.self_addr, 10, TN_MTU) == 0) n->tun_open = true;
         }

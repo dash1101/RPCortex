@@ -86,8 +86,10 @@ static int cmd_up(int argc, char **argv) {
         else { say("usage: tailnet up [--authkey <key> | --authkey-file <file>] [--login-server <url>] [--hostname <name>]"); return 1; }
     }
     if (g_running) { say("[?] tailnet is already up; 'sudo tailnet down' first to change it"); return 1; }
-    if (!fw_net_connected()) { say("[!] tailnet: no network (join Wi-Fi first)"); return 1; }
-    {
+    // Registered already, the node can start before Wi-Fi has joined (a startup
+    // line at boot) and connects when it does; registering needs the network now.
+    bool online = fw_net_connected();
+    if (online) {
         // The package calls it runs on are a firmware feature (`tunnel`), left out
         // of the Pico W's standard image: say so before anything is registered.
         int probe = fw_udp_open(0);
@@ -112,6 +114,7 @@ static int cmd_up(int argc, char **argv) {
     default_names(n);
 
     if (key || new_server) {
+        if (!online) { say("[!] tailnet: no network (join Wi-Fi first)"); return 1; }
         if (tnn_set_url(n, want_url) < 0) { say("[!] tailnet: the login server must be an http:// or https:// URL"); return 1; }
         if (new_server || !n->have_keys) tnn_new_keys(n);
         char err[128];
@@ -141,7 +144,7 @@ static int cmd_up(int argc, char **argv) {
     }
     if (start_daemon()) return 1;
     // Wait a little for an address, so `up` can say what it got.
-    for (int i = 0; i < 100 && g_running && !g_node.nm.self_addr; i++) {
+    for (int i = 0; online && i < 100 && g_running && !g_node.nm.self_addr; i++) {
         if (fw_task_should_stop()) break;
         fw_task_sleep_ms(100);
     }
@@ -263,6 +266,12 @@ static int tailnet_cmd(int argc, char **argv) {
     if (!strcmp(sub, "run")) {
         // `up`, then stay until the node stops: the form for a service, which
         // starts a command again when it returns.
+        // At boot a service starts before Wi-Fi has joined: wait for it rather
+        // than fail and be restarted until it has.
+        while (!fw_net_connected()) {
+            if (fw_task_should_stop()) return 0;
+            fw_task_sleep_ms(1000);
+        }
         if (!g_running && cmd_up(argc, argv) != 0) return 1;
         while (g_running) {
             if (fw_task_should_stop()) { cmd_down(false); return 0; }

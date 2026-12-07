@@ -233,9 +233,11 @@ sudo tailnet logout     forget the node (the next `up` needs an auth key)
 `--authkey-file <file>` reads the key from a file instead (one put in `/tmp`, which
 is emptied at every boot), so it never sits in the shell's history.
 
-To start at every boot: `sudo service add tailnet run` (`run` is `up` that stays
-until the node stops, which is what a service expects; the service runs with sudo,
-which is what reading `/os/tailnet` needs).
+To start at every boot: `sudo startup add tailnet up`. A registered node starts
+without waiting for Wi-Fi and connects once it has joined; the startup line runs
+with sudo, which reading `/os/tailnet` needs. `tailnet run` (`up` that stays until
+the node stops) is the form for `service add`, at the cost of the command's own
+sandbox (about 23 KB) held for as long as it runs.
 
 ## Boards without Wi-Fi
 

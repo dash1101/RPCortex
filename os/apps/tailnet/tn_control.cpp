@@ -371,6 +371,7 @@ int tnc_connect(TnCtl *c, const char *auth_key, const char *followup) {
     c->map_status = 0; c->mf_hlen = 0; c->mf_left = 0; c->map_ended = false; c->goaway = false;
     c->map_bytes = 0;
 
+    c->last_rx_ms = now_ms();
     c->fd = fw_tcp_connect(c->host, c->port, c->tls ? FW_TCP_TLS : 0, 10000);
     if (c->fd <= 0) { c->fd = 0; seterr(c, "could not connect to the control server ", c->host); return -1; }
 
@@ -533,7 +534,14 @@ int tnc_poll(TnCtl *c, uint32_t timeout_ms) {
     uint8_t buf[1024];
     uint32_t before = c->nm->messages;
     int r = read_some(c, buf, sizeof buf, timeout_ms);
-    if (r == -2) return 0;
+    if (r == -2) {
+        // The map stream carries a keep-alive about every minute. Nothing for
+        // two and a half means the connection is dead without having said so (an
+        // access point restarted, a NAT forgot the mapping, no FIN ever came):
+        // without this the map would stay frozen for good.
+        if (now_ms() - c->last_rx_ms > 150000) { seterr(c, "no keep-alive from the control server"); return -1; }
+        return 0;
+    }
     if (r <= 0) { seterr(c, "the control connection closed"); return -1; }
     if (records(c, buf, (uint32_t)r) < 0) return -1;
     if (c->map_ended || c->goaway) { seterr(c, "the control server ended the map stream"); return -1; }
