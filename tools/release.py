@@ -96,7 +96,11 @@ VARIANTS = {
 # per-board lists (images-<board>.json) reads only latest.json, and reads at most
 # MANIFEST_MAX of it: a board running one of these must still be offered its own
 # variant by `update` there. Every other variant is listed only in its board's list.
-LATEST_VARIANTS = {"pico_w": ("btc-nosd",)}
+#
+# Every RP2040 variant is here too: those boards do not read their own list (they
+# change images from a computer, RPC_FEATURE_SWITCH=0), so `update` on one running a
+# variant finds it only here.
+LATEST_VARIANTS = {"pico_w": ("btc-nosd", "nobt"), "pico": ("nosd-drv",)}
 # What firmware reads of latest.json (MANIFEST_MAX in os/shell/update_net.cpp,
 # 4096 bytes less the terminator). A longer list is refused by every board already
 # out there, so a release that would write one stops before writing anything.

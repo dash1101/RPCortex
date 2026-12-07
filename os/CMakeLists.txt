@@ -213,7 +213,8 @@ set_source_files_properties(
     ${OS_ROOT}/core/ed25519.cpp ${OS_ROOT}/core/sha512.cpp ${OS_ROOT}/core/relsig.cpp
     ${OS_ROOT}/core/updchan.cpp ${OS_ROOT}/core/featset.cpp ${OS_ROOT}/shell/featurescmd.cpp
     ${OS_ROOT}/shell/driver.cpp ${OS_ROOT}/shell/display.cpp
-    ${OS_ROOT}/core/disphub.cpp
+    ${OS_ROOT}/core/disphub.cpp ${OS_ROOT}/core/drvcfg.cpp ${OS_ROOT}/shell/drivers_off.cpp
+    ${OS_ROOT}/shell/update_net.cpp
     PROPERTIES COMPILE_OPTIONS -Os)
 # help runs at typing speed and walks a table: small beats fast there too.
 set_source_files_properties(${OS_ROOT}/shell/help.cpp PROPERTIES COMPILE_OPTIONS -Os)
@@ -1098,6 +1099,17 @@ if(PICO_BOARD STREQUAL "pico_w")
     target_compile_definitions(rpcortex_v2 PRIVATE RPC_OTA_IMAGES=0)
 else()
     target_compile_definitions(rpcortex_v2 PRIVATE RPC_OTA_IMAGES=1)
+endif()
+# Whether the board itself switches images for `features add|remove` (reading the
+# release's images-<board>.json, picking, staging for the reboot). Not on the
+# RP2040 boards, whose slots cannot spare the 5 KB: there `features` lists what the
+# image has and what each feature costs, and the switch is made from a computer
+# (docs/FEATURES.md). Published RP2040 variants are in latest.json, which `update`
+# reads, so a board on one stays on it.
+if(PICO_BOARD STREQUAL "pico" OR PICO_BOARD STREQUAL "pico_w")
+    target_compile_definitions(rpcortex_v2 PRIVATE RPC_FEATURE_SWITCH=0)
+else()
+    target_compile_definitions(rpcortex_v2 PRIVATE RPC_FEATURE_SWITCH=1)
 endif()
 
 # --- flash slots that packages RUN from --------------------------------------

@@ -143,7 +143,7 @@ static void list_features(void) {
                   C_RESET, f, m, r.title, !r.fits && !r.in ? " (too big here)" : "");
     }
     for (const ModRow &m : kMods) {
-        if (!m.can) continue;
+        if (!RPC_FEATURE_SWITCH || !m.can) continue;
         bool on = module_installed(m);
         char f[12], r[12];
         kb(f, sizeof(f), m.file);
@@ -154,7 +154,7 @@ static void list_features(void) {
     out_multi("  %sMeasured at %s; a figure includes what needs it.%s", C_GRAY,
               FEATTAB_MEASURED[0] ? FEATTAB_MEASURED : "no build", C_RESET);
     char pv[32], pver[32];
-    if (update_pending_get(pv, sizeof(pv), pver, sizeof(pver)))
+    if (RPC_FEATURE_SWITCH && update_pending_get(pv, sizeof(pv), pver, sizeof(pver)))
         out_warn("The %s image (%s) waits for 'sudo reboot'.", pv, pver);
 
 }
@@ -298,6 +298,15 @@ static int cmd_features(int argc, char **argv) {
         else name = argv[k];
     }
     if (!strcmp(sub, "list")) { list_features(); return 0; }
+    if (!RPC_FEATURE_SWITCH) {
+        // The RP2040 boards change images from a computer (docs/FEATURES.md).
+        if (!strcmp(sub, "help")) { help_usage("features"); return 0; }
+        out_info("On a %s the image is changed from a computer: ./build.sh %s --with|--without",
+                 FEATTAB_BOARD, FEATTAB_BOARD);
+        out_multi("  <name>, or the release's %s-<variant>.uf2, then rpc flash. Files and settings stay.",
+                  FEATTAB_BOARD);
+        return 1;
+    }
     if (!strcmp(sub, "available")) return update_images(avail_one, nullptr, unsigned_ok) ? 0 : 1;
     if ((!strcmp(sub, "add") || !strcmp(sub, "remove")) && name)
         return features_change(sub[0] == 'a', name, yes, unsigned_ok);

@@ -54,6 +54,11 @@ bool update_can_download_image(void);
 #ifndef RPC_OTA_IMAGES
 #define RPC_OTA_IMAGES 1
 #endif
+// 0 where the board does not switch images itself for `features add|remove` (the
+// RP2040 boards, os/CMakeLists.txt): the code that would is left out.
+#ifndef RPC_FEATURE_SWITCH
+#define RPC_FEATURE_SWITCH 1
+#endif
 
 // A change of features waiting for a restart (`features add|remove`, featurescmd.cpp).
 // The image is downloaded and checked now, kept at IMAGE_PATH, and written over the

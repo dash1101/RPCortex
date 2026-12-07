@@ -270,6 +270,12 @@ class ImageLists(unittest.TestCase):
         lists = {b: r.images_manifest(b, self.ota()) for b in r.BOARDS}
         self.assertEqual(r.check_sizes(m, lists), [])
 
+    def test_every_rp2040_variant_is_in_latest(self):
+        # The RP2040 boards never read images-<board>.json (RPC_FEATURE_SWITCH=0).
+        for b in ("pico", "pico_w"):
+            for v in r.VARIANTS.get(b, {}):
+                self.assertTrue(r.in_latest(b, v), "%s-%s must be in latest.json" % (b, v))
+
     def test_too_long_a_latest_is_refused(self):
         many = self.ota() * 4
         m = {"name": "RPCortex releases", "format": 2, "maintainer": "dash1101", "packages": many}

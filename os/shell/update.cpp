@@ -670,6 +670,7 @@ void update_pending_cancel(void) {
 }
 
 void update_pending_apply(void) {
+    if (!RPC_FEATURE_SWITCH) return;
     char variant[32], ver[32], sha[72];
     if (!pending_parse(variant, sizeof(variant), ver, sizeof(ver), sha, sizeof(sha))) return;
     // The image was checked against the release's SHA-256 when it was downloaded,
@@ -795,7 +796,7 @@ void update_report_boot(void) {
     // A change of features (`features add|remove`) is an update to an image of
     // another variant, often of the same version: said as what it was.
     // The image's file is gone by now (the write removes it); the note is not.
-    if (reg_get(PENDING_KEY, "")[0]) {
+    if (RPC_FEATURE_SWITCH && reg_get(PENDING_KEY, "")[0]) {
         const char *running = features_standard() ? "standard" : features_variant();
         out_ok("Now running the %s image: %s.", running, features_list());
         if (strcmp(from, RPC_OS_LONG) != 0) out_multi("  Updated from %s on the way.", from[0] ? from : "an earlier build");

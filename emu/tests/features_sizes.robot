@@ -1,7 +1,8 @@
 *** Comments ***
 `features` lists every feature with what it costs on this board, measured, and
-says which are in this image; a feature that is a module (a package) is listed
-too; and `driver`, whose feature the Pico's standard image leaves out, says so.
+says which are in this image; on a Pico, which does not switch images itself
+(RPC_FEATURE_SWITCH=0), `features available` says the image is changed from a
+computer; and `driver`, whose feature the Pico's standard image leaves out, says so.
 #
 #     emu/run-tests.sh emu/tests/features_sizes.robot
 #
@@ -70,8 +71,11 @@ Lists Each Feature With Its Cost
     Type                      features
     Wait For Line On Uart     sd\\s.*in.*[0-9]+ KB    treatAsRegex=true
     Wait For Line On Uart     tabs\\s.*out.*[0-9]+ KB    treatAsRegex=true
-    Wait For Line On Uart     scan\\s.*out    treatAsRegex=true
     Wait For Line On Uart     Measured at build
+    Done
+
+    Type                      features available
+    Wait For Line On Uart     the image is changed from a computer
     Done
 
     Type                      driver

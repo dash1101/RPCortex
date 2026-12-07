@@ -255,7 +255,9 @@ static bool fetch_manifest(RepoEntry *out, bool unsigned_ok, bool *was_signed) {
         snprintf(name, sizeof(name), "%s-%s", MY_BOARD, want);
         hit = repo_find(buf, len, name, out);
         // Most variants are only in the board's own list (images-<board>.json).
-        if (!hit) {
+        // Not read where the board does not switch images itself: its published
+        // variants are all in latest.json (tools/release.py, LATEST_VARIANTS).
+        if (!hit && RPC_FEATURE_SWITCH) {
             free(buf);
             buf = nullptr;
             hit = find_in_images(want, out, unsigned_ok);
@@ -271,7 +273,7 @@ static bool fetch_manifest(RepoEntry *out, bool unsigned_ok, bool *was_signed) {
     }
     if (!hit && buf) hit = repo_find(buf, len, MY_BOARD, out);
     free(buf);
-    if (!hit && !buf && strcmp(want, "standard") != 0) {
+    if (RPC_FEATURE_SWITCH && !hit && !buf && strcmp(want, "standard") != 0) {
         // The variant is not offered: the standard image, from latest.json again.
         RepoEntry fallback{};
         if (find_in_images("standard", &fallback, unsigned_ok)) { *out = fallback; hit = true; }
@@ -531,7 +533,7 @@ int update_online(bool force, bool yes, bool unsigned_ok) {
 
     // The download lands where a change of features waits for its reboot
     // (update.h, PENDING_KEY), so this replaces any such change.
-    if (reg_get(PENDING_KEY, "")[0]) {
+    if (RPC_FEATURE_SWITCH && reg_get(PENDING_KEY, "")[0]) {
         out_warn("This replaces the change of features waiting for a restart.");
         reg_set(PENDING_KEY, "");
     }
