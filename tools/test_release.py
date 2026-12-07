@@ -346,5 +346,20 @@ class SystemPackages(unittest.TestCase):
         self.assertTrue(problems and "sys/armv6m.json" in problems[0], problems)
         self.assertEqual(r.check_sizes(m, {}, {"armv6m": r.sys_manifest("2.0.950", "armv6m", self.APPS)}), [])
 
+
+class ReleaseAssets(unittest.TestCase):
+    def test_app_files_go_up_in_one_zip(self):
+        # GitHub refuses a .app asset ("file extension that is not allowed").
+        import zipfile
+        with tempfile.TemporaryDirectory() as d:
+            for f in ("a.bin", "a.uf2", "x-top.app", "x-fetch.app", "SHA256SUMS", "NOTES.md"):
+                open(os.path.join(d, f), "w").write("x")
+            names = [os.path.basename(f) for f in r.release_assets(d, "v9")]
+            self.assertFalse([n for n in names if n.endswith(".app")])
+            self.assertNotIn("NOTES.md", names)
+            self.assertIn("rpcortex-v9-system-packages.zip", names)
+            z = zipfile.ZipFile(os.path.join(d, "rpcortex-v9-system-packages.zip"))
+            self.assertEqual(sorted(z.namelist()), ["x-fetch.app", "x-top.app"])
+
 if __name__ == "__main__":
     unittest.main()

@@ -218,6 +218,23 @@ def stable_manifest(ota, name="RPCortex stable releases"):
     return {"name": name, "format": 2, "maintainer": "dash1101", "packages": pk}
 
 
+def release_assets(outdir, tag):
+    """What goes on the GitHub release page. GitHub refuses a `.app` asset ("name has
+    a file extension that is not allowed": it is a Mac application's), so the system
+    packages go up in one zip; boards fetch them from releases/sys/ regardless."""
+    import zipfile
+    names = sorted(f for f in os.listdir(outdir) if f != "NOTES.md")
+    apps = [f for f in names if f.endswith(".app")]
+    files = [os.path.join(outdir, f) for f in names if not f.endswith(".app") and not f.endswith(".zip")]
+    if apps:
+        z = os.path.join(outdir, "rpcortex-%s-system-packages.zip" % tag)
+        with zipfile.ZipFile(z, "w", zipfile.ZIP_DEFLATED) as zf:
+            for f in apps:
+                zf.write(os.path.join(outdir, f), f)
+        files.append(z)
+    return files
+
+
 def image_stem(board, variant):
     return "rpcortex-v2-%s%s" % (board, "-" + variant if variant else "")
 RAW = "https://raw.githubusercontent.com/dash1101/RPCortex/main/releases/"
@@ -786,7 +803,7 @@ def cmd_cut(a):
         gh.append("--prerelease")
     else:
         gh.append("--latest")
-    files = sorted(os.path.join(outdir, f) for f in os.listdir(outdir) if f != "NOTES.md")
+    files = release_assets(outdir, tag)
     sh(gh + files)
     print("\npublished %s\n%s" % (tag, entry["url"]))
 
