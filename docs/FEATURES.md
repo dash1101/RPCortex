@@ -174,9 +174,12 @@ A board can have every combination of its features that keeps their requirements
 Publishing all of them is out of the question:
 
 - **Build time.** Measured on a 12-core machine: the four standard images build cold in
-  90 s, a variant in 23 to 35 s per board. Every image a release adds is about 30 s, and
-  `release.py` ran the host suites (about four minutes) once per image; it now runs
-  them with the first build only. The whole matrix would be about nine hours.
+  90 s, a variant in 12 to 41 s. A whole release as published now (four standard images
+  and four variants) built in 320 s for the first image with the host suites (about
+  230 s of it is the suites) and 149 s for the other seven, about eight minutes.
+  `release.py` used to run the host suites once per image, which alone would have been
+  half an hour; it now runs them with the first build only. The whole matrix would be
+  about nine hours.
 - **Size.** Each image is published as a `.bin` (for updates) and a `.uf2` (for
   flashing): 3 MB for a Pico 2 W, 2.5 MB for a Pico W, 1.5 MB for a Pico 2, 1.1 MB for a
   Pico. The whole matrix would be over a gigabyte per release. The repository keeps every
@@ -216,7 +219,19 @@ built at release time; `release.py` checks):
 | pico | `nosd-drv` | the display hub and drivers on a Pico | drivers +13 KB, microSD -14 KB |
 
 Each is a few seconds of `features add` for a person, and a few megabytes and about
-30 seconds for a release.
+30 seconds for a release. Measured in a dry run of `release.py cut`: the images committed
+per release go from 11.0 MB to 13.0 MB (the three new variants' `.bin` files only), and the
+GitHub release carries 17.1 MB (every image as `.bin` and `.uf2`). `latest.json` keeps its
+five entries; `images-pico_w.json` has three images, `images-pico.json` two.
+
+What this work costs in each standard image's slot, measured after it was rebased onto
+`main` (which had just gained `top`), against `main` for the Pico 2 and the last release
+for the others: Pico 2 W 25 KB left before, 6 KB after; Pico 2 24 KB, 10 KB; Pico W 11 KB,
+4 KB; Pico 12 KB, 2.6 KB. On the RP2350 boards most of it is the `drivers` feature (8 KB),
+which a board that wants the room can leave out with `features remove drivers`; on the
+RP2040 boards it is `features` itself (about 7 KB with the image switching). The Pico is
+now the tightest board, and the next thing added to every image will not fit it without
+something moving to a package.
 
 ---
 
