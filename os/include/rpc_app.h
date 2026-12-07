@@ -23,7 +23,7 @@ extern "C" {
 // MINOR: a symbol added — older-minor apps still run (everything they want is
 //        present); newer-minor apps refused (they may want something absent).
 #define RPC_API_MAJOR 1
-#define RPC_API_MINOR 32
+#define RPC_API_MINOR 33
 
 typedef struct {
     uint32_t magic;          // RPC_APP_MAGIC
@@ -928,6 +928,52 @@ int fw_tcp_send(int conn, const void *buf, unsigned len);
 // Close a connection or a listener. A socket left open when its task ends is
 // closed for it, but a long-running package should not rely on that.
 int fw_tcp_close(int handle);
+
+// --- outbound connections, UDP and a tunnel interface (API 1.33) ---------------
+//
+// What a VPN client needs that a server did not: a connection the package opens
+// and keeps for hours (a relay, a control server), datagrams both ways, and a way
+// to hand decrypted packets to the device's own IP stack so its servers (SSH,
+// httpd) answer on the tunnel's address. The tailnet package is built on these.
+//
+// Addresses are IPv4 in HOST order: 10.1.1.10 is 0x0A01010A.
+
+// Connect to host:port, waiting up to timeout_ms (Ctrl+C gives up). The handle
+// works with fw_tcp_recv, fw_tcp_send and fw_tcp_close. FW_TCP_TLS makes it a TLS
+// connection, the server's certificate verified against the board's roots (and
+// /os/ca.pem) with `host` as the name: TLS needs about 45 KB free while it shakes
+// hands. Returns a handle, or -1 (no network, refused, a certificate that does not
+// verify, no memory), or -2 (timed out or interrupted).
+#define FW_TCP_TLS 0x1u
+int fw_tcp_connect(const char *host, unsigned port, unsigned flags, uint32_t timeout_ms);
+
+typedef struct FwAddr {
+    uint32_t ip;                // host order
+    uint16_t port;
+    uint16_t pad;
+} FwAddr;
+
+// A UDP socket bound to `port` (0: any free port). A handle, or -1. Up to eight
+// datagrams wait for fw_udp_recv; more are dropped, as a full socket buffer drops.
+int fw_udp_open(unsigned port);
+// One datagram. Returns len, or -1.
+int fw_udp_send(int h, const FwAddr *to, const void *buf, unsigned len);
+// The next datagram: its length (cut to cap), and where it came from. -2 when none
+// arrived within timeout_ms (0: just look), -1 for a bad handle.
+int fw_udp_recv(int h, void *buf, unsigned cap, FwAddr *from, uint32_t timeout_ms);
+int fw_udp_close(int h);
+
+// A network interface whose far side is the package: the device's IP stack sends
+// packets for prefix/len out through it, and the package writes received IPv4
+// packets in. One per device. `ip` is the device's address on it; the MTU is at
+// least 576. Packets the stack sends wait (up to eight) for fw_tun_read. The
+// interface goes when fw_tun_close is called or the task that opened it ends.
+int fw_tun_open(uint32_t ip, unsigned prefix_len, unsigned mtu);
+// The next packet the device sent: its length, -2 none within timeout_ms, -1 not open.
+int fw_tun_read(void *buf, unsigned cap, uint32_t timeout_ms);
+// A received packet into the device's IP stack. 0, or -1 (not open, malformed, no memory).
+int fw_tun_write(const void *pkt, unsigned len);
+int fw_tun_close(void);
 
 // Send one ICMP echo and time the reply. Returns the round trip in
 // MICROSECONDS, or negative: -1 could not send, -2 no reply in time.
