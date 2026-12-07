@@ -46,6 +46,8 @@ struct TnSess {
     uint8_t     last_ts[12];   // newest TAI64N seen in an initiation from this peer
     uint32_t    last_rx, last_tx, last_used;
     uint32_t    handshakes;
+    uint8_t     ss[32];        // X25519(this node, the peer): the same for every handshake
+    bool        ss_ok;
 };
 
 struct TnPing { uint8_t tx[12]; TnEp ep; uint32_t at; bool via_derp; };
@@ -113,6 +115,9 @@ struct TnEngine {
     uint32_t  drop_pending;            // waiting for a handshake, replaced by a newer packet
     uint32_t  drop_nopath;             // no direct path and no relay to send through
     uint32_t  hs_ms_max;               // the longest a handshake message took to handle
+    uint8_t   spare_e[32], spare_pub[32];   // the next handshake's ephemeral key, made ahead
+    bool      spare_ok;
+    uint32_t  last_packet;
     char      last_err[80];
     char      last_refused[48];        // the last packet the filter dropped, for `status`
 };

@@ -274,9 +274,24 @@ static int cmd_bench() {
     uint32_t t2 = fw_millis();
     for (int i = 0; i < 100; i++) tn_blake2s(out, 32, nullptr, 0, buf, 1400);
     uint32_t t3 = fw_millis();
+    // The cost of the firmware calls the loop makes per packet: one that only
+    // looks (nothing waiting), and a datagram sent, which enters lwIP.
+    uint32_t t4 = fw_millis();
+    for (int i = 0; i < 2000; i++) fw_tun_read(buf, sizeof buf, 0);
+    uint32_t t5 = fw_millis();
+    int u = fw_udp_open(0);
+    uint32_t t6 = fw_millis(), sent = 0;
+    if (u >= 0) {
+        FwAddr lo{0x7f000001u, 9, 0};
+        for (int i = 0; i < 200; i++) sent += fw_udp_send(u, &lo, buf, 64) > 0;
+        fw_udp_close(u);
+    }
+    uint32_t t7 = fw_millis();
     fw_printf("X25519             %lu ms each\n", (unsigned long)((t1 - t0) / 4));
     fw_printf("ChaCha20-Poly1305  %lu KB/s (1400-byte packets)\n", (unsigned long)(t2 > t1 ? 140000UL / (t2 - t1) : 0));
     fw_printf("BLAKE2s            %lu KB/s\n", (unsigned long)(t3 > t2 ? 140000UL / (t3 - t2) : 0));
+    fw_printf("a call that looks  %lu us (2000 calls)\n", (unsigned long)((t5 - t4) * 1000 / 2000));
+    if (sent) fw_printf("a datagram sent    %lu us (%lu of 200)\n", (unsigned long)((t7 - t6) * 1000 / 200), (unsigned long)sent);
     return 0;
 }
 

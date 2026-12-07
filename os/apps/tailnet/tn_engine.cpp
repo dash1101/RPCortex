@@ -99,13 +99,38 @@ static TnSess *sess_get(TnEngine *e, const uint8_t key[32]) {
     return lru;
 }
 
+// X25519 is about 110 ms in a package built for the Cortex-M0+, and a handshake
+// stops every packet while it runs. Two of the four a handshake needs are taken
+// off that path: the static-static one is the same for every handshake with a
+// peer and is kept with its session, and a fresh ephemeral key is made ahead of
+// time, while nothing is happening (tne_tick).
+static bool static_dh(TnEngine *e, TnSess *s, const uint8_t pub[32], uint8_t out[32]) {
+    if (!s->ss_ok) {
+        if (tn_x25519(s->ss, e->node_priv, pub) < 0) return false;
+        s->ss_ok = true;
+    }
+    memcpy(out, s->ss, 32);
+    return true;
+}
+
+static void take_ephemeral(TnEngine *e, uint8_t priv[32], uint8_t pub[32]) {
+    if (e->spare_ok) {
+        memcpy(priv, e->spare_e, 32);
+        memcpy(pub, e->spare_pub, 32);
+        tn_wipe(e->spare_e, 32);
+        e->spare_ok = false;
+        return;
+    }
+    tn_keygen(priv);
+    tn_x25519_base(pub, priv);
+}
+
 int tne_wg_initiation(TnEngine *e, TnSess *s, const uint8_t peer_pub[32], uint8_t msg[148]) {
     TnHandshake &hs = s->hs;
     uint8_t k[32], epub[32], dh[32], ts[12];
     memcpy(hs.ck, g_ci, 32);
     hash2(hs.h, g_hi0, 32, peer_pub, 32);
-    tn_keygen(hs.e);
-    tn_x25519_base(epub, hs.e);
+    take_ephemeral(e, hs.e, epub);
     memset(msg, 0, 148);
     msg[0] = 1;
     hs.local = new_index(e);
@@ -117,7 +142,7 @@ int tne_wg_initiation(TnEngine *e, TnSess *s, const uint8_t peer_pub[32], uint8_
     tn_hkdf(hs.ck, k, nullptr, hs.ck, dh, 32);
     tn_aead_seal(msg + 40, k, kZero12, e->node_pub, 32, hs.h, 32);
     hash2(hs.h, hs.h, 32, msg + 40, 48);
-    if (tn_x25519(dh, e->node_priv, peer_pub) < 0) return -1;
+    if (!static_dh(e, s, peer_pub, dh)) return -1;
     tn_hkdf(hs.ck, k, nullptr, hs.ck, dh, 32);
     tai64n(e, ts);
     tn_aead_seal(msg + 88, k, kZero12, ts, 12, hs.h, 32);
@@ -391,11 +416,11 @@ static void handle_initiation(TnEngine *e, uint8_t *m, uint32_t n, const TnEp *f
     hash2(h, h, 32, m + 40, 48);
     TnPeer *p = tnm_peer_by_key(e->nm, spub);
     if (!p) { e->drop_hs++; return; }                     // not in the map: not ours to talk to
-    if (tn_x25519(dh, e->node_priv, spub) < 0) return;
+    TnSess *s = sess_get(e, spub);
+    if (!static_dh(e, s, spub, dh)) return;
     tn_hkdf(ck, k, nullptr, ck, dh, 32);
     if (tn_aead_open(ts, k, kZero12, m + 88, 28, h, 32) < 0) return;
     hash2(h, h, 32, m + 88, 28);
-    TnSess *s = sess_get(e, spub);
     if (memcmp(ts, s->last_ts, 12) <= 0) { e->drop_hs++; return; }   // a replayed initiation
     memcpy(s->last_ts, ts, 12);
 
@@ -407,8 +432,7 @@ static void handle_initiation(TnEngine *e, uint8_t *m, uint32_t n, const TnEp *f
     uint32_t local = new_index(e);
     put_le32(r + 4, local);
     memcpy(r + 8, m + 4, 4);
-    tn_keygen(er);
-    tn_x25519_base(erpub, er);
+    take_ephemeral(e, er, erpub);
     memcpy(r + 12, erpub, 32);
     tn_hkdf(ck, nullptr, nullptr, ck, erpub, 32);
     hash2(h, h, 32, erpub, 32);
@@ -830,9 +854,10 @@ void tne_netmap_changed(TnEngine *e, uint32_t what) {
     if (what & TN_CHG_SELF) e->self_ip = e->nm->self_addr;
 }
 
-void tne_tun_packet(TnEngine *e, uint8_t *pkt, uint32_t n) { send_ip(e, pkt, n); }
+void tne_tun_packet(TnEngine *e, uint8_t *pkt, uint32_t n) { e->last_packet = now(); send_ip(e, pkt, n); }
 
 void tne_udp_packet(TnEngine *e, uint8_t *pkt, uint32_t n, const TnEp *from) {
+    e->last_packet = now();
     if (n >= 20 && pkt[0] == 0x01 && pkt[1] == 0x01) {    // STUN answer
         TnEp ep;
         if (stun_parse(pkt, n, e->stun_tx, &ep)) {
@@ -847,6 +872,7 @@ void tne_udp_packet(TnEngine *e, uint8_t *pkt, uint32_t n, const TnEp *from) {
 }
 
 void tne_derp_packet(TnEngine *e, int slot, const uint8_t src[32], uint8_t *pkt, uint32_t n) {
+    e->last_packet = now();
     if (n >= 6 && !memcmp(pkt, kDiscoMagic, 6)) { disco_receive(e, pkt, n, nullptr, slot, src); return; }
     wg_receive(e, pkt, n, nullptr, slot, src);
 }
@@ -892,6 +918,12 @@ const char *tne_path_name(TnEngine *e, const TnPeer *p, char *buf, int cap) {
 
 void tne_tick(TnEngine *e) {
     uint32_t t = now();
+    // The next handshake's ephemeral key, made while the tunnel is quiet.
+    if (!e->spare_ok && after(t, e->last_packet + 250)) {
+        tn_keygen(e->spare_e);
+        tn_x25519_base(e->spare_pub, e->spare_e);
+        e->spare_ok = true;
+    }
     // Relays: the home one always, the other only while used.
     if (e->derp[0].fd <= 0 && e->home && after(t, e->derp_retry_at[0])) {
         TnRegion *r = tnm_region(e->nm, e->home);

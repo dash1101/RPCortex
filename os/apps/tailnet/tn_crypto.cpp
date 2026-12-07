@@ -4,6 +4,11 @@
 // document's test vectors and to PyNaCl / Python's hashlib for the rest.
 #include "tn_crypto.h"
 #include "rpc_app.h"
+
+// No loop turned into a memcpy or memset call: in a package those are calls into
+// the firmware (a supervisor call each, on an RP2350), and the copies here are
+// 16 to 64 bytes inside the per-block loops.
+#pragma GCC optimize("no-tree-loop-distribute-patterns")
 #include "tn_mul.h"
 
 #include <string.h>
@@ -44,7 +49,9 @@ static void chacha_block(uint8_t out[64], const uint8_t key[32], uint32_t counte
     for (int i = 0; i < 8; i++) s[4 + i] = ld32(key + 4 * i);
     s[12] = counter;
     s[13] = ld32(nonce); s[14] = ld32(nonce + 4); s[15] = ld32(nonce + 8);
-    memcpy(x, s, sizeof x);
+    // A loop, not memcpy: in a package memcpy is a call into the firmware, and on
+    // an RP2350 every such call is a supervisor call, once per 64 bytes here.
+    for (int i = 0; i < 16; i++) x[i] = s[i];
     for (int i = 0; i < 10; i++) {
         QR(x[0], x[4], x[8], x[12]);  QR(x[1], x[5], x[9], x[13]);
         QR(x[2], x[6], x[10], x[14]); QR(x[3], x[7], x[11], x[15]);
@@ -409,7 +416,7 @@ static void salsa_block(uint8_t out[64], const uint8_t key[32], const uint8_t no
     for (int i = 0; i < 8; i++) in[8 + i] = (uint8_t)(ctr >> (8 * i));
     uint32_t s[16], x[16];
     salsa_setup(s, key, in);
-    memcpy(x, s, sizeof x);
+    for (int i = 0; i < 16; i++) x[i] = s[i];
     salsa_rounds(x);
     for (int i = 0; i < 16; i++) st32(out + 4 * i, x[i] + s[i]);
     tn_wipe(x, sizeof x);
