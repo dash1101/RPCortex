@@ -133,6 +133,13 @@ class Pkgcheck8(unittest.TestCase):
                     ' return 0; }', V8)
         self.assertTrue(any(m.startswith("mcrr") for m in errors(obj)), errors(obj))
 
+    def test_a_coprocessor_objdump_cannot_name_is_still_refused(self):
+        # objdump prints `mrc p0` (a GPIO coprocessor read) as UNDEFINED for this
+        # core, which the scan used to skip as data.
+        obj = build('int app_main(int a) { unsigned v; __asm volatile("mrc p0, #0, %0, c0, c8" : "=r"(v));'
+                    ' return (int)v + a; }', V8)
+        self.assertTrue(any("coprocessor instruction (p0" in m for m in errors(obj)), errors(obj))
+
     def test_changing_the_fpu_mode_is_refused(self):
         obj = build('int app_main(int a) { __asm volatile("vmsr fpscr, %0" :: "r"(a)); return 0; }', V8)
         self.assertTrue(any(m.startswith("vmsr") for m in errors(obj)), errors(obj))

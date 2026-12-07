@@ -210,6 +210,10 @@ def disassemble(path, section):
 BRANCH = re.compile(r"^(?:b|bl|beq|bne|bcs|bcc|bmi|bpl|bvs|bvc|bhi|bls|bge|blt|bgt|ble|bhs|blo|cbz|cbnz)$")
 
 
+def where_of(func, at):
+    return "%s+%#x" % (func, at)
+
+
 def scan_code(path, elf, sec, relocs, findings):
     """Follow constants through registers, a function at a time and conservatively: any
     instruction that writes a register this does not model forgets what was in it, and
@@ -233,6 +237,22 @@ def scan_code(path, elf, sec, relocs, findings):
         if op.split(".")[0] == "ldr" and lm:
             lit = ((at + 4) & ~3) + int(lm.group(2))
             data.update(range(lit, lit + 4))
+        # Thumb-2 loads its pool other ways too: a float or double constant with
+        # vldr, a 64-bit one with ldrd, and with a negative offset. Missed, those
+        # words read as instructions (cdp2, svc) in a package with its symbols
+        # stripped, which is how the index sees it.
+        pm = re.search(r"\[pc,\s*#(-?\d+)\]", args)
+        base = op.split(".")[0]
+        if pm and not lm and base in ("vldr", "ldrd", "ldr", "ldrh", "ldrb", "ldrsh", "ldrsb"):
+            lit = ((at + 4) & ~3) + int(pm.group(1))
+            wide = base == "ldrd" or (base == "vldr" and re.match(r"d\d+", args))
+            data.update(range(lit, lit + (8 if wide else 4)))
+        # And by address: `add rN, pc, #imm` (adr) points at a constant that is
+        # then read through the register, typically a double with ldrd or vldr.
+        am_ = re.match(REG + r",\s*pc,\s*#(\d+)$", args)
+        if base in ("add", "addw", "adr") and am_:
+            lit = ((at + 4) & ~3) + int(am_.group(2))
+            data.update(range(lit, lit + 8))
         if BRANCH.match(op.split(".")[0]):
             tm = re.match(r"([0-9a-f]+)\b", args)
             if tm:
@@ -245,8 +265,25 @@ def scan_code(path, elf, sec, relocs, findings):
         if m:
             func, known = m.group(1), {}
             continue
+        und = re.match(r"^\s*([0-9a-f]+):.*UNDEFINED> instruction: 0x([0-9a-f]{8})\b", line)
+        if und and int(und.group(1), 16) not in data:
+            at = int(und.group(1), 16)
+            # objdump does not decode coprocessors 0-7 for these cores and prints
+            # them as UNDEFINED, which the next test would skip as data. An RP2350
+            # executes them (whichever target the package was built for), so the
+            # encoding is read here: a 32-bit coprocessor instruction is 111x11xx
+            # in its first halfword, with the coprocessor in bits 8-11 of the
+            # second; 10 and 11 are the FPU.
+            v = int(und.group(2), 16)
+            hw1, hw2 = v >> 16, v & 0xFFFF
+            if (hw1 & 0xEC00) == 0xEC00 and ((hw2 >> 8) & 0xF) not in (10, 11):
+                findings.append(("error", where_of(func, at),
+                                 "a coprocessor instruction (p%d, %#010x): %s"
+                                 % ((hw2 >> 8) & 0xF, v, _COPRO)))
         m = INSN.match(line)
         if not m:
+            if "UNDEFINED" in line:
+                known = {}
             continue
         at, op, args = int(m.group(1), 16), m.group(2), m.group(3)
         if at in data or "UNDEFINED" in line:

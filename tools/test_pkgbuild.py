@@ -29,7 +29,8 @@ RPC_APP_VER_FLAGS("multi", "1.2", RPC_APP_F_ON_DEMAND);
 
 static int cmd(int argc, char **argv) {
     float f = (float)argc * 1.5f;
-    fw_printf("%d %d\n", argc / (argc + 1), (int)(f * 100.0f));
+    double d = (double)argc * 2.718281828459045 + 0.1;
+    fw_printf("%d %d %d\n", argc / (argc + 1), (int)(f * 100.0f), (int)(d * 1000.0));
     return 0;
 }
 
@@ -116,12 +117,25 @@ class Build(unittest.TestCase):
         self.assertEqual(fatapp.slice_bytes(fat, "armv6m"), v6)
         self.assertEqual(fatapp.slice_bytes(fat, "armv8m"), v8)
         self.assertEqual([m for s, _w, m in pkgcheck.check(r["fat"]) if s == "error"], [])
+        # Packed (names stripped, as the index sees it), its constant pools are
+        # still found: a double loaded with ldrd or vldr is not read as code.
+        for t in ("armv6m", "armv8m"):
+            self.assertEqual([m for s, _w, m in pkgcheck.check(r[t]) if s == "error"], [], t)
         # The armv8m build divides and multiplies floats inline.
         dis = subprocess.run(["arm-none-eabi-objdump", "-d", os.path.splitext(r["armv8m"])[0] + ".dbg"],
                              capture_output=True, text=True).stdout
         self.assertIn("sdiv", dis)
         self.assertIn("vmul.f32", dis)
         self.assertTrue(os.path.exists(os.path.splitext(r["armv6m"])[0] + ".dbg"))
+
+    def test_a_real_package_packed_passes(self):
+        # calc's armv8m build loads its double constants with adr + ldrd and vldr.
+        # Packed, with no mapping symbols left, those pool words read as cdp2 and
+        # svc unless the checker knows them for data; the index checks it packed.
+        r = pkgbuild.build_app(os.path.join(os.path.dirname(HERE), "os", "apps", "calc"),
+                               out_dir=os.path.join(self.dir, "calc"), quiet=True)
+        for t in ("armv6m", "armv8m"):
+            self.assertEqual([m for s, _w, m in pkgcheck.check(r[t]) if s == "error"], [], t)
 
     def test_an_app_can_opt_out_of_a_target(self):
         json.dump({"targets": ["armv6m"], "name": "solo"}, open(os.path.join(self.app, "pkgbuild.json"), "w"))
