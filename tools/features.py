@@ -342,9 +342,9 @@ def saving(sizes, board, tag):
     try:
         b = sizes["boards"][board]
         std, var = b["standard"], b["variants"][tag]
+        return std["flash"] - var["flash"], std["ram"] - var["ram"]
     except (KeyError, TypeError):
         return None
-    return std["flash"] - var["flash"], std["ram"] - var["ram"]
 
 
 def kb(n):
@@ -360,7 +360,7 @@ def headroom(sizes, board, tag):
         slot = std["slot"]
     except (KeyError, TypeError):
         return ""
-    if var.get("fits") is False or var["flash"] > slot:
+    if var.get("fits") is False or var.get("flash", 0) > slot:
         return "; does NOT fit the %s slot" % kb(slot)
     return "; slot headroom %s -> %s" % (kb(slot - std["flash"]), kb(slot - var["flash"]))
 
@@ -476,7 +476,9 @@ def ctable(board, chosen, sizes=None):
         fits = 1
         tag = ("no" + f.tag) if f.name in std else variant(board, resolve(board, [f.name], [])[0]) \
             if board in f.boards else None
-        if base and tag and tag in var:
+        if base and tag and tag in var and "flash" not in var[tag]:
+            fits = 0                      # over its partition: it did not even link
+        elif base and tag and tag in var:
             v = var[tag]
             if f.name in std:
                 flash, ram = base["flash"] - v["flash"], base["ram"] - v["ram"]
@@ -652,6 +654,10 @@ def image_numbers(board, tag):
     return {"flash": flash, "ram": static_ram("arm-none-eabi-size", elf, ARM_RAM), "slot": slot}
 
 
+# (board, tag) of the variants that did not even link, being over their partition.
+NO_IMAGE = set()
+
+
 def build_variant(boards, w, wo):
     """./build.sh for these boards and this variant. An image that builds but does not
     fit its slot stops build.sh at that board; it is noted and the rest are built in a
@@ -690,7 +696,19 @@ def build_variant(boards, w, wo):
         if p.returncode == 0:
             break
         at = [ln[4:].split()[0] for ln in p.stdout.splitlines() if ln.startswith("==> ")]
-        if not at or "OVER the" not in p.stdout.split("==> " + at[-1], 1)[-1]:
+        over_slot = at and "OVER the" in p.stdout.split("==> " + at[-1], 1)[-1]
+        # On RP2350 an image too big for its A/B partition stops at the link step
+        # (os/CMakeLists.txt checks it), whose output build.sh does not show: built
+        # again here to read it. No image comes out, so there is nothing to measure.
+        if at and not over_slot:
+            tag = variant(at[-1], resolve(at[-1], w, wo)[0])
+            d = os.path.join(ROOT, "os", "build_%s%s" % (at[-1], "-" + tag if tag else ""))
+            again = subprocess.run(["cmake", "--build", d], cwd=ROOT, stdout=subprocess.PIPE,
+                                   stderr=subprocess.STDOUT, text=True)
+            if "does not fit partition" in again.stdout:
+                over_slot = True
+                NO_IMAGE.add((at[-1], tag))
+        if not over_slot:
             sys.stdout.write(p.stdout[-3000:])
             raise SystemExit("measure: %s failed" % " ".join(cmd))
         print("measure: %s does not fit its slot" % at[-1], flush=True)
@@ -727,6 +745,9 @@ def cmd_measure(a):
         # for when they are already the ones wanted.
         over = [] if a.no_build else build_variant(these, w, wo)
         for b in these:
+            if (b, tags[b]) in NO_IMAGE:
+                recs[b]["variants"][tags[b]] = {"fits": False}
+                continue
             n = image_numbers(b, tags[b])
             if b in over or n["flash"] > n["slot"]:
                 n["fits"] = False
