@@ -658,7 +658,8 @@ int  fw_display_show(const struct FwFrameBuf *f);
 void fw_display_release(void);
 int  fw_display_control(int what, int value);
 // Drivers: a task that attaches, then loops on wait. attach: 1, 0 one is attached,
-// -1 a size or format this firmware does not take (v2.0: up to 128x64 mono). wait: 1
+// -1 a size or format this firmware does not take (v2.0: up to 128x64 mono), -2 this
+// image has no display support at all (built without the `drivers` feature). wait: 1
 // an event (a frame copied into `into`), 0 timed out, -1 not the driver or stopping.
 int  fw_display_attach(const FwDisplayInfo *info);
 int  fw_display_wait(struct FwFrameBuf *into, FwDisplayEvent *ev, unsigned timeout_ms);

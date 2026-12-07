@@ -300,6 +300,8 @@ for f in tinflate crc32 adler32; do
 done
 SRC[helppack_test]="$OUT/hp/tinflate.o $OUT/hp/crc32.o $OUT/hp/adler32.o"
 FLAGS[helppack_test]="-I$OUT -I../uzlib -I../shell"
+# The display calls in an image without the drivers feature: -2 for a driver.
+SRC[drivers_off_test]="$SHELL_DIR/drivers_off.cpp"
 # Update channels (core/updchan): which release list a board follows.
 SRC[updchan_test]="$CORE/updchan.cpp"
 # The features table on the device (core/featset), against the table and the image

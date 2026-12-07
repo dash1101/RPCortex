@@ -28,6 +28,8 @@ extern "C" int  fw_display_info(FwDisplayInfo *) { return 0; }
 extern "C" int  fw_display_show(const struct FwFrameBuf *) { return 0; }
 extern "C" void fw_display_release(void) {}
 extern "C" int  fw_display_control(int, int) { return 0; }
-extern "C" int  fw_display_attach(const FwDisplayInfo *) { return -1; }
+// -2, not -1: there is no display support here at all, which a driver and selftest
+// report as such rather than as a refused size.
+extern "C" int  fw_display_attach(const FwDisplayInfo *) { return -2; }
 extern "C" int  fw_display_wait(struct FwFrameBuf *, FwDisplayEvent *, unsigned) { return -1; }
 extern "C" void fw_display_detach(void) {}

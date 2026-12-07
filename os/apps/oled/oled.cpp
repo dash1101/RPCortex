@@ -29,7 +29,7 @@
 // A display driver (rpc_app.h, RPC_APP_F_DRIVER): `driver list` shows it under
 // "display", and `driver use display oled [kind=...] [sda=.. scl=..]` runs
 // `oled start` with those words at once and at every boot.
-RPC_APP_VER_FLAGS("oled", "1.0", RPC_APP_F_DRIVER | RPC_APP_DRIVER_CLASS(RPC_DRIVER_DISPLAY));
+RPC_APP_VER_FLAGS("oled", "1.1", RPC_APP_F_DRIVER | RPC_APP_DRIVER_CLASS(RPC_DRIVER_DISPLAY));
 
 #define I2C_HZ     1000000
 #define W          128
@@ -104,8 +104,11 @@ static int driver_task(void *) {
     info.size = sizeof(info);
     info.width = W; info.height = H; info.format = FW_DISPLAY_MONO_VLSB;
     snprintf(info.name, sizeof(info.name), "%s", g.name);
-    if (fw_display_attach(&info) != 1) {
-        fw_log(1, "oled: another display driver is attached");
+    int a = fw_display_attach(&info);
+    if (a != 1) {
+        fw_log(1, a == -2 ? "oled: this image has no display support (add the drivers feature)"
+                          : a == 0 ? "oled: another display driver is attached"
+                                   : "oled: this firmware does not take a 128x64 mono panel");
         g_running = false;
         return 1;
     }

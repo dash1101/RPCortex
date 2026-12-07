@@ -19,7 +19,7 @@
 #include <string.h>
 #include <stdint.h>
 
-RPC_APP_VER_FLAGS("selftest", "1.4", RPC_APP_F_ON_DEMAND);
+RPC_APP_VER_FLAGS("selftest", "1.5", RPC_APP_F_ON_DEMAND);
 
 static int g_pass, g_fail, g_skip;
 static char g_line[160];
@@ -315,7 +315,7 @@ static void check_network(void) {
 // The display (API 1.36), through the real calls: a pretend driver attaches in a task
 // of its own, a frame and a control go through, and the driver detaches. A board with
 // a real driver attached is left alone: that panel is somebody's screen.
-static volatile int g_drv;                  // 0 starting, 1 attached, -1 refused
+static volatile int g_drv;                  // 0 starting, 1 attached, -1 refused, -2 no display support
 static volatile int g_drv_frame, g_drv_ctl;
 static uint8_t g_dframe[1024], g_dgot[1024];
 
@@ -325,7 +325,8 @@ static int drv_fn(void *) {
     info.size = sizeof(info);
     info.width = 128; info.height = 64; info.format = FW_DISPLAY_MONO_VLSB;
     snprintf(info.name, sizeof(info.name), "selftest");
-    if (fw_display_attach(&info) != 1) { g_drv = -1; return 0; }
+    int a = fw_display_attach(&info);
+    if (a != 1) { g_drv = a == -2 ? -2 : -1; return 0; }
     g_drv = 1;
     FwFrameBuf into = { g_dgot, 128, 64 };
     FwDisplayEvent ev;
@@ -360,6 +361,13 @@ static void check_display(void) {
         return;
     }
     for (int i = 0; i < 100 && g_drv == 0; i++) fw_task_sleep_ms(10);
+    // An image built without the drivers feature has no display support: nothing to
+    // test, and nothing wrong. A refusal for any other reason is still a failure.
+    if (g_drv == -2) {
+        snprintf(g_line, sizeof(g_line), "no display support in this image (the drivers feature)");
+        report("display", -1);
+        return;
+    }
     int info_ok = fw_display_info(&info) == 1 && info.width == 128 && !strcmp(info.name, "selftest");
     for (int i = 0; i < 1024; i++) g_dframe[i] = (uint8_t)(i * 13 + 7);
     FwFrameBuf f = { g_dframe, 128, 64 };
