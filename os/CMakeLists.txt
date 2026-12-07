@@ -1496,7 +1496,7 @@ rpc_add_app(sysmon)
 rpc_add_app(selftest)
 rpc_add_app(htop)
 # A Tailscale-compatible node (apps/tailnet/DESIGN.md).
-rpc_add_app(tailnet)
+rpc_add_app(tailnet PIC)
 # The WebAssembly runtime (os/apps/wasm): WAMR's classic interpreter, vendored in
 # os/wamr, with the "rpc" import module. RPC_WAMR_SOURCES and RPC_WAMR_FLAGS
 # (apps/wasm/wamr.cmake) are the one description of that build; the ESP32-S3,

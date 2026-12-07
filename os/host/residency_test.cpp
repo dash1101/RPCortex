@@ -64,6 +64,8 @@ int main(void) {
         CacheMem m{400000, 300000, 250000, 0, 0};          // a quiet Pico 2
         ck(cache_may_keep(&m, 10000), "cache: a small package is kept while memory is plentiful");
         ck(!cache_may_keep(&m, 400000 / 8 + 1), "cache: never more than an eighth of the heap");
+        ck(cache_could_keep(400000, 400000 / 8) && !cache_could_keep(400000, 400000 / 8 + 1),
+           "cache: a package over an eighth of the heap is never kept, so needs no fresh-start copy");
         m.cached_bytes = 45000;
         ck(!cache_may_keep(&m, 6000), "cache: the share counts what is already cached");
         m.cached_bytes = 0; m.cached_count = CACHE_MAX_PKGS;

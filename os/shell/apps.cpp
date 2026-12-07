@@ -1182,6 +1182,8 @@ static bool take_snapshot(const LoadedApp *app, AppUse *u) {
     u->snap_ok = false;
     if (!app->data || !app->data_size) { u->snap_ok = true; return true; }
     uint32_t n = cache_snapshot_len((const uint8_t *)app->data, app->data_size);
+    // Too big for the cache ever to keep it: no copy, so it is unloaded after use.
+    if (!cache_could_keep(heap_total(), app->bytes_allocated + n)) return false;
     if (n) {
         u->snap = (uint8_t *)malloc(n);
         if (!u->snap) return false;

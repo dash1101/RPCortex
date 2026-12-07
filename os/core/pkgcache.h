@@ -50,6 +50,10 @@ struct CacheMem {
 // A package whose use has ended and that would otherwise be unloaded: may it
 // stay, holding `bytes`?
 bool cache_may_keep(const CacheMem *m, uint32_t bytes);
+// Could a package of `bytes` (its image and its fresh-start copy) EVER be kept,
+// on a heap of this size? When not, taking the copy is memory spent for nothing:
+// the tailnet package's 54 KB copy sat beside it for as long as its node ran.
+bool cache_could_keep(uint32_t heap_total, uint32_t bytes);
 
 // Is the cache holding memory that is now needed? True: unload the least
 // recently used cached package and ask again.

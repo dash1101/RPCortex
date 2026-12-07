@@ -9,6 +9,10 @@ bool cache_may_keep(const CacheMem *m, uint32_t bytes) {
     return true;
 }
 
+bool cache_could_keep(uint32_t heap_total, uint32_t bytes) {
+    return heap_total && bytes <= heap_total / CACHE_SHARE_DIV;
+}
+
 bool cache_must_trim(const CacheMem *m) {
     if (!m || !m->cached_count) return false;
     if (!m->heap_total) return true;
