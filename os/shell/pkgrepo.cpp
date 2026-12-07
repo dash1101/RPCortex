@@ -300,18 +300,23 @@ static int do_info(const char *name) {
     out_info("%s %s", e.name, e.ver);
     if (e.desc[0])   out_multi("  %s", e.desc);
     if (e.author[0]) out_multi("  Author   %s", e.author);
-    if (e.arch[0])   out_multi("  Arch     %s%s", e.arch,
-                               arch_runs_here(e.arch) ? "" : "  (not this board)");
+    RepoBuild b;
+    bool runs = repo_pick_build(&e, MY_ARCH, arch_runs_here(e.arch), &b);
+    if (e.arch[0])   out_multi("  Arch     %s%s", e.arch, runs ? "" : "  (not this board)");
+    if (runs && e.builds[0])
+        out_multi("  Build    %s for this board, of several", b.target);
     if (e.abi[0])    out_multi("  ABI      %s", e.abi);
-    if (e.size)      out_multi("  Size     %lu bytes", (unsigned long)e.size);
-    out_multi("  Verified %s", e.sha256[0] ? "yes, SHA-256" : "NO - the index publishes no hash");
+    uint32_t size = runs ? b.size : e.size;
+    if (size)        out_multi("  Size     %lu bytes", (unsigned long)size);
+    out_multi("  Verified %s", (runs ? b.sha256 : e.sha256)[0] ? "yes, SHA-256"
+                                                             : "NO - the index publishes no hash");
 
     if (pkg_installed_version(e.name, installed, sizeof(installed))) {
         int c = repo_version_cmp(e.ver, installed);
         if (c > 0) out_multi("  Installed %s - an update is available", installed);
         else       out_multi("  Installed %s - up to date", installed);
         info_commands(e.name);
-    } else if (!strcmp(e.arch, "wasm")) {
+    } else if (runs && !strcmp(b.target, "wasm")) {
         out_multi("  Commands %s, once installed", e.name);
     } else {
         out_multi("  Commands listed here once it is installed ('sudo pkg install %s').", e.name);

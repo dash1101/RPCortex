@@ -193,7 +193,12 @@ static int fetch_install_once(const char *name, bool last_try) {
     // Refuse what cannot run here BEFORE spending a download on it. A package
     // for the other architecture loads happily and then executes instructions
     // this chip does not have.
-    if (!arch_runs_here(e.arch)) {
+    //
+    // A package lists a build per target and this board downloads one: its
+    // own processor's, else the portable armv6m one, else WebAssembly
+    // (repo_pick_build). Only that build is ever stored here.
+    RepoBuild b;
+    if (!repo_pick_build(&e, MY_ARCH, arch_runs_here(e.arch), &b)) {
         out_err("%s is built for %s; this board is %s.", e.name, e.arch, MY_ARCH);
         out_multi("  A package can list several architectures, or target one deliberately.");
         return 1;
@@ -202,7 +207,7 @@ static int fetch_install_once(const char *name, bool last_try) {
     // A WebAssembly app needs the runtime that runs it. From the repository it
     // comes along, as a dependency would: asking for 'hello' and being told to
     // go and install something else first is not what anybody asked for.
-    if (!strcmp(e.arch, "wasm") && strcmp(e.name, "wasm") != 0 && !pkg_wasm_runtime_installed()) {
+    if (!strcmp(b.target, "wasm") && strcmp(e.name, "wasm") != 0 && !pkg_wasm_runtime_installed()) {
         out_info("%s is a WebAssembly app; installing 'wasm', which runs it, first.", e.name);
         int r = fetch_install_once("wasm", last_try);
         if (r != 0) return r;
@@ -213,12 +218,12 @@ static int fetch_install_once(const char *name, bool last_try) {
     char TMP_PKG[40];
     tmp_pkg_path(TMP_PKG, sizeof(TMP_PKG));
     char hex[65]; uint64_t got = 0;
-    if (!download(e.url, TMP_PKG, hex, &got)) { storage_remove(TMP_PKG); return 1; }
+    if (!download(b.url, TMP_PKG, hex, &got)) { storage_remove(TMP_PKG); return 1; }
 
     // The hash is what makes this an install rather than a hope. TLS proved who
     // served the bytes; this proves they are the bytes the index describes.
-    if (e.sha256[0]) {
-        if (strcmp(hex, e.sha256) != 0) {
+    if (b.sha256[0]) {
+        if (strcmp(hex, b.sha256) != 0) {
             storage_remove(TMP_PKG);
             if (!last_try) {
                 // Most likely the list here is older than the repository: a
@@ -228,7 +233,7 @@ static int fetch_install_once(const char *name, bool last_try) {
                 return INSTALL_STALE;
             }
             out_err("Checksum mismatch - the download does not match the index.");
-            out_multi("  expected  %s", e.sha256);
+            out_multi("  expected  %s", b.sha256);
             out_multi("  received  %s", hex);
             out_multi("  Nothing was installed. The repository may be changing; try again shortly.");
             return 1;
@@ -247,7 +252,7 @@ static int fetch_install_once(const char *name, bool last_try) {
         return 1;
     }
     storage_remove(TMP_PKG);
-    out_ok("Installed %s %s (%lu bytes).", e.name, e.ver, (unsigned long)got);
+    out_ok("Installed %s %s (%lu bytes, %s).", e.name, e.ver, (unsigned long)got, b.target);
     return 0;
 }
 
@@ -325,8 +330,13 @@ static bool upgrade_cb(void *ctx, const RepoEntry *e) {
 
     bool newer = repo_version_cmp(e->ver, have) > 0;
     if (!newer) {
-        // Same version. Rebuilt, or genuinely identical?
-        if (installed_matches(e->name, e->sha256)) return true;
+        // Same version. Rebuilt, or genuinely identical? Compared with the build
+        // this board would install, not the entry's own url: on an RP2350 that
+        // is the armv8m build, and comparing it with the armv6m one would
+        // reinstall it on every upgrade.
+        RepoBuild b;
+        if (!repo_pick_build(e, MY_ARCH, arch_runs_here(e->arch), &b)) return true;
+        if (installed_matches(e->name, b.sha256)) return true;
         u->found++;
         out_info("%s %s - rebuilt, the installed copy differs", e->name, e->ver);
         if (pkg_fetch_install(e->name) == 0) u->done++; else u->failed++;

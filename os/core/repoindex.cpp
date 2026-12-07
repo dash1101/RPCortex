@@ -1,5 +1,7 @@
 #include "repoindex.h"
+#include "fatapp.h"
 
+#include <stdio.h>
 #include <string.h>
 
 static char lower(char c) { return (c >= 'A' && c <= 'Z') ? (char)(c + 32) : c; }
@@ -138,6 +140,11 @@ uint32_t repo_walk(const char *json, uint32_t len, RepoEntryFn cb, void *ctx) {
             else if (ieq(key, "abi"))    { copy_str(vb, vn, e.abi,  sizeof(e.abi),  true); }
             else if (ieq(key, "kind"))   { copy_str(vb, vn, e.kind, sizeof(e.kind), true); }
             else if (ieq(key, "arch"))   { copy_str(vb, vn, e.arch, sizeof(e.arch), true); }
+            // A base or a list of builds that does not fit is dropped, not
+            // the entry: the url above is still a build every board it is
+            // offered to runs.
+            else if (ieq(key, "base"))   { if (!copy_str(vb, vn, e.base, sizeof(e.base))) e.base[0] = 0; }
+            else if (ieq(key, "builds")) { if (!copy_str(vb, vn, e.builds, sizeof(e.builds))) e.builds[0] = 0; }
         }
 
         // An entry with no name or no URL is not installable, and one whose
@@ -149,6 +156,75 @@ uint32_t repo_walk(const char *json, uint32_t len, RepoEntryFn cb, void *ctx) {
         p = close + 1;
     }
     return seen;
+}
+
+// --- choosing a build --------------------------------------------------------
+
+static bool is_hex64(const char *p, size_t n) {
+    if (n != 64) return false;
+    for (size_t i = 0; i < n; i++) {
+        char c = p[i];
+        if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return false;
+    }
+    return true;
+}
+
+// <directory of url>/<target>/<file name of url, with .wasm for wasm>.
+static bool build_url(const char *url, const char *target, char *out, size_t cap) {
+    const char *slash = strrchr(url, '/');
+    if (!slash) return false;
+    const char *file = slash + 1;
+    const char *dot = strrchr(file, '.');
+    size_t stem = dot ? (size_t)(dot - file) : strlen(file);
+    int n = snprintf(out, cap, "%.*s%s/%.*s%s", (int)(file - url), url, target, (int)stem, file,
+                     strcmp(target, "wasm") ? ".app" : ".wasm");
+    return n > 0 && (size_t)n < cap;
+}
+
+bool repo_pick_build(const RepoEntry *e, const char *my_arch, bool base_offered,
+                     RepoBuild *out) {
+    int score = 0;
+    if (base_offered) {
+        const char *base = e->base[0] ? e->base : (!strcmp(e->arch, "wasm") ? "wasm" : "armv6m");
+        int r = fatapp_rank(base, my_arch);
+        if (r > 0 && strlen(base) < sizeof(out->target)) {
+            score = r;
+            snprintf(out->target, sizeof(out->target), "%s", base);
+            snprintf(out->url, sizeof(out->url), "%s", e->url);
+            snprintf(out->sha256, sizeof(out->sha256), "%s", e->sha256);
+            out->size = e->size;
+        }
+    }
+    // target:sha256:size, comma-separated. Anything malformed is skipped, the
+    // way a field that does not fit is: the rest of the list still counts.
+    for (const char *p = e->builds; *p; ) {
+        const char *end = strchr(p, ',');
+        size_t len = end ? (size_t)(end - p) : strlen(p);
+        const char *c1 = (const char *)memchr(p, ':', len);
+        const char *c2 = c1 ? (const char *)memchr(c1 + 1, ':', len - (size_t)(c1 + 1 - p)) : nullptr;
+        if (c1 && c2) {
+            char target[8];
+            size_t tn = (size_t)(c1 - p);
+            if (tn && tn < sizeof(target) && is_hex64(c1 + 1, (size_t)(c2 - c1 - 1))) {
+                memcpy(target, p, tn); target[tn] = 0;
+                int r = fatapp_rank(target, my_arch);
+                RepoBuild b{};
+                if (r > score && build_url(e->url, target, b.url, sizeof(b.url))) {
+                    uint32_t size = 0;
+                    for (const char *d = c2 + 1; d < p + len && *d >= '0' && *d <= '9'; d++)
+                        size = size * 10 + (uint32_t)(*d - '0');
+                    memcpy(b.target, target, tn + 1);
+                    memcpy(b.sha256, c1 + 1, 64); b.sha256[64] = 0;
+                    b.size = size;
+                    *out = b;
+                    score = r;
+                }
+            }
+        }
+        if (!end) break;
+        p = end + 1;
+    }
+    return score > 0;
 }
 
 struct FindCtx { const char *want; RepoEntry *out; bool hit; };

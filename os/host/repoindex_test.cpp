@@ -214,6 +214,72 @@ int main(void) {
         RepoEntry e;
         ok(!repo_find(j, strlen(j), "H", &e), "an over-long hash drops the entry");
     }
+    // --- one package, a build per target (format 2) ---------------------------
+    {
+        const char *H6 = "1111111111111111111111111111111111111111111111111111111111111111";
+        const char *H8 = "8888888888888888888888888888888888888888888888888888888888888888";
+        const char *HW = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
+        char j[1200];
+        snprintf(j, sizeof(j),
+            "{\"packages\":["
+            "{\"name\":\"calc\",\"ver\":\"1.2\",\"arch\":\"armv6m\",\"size\":6000,"
+            "\"sha256\":\"%s\",\"url\":\"https://r/p/calc.app\","
+            "\"builds\":\"armv8m:%s:5900,wasm:%s:900\"},"
+            "{\"name\":\"novad1\",\"arch\":\"armv8m\",\"sha256\":\"%s\",\"url\":\"https://r/p/novad1.app\","
+            "\"builds\":\"armv8m:%s:170000\"},"
+            "{\"name\":\"fpu\",\"arch\":\"armv8m\",\"base\":\"armv8m\",\"sha256\":\"%s\",\"url\":\"https://r/p/fpu.app\"},"
+            "{\"name\":\"hello\",\"arch\":\"wasm\",\"sha256\":\"%s\",\"url\":\"https://r/p/hello.wasm\"}"
+            "]}", H6, H8, HW, H6, H8, H8, HW);
+        uint32_t n = (uint32_t)strlen(j);
+        RepoEntry e;
+        RepoBuild b;
+        ok(repo_find(j, n, "calc", &e), "format 3: an entry with builds parses");
+        // What firmware before builds reads: the same scan, top-level fields only,
+        // and they are still the armv6m build's.
+        ok(!strcmp(e.url, "https://r/p/calc.app") && !strcmp(e.sha256, H6) && e.size == 6000 &&
+           !strcmp(e.arch, "armv6m"), "format 3: the entry's own url, hash and size are the armv6m build");
+        ok(repo_pick_build(&e, "armv8m", true, &b) && !strcmp(b.target, "armv8m") &&
+           !strcmp(b.url, "https://r/p/armv8m/calc.app") && !strcmp(b.sha256, H8) && b.size == 5900,
+           "format 3: an RP2350 takes the armv8m build, at <dir>/armv8m/<file>");
+        ok(repo_pick_build(&e, "armv6m", true, &b) && !strcmp(b.target, "armv6m") &&
+           !strcmp(b.url, e.url) && !strcmp(b.sha256, H6), "format 3: an RP2040 takes the entry's own");
+        ok(repo_pick_build(&e, "xtensa", false, &b) && !strcmp(b.target, "wasm") &&
+           !strcmp(b.url, "https://r/p/wasm/calc.wasm") && b.size == 900,
+           "format 3: an ESP32-S3 takes the WebAssembly build, named .wasm");
+        ok(repo_find(j, n, "novad1", &e) && !repo_pick_build(&e, "armv6m", false, &b),
+           "format 3: a package offered to armv8m only is not offered to an RP2040");
+        ok(repo_pick_build(&e, "armv8m", true, &b) && !strcmp(b.target, "armv8m"),
+           "format 3: ...and an RP2350 gets its own build of it");
+        ok(repo_find(j, n, "fpu", &e) && !strcmp(e.base, "armv8m") && repo_pick_build(&e, "armv8m", true, &b) &&
+           !strcmp(b.url, e.url), "format 3: base names the target of the entry's own url");
+        ok(!repo_pick_build(&e, "armv6m", true, &b),
+           "format 3: an armv8m base never reaches an RP2040, whatever arch says");
+        ok(repo_find(j, n, "hello", &e) && repo_pick_build(&e, "armv6m", true, &b) &&
+           !strcmp(b.target, "wasm") && !strcmp(b.url, e.url), "format 3: a WebAssembly-only app is its own build");
+    }
+    {
+        // Malformed builds are skipped one at a time, never trusted.
+        char j[700];
+        snprintf(j, sizeof(j),
+            "{\"packages\":[{\"name\":\"x\",\"url\":\"https://r/p/x.app\",\"sha256\":\"%s\","
+            "\"builds\":\"armv8m:abc:1,:%s:1,armv8m%s:2\"}]}",
+            "1111111111111111111111111111111111111111111111111111111111111111",
+            "8888888888888888888888888888888888888888888888888888888888888888",
+            "8888888888888888888888888888888888888888888888888888888888888888");
+        RepoEntry e; RepoBuild b;
+        ok(repo_find(j, (uint32_t)strlen(j), "x", &e) && repo_pick_build(&e, "armv8m", true, &b) &&
+           !strcmp(b.target, "armv6m"), "format 3: a short hash, an empty target and no separator are skipped");
+    }
+    {
+        // WHY builds is a string. This scanner (and every firmware before format 2)
+        // reads every key/value pair inside an entry as its own, nested ones too,
+        // so a nested object with a url would replace the entry's url.
+        const char *j = "{\"packages\":[{\"name\":\"n\",\"url\":\"https://r/a.app\","
+                        "\"other\":[{\"url\":\"https://r/armv8m/a.app\"}]}]}";
+        RepoEntry e;
+        ok(repo_find(j, (uint32_t)strlen(j), "n", &e) && !strcmp(e.url, "https://r/armv8m/a.app"),
+           "a nested url DOES replace the entry's own (so format 3 never nests one)");
+    }
     {
         // The v1 index has no hash/abi/arch at all; those entries must still
         // parse, just without the extra guarantees.

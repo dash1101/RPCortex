@@ -25,6 +25,7 @@
 #define REPO_DESC_MAX  96
 #define REPO_URL_MAX   200
 #define REPO_HASH_MAX  65      // 64 hex digits and a terminator
+#define REPO_BUILDS_MAX 176    // two builds: "armv8m:<64 hex>:<size>,wasm:<64 hex>:<size>"
 
 struct RepoEntry {
     char name[REPO_NAME_MAX];
@@ -44,7 +45,39 @@ struct RepoEntry {
     // apart is what makes them removable in one go later.
     char kind[10];
     uint32_t size;                // 0 when unstated
+
+    // One package, a build per target (index format 3). The url,
+    // sha256 and size above are one build, of the target `base` names: armv6m
+    // unless it says otherwise (wasm for an entry whose arch is "wasm"), which
+    // is the build firmware from before this reads and installs. `builds` lists
+    // the others, "target:sha256:size" separated by commas, each at
+    // <directory of url>/<target>/<file name of url>, .wasm for wasm.
+    //
+    // A plain string with names no other field uses, ON PURPOSE. Older firmware
+    // reads every "key": "value" pair inside an entry as the entry's own, nested
+    // objects included, so a nested "url" or "sha256" would replace the real
+    // one there: an RP2040 installing an armv8m build, or every package failing
+    // its checksum. A key it does not know it skips.
+    char base[8];
+    char builds[REPO_BUILDS_MAX];
 };
+
+// One build of a package, as repo_pick_build chose it.
+struct RepoBuild {
+    char target[8];
+    char url[REPO_URL_MAX];
+    char sha256[REPO_HASH_MAX];
+    uint32_t size;
+};
+
+// The build of `e` a board with processor `my_arch` should install: its own
+// processor's, then armv6m on an armv8m board, then WebAssembly (fatapp_rank,
+// the same rule a fat package's slices are chosen by). The entry's own url
+// takes part only when `base_offered` (the caller's arch_runs_here(e->arch):
+// arch says which boards the package is offered to). A build whose URL would
+// not fit is left out. False when nothing here runs on the board.
+bool repo_pick_build(const RepoEntry *e, const char *my_arch, bool base_offered,
+                     RepoBuild *out);
 
 // Walk the entries in `json`. `cb` returning false stops the walk early — which
 // is how a lookup for one name avoids parsing the rest. Returns the number of
