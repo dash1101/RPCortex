@@ -8,6 +8,22 @@ good notes is in `RELEASING.md`.
 
 ## Unreleased
 
+Summary: 
+
+### New
+
+### Improved
+
+### Fixed
+
+### Security
+
+### Changed
+
+### Known issues
+
+## v2.0.971-beta, 2026-12-07
+
 Summary: Packages built for each kind of Pico from one source, twice as fast or more on the Pico 2 and Pico 2 W, and one file that installs on any board; add or remove features from the board itself, with each one's measured size; drivers by class, and one display for every program
 
 ### New

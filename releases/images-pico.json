@@ -1,0 +1,27 @@
+{
+  "name": "RPCortex images for pico",
+  "format": 2,
+  "maintainer": "dash1101",
+  "packages": [
+    {
+      "name": "pico",
+      "ver": "2.0.971",
+      "desc": "RPCortex v2.0.971-beta Vela II for pico",
+      "author": "dash1101",
+      "arch": "armv6m",
+      "size": 375744,
+      "sha256": "65bfeb3e6cf5057716836822f8a6c44baf079952c05642f32761cd6b3cf83cc7",
+      "url": "https://raw.githubusercontent.com/dash1101/RPCortex/main/releases/rpcortex-v2-pico.bin"
+    },
+    {
+      "name": "pico-nosd-drv",
+      "ver": "2.0.971",
+      "desc": "RPCortex v2.0.971-beta Vela II for pico (nosd-drv)",
+      "author": "dash1101",
+      "arch": "armv6m",
+      "size": 370280,
+      "sha256": "fc42af88d74d7b62b7e17b0efebc211b705198e95bac2010c3374a7d5b200617",
+      "url": "https://raw.githubusercontent.com/dash1101/RPCortex/main/releases/rpcortex-v2-pico-nosd-drv.bin"
+    }
+  ]
+}

@@ -2,6 +2,265 @@
   "schema": 1,
   "releases": [
     {
+      "tag": "v2.0.971-beta",
+      "display": "v2.0.971-beta",
+      "version": "2.0",
+      "build": 971,
+      "commit": "67eb6cbdadc2ea07e5b51b9e0d5b690289a10845",
+      "codename": "Vela II",
+      "date": "2026-12-07",
+      "prerelease": true,
+      "stable": false,
+      "title": "RPCortex v2.0.971-beta",
+      "summary": "Packages built for each kind of Pico from one source, twice as fast or more on the Pico 2 and Pico 2 W, and one file that installs on any board; add or remove features from the board itself, with each one's measured size; drivers by class, and one display for every program",
+      "notes": {
+        "new": [
+          "**Turn features on and off from the board.** `features` lists every feature, in this image or out, with the flash and RAM it costs on this board, measured. `sudo features add <name>` and `sudo features remove <name>` work out what comes or goes with it, find the published image with that set (or the nearest one with more), download and check it, and install it when you next `sudo reboot`; your files and settings stay. When nothing published has the set, it tells you the `./build.sh` line that builds it. `features cancel` forgets a waiting change, and `features available` lists what the release offers your board (docs/FEATURES.md). On a Pico or Pico W, whose firmware has no room for the switching, `features` lists the same and the change is made from a computer: the release's variant `.uf2`, or a build.",
+          "**Modules:** features that are packages rather than part of the firmware, added and removed by `features add|remove` with no restart. The first is `scan`, the hardware scan below.",
+          "**`driver`:** the drivers installed and in the repository, by class; `sudo driver install`, `remove`, and `sudo driver use <class> <name> [key=value...]`, which starts it now and at every boot (docs/DRIVERS.md).",
+          "**`driver scan i2c <sda> <scl>`** says what is attached to an I2C bus and which driver goes with it. It reads; it writes only an ID register's number where every chip known at that address takes it as one, and asks for `--id` where one might not. It checks the bus idles high first, and installs nothing (the `pnp` package).",
+          "Releases list every image for a board in `images-<board>.json`, and publish more variants: the Pico W and Pico 2 W without Bluetooth (more RAM), the Pico 2 W and Pico 2 with the drivers (in place of Bluetooth audio, and of the add-on drivers), and the Pico with the drivers instead of microSD.",
+          "Packages are built for each kind of Pico from one source: armv6m for every Pico, and armv8m for the Pico 2 and Pico 2 W, which uses the RP2350's own instructions (hardware divide, the long multiplies, the FPU) instead of a call into the firmware for each. On a Pico 2: RPCMark (`bench`) 686,000 to 1,401,000; `tailnet`'s X25519 105 ms to 32 ms and ChaCha20-Poly1305 972 to 2641 KB/s; float-heavy code about 200 times faster (nativebench's mandel 1036 ms to 5 ms); the `wasm` runtime's float work 6 times faster. The builds are about 3% smaller. `pkg install <name>` downloads only the build the board runs best, so nothing it cannot use is stored on it. Package API 1.34 (no new calls).",
+          "Fat packages: one `.app` holding every build of a package, for handing to somebody directly. `pkg install x.app` (and `rpc install x.app`) keeps only the build for the board, checked against the hash the file carries for it.",
+          "`tools/pkgbuild.py <app directory>` builds a package written anywhere for every target at once and makes the fat file, with the same checks the package index makes. `pkgbuild.json` in the app's directory holds its settings (leave out a target, position-independent, a WebAssembly build to carry along). PACKAGES.md, \"Building\".",
+          "`selftest` 1.3: its armv8m build checks that the floating-point registers stay with their task across a few thousand task switches.",
+          "`top`: memory (used, free, largest block, cached), the packages holding it, flash activity and the busiest tasks, redrawn in place every 2 seconds until Ctrl+C. It needs no full screen, so it runs where `htop` has no room, such as beside `tailnet` on a Pico 2 W. `top -n 1` prints once.",
+          "Swap.Auto: when a command, a package's call or a package's sandbox cannot get memory, and idle packages have already been unloaded, the OS now pages idle memory out to the flash by itself and brings it back when it is used. What it pages is what nothing points into while it waits: a background tab's screen and history in `tabs` (written to `/os/page`, which is read-protected and emptied at every boot), and a full-screen app's last frame (dropped, not written; the next frame redraws everything). It never pages while a file is being downloaded or written, never takes the free space below a floor (1/32 of the filesystem, at least 32 KB), and keeps to a flash wear budget sized so that paging flat out for ten years stays within the flash's rated erase cycles. On the Pico 2 and Pico 2 W, a package that asks for swap memory (`fw_vm_alloc`) with no swap set up now gets one. On by default: `swap auto` shows what it did and, when it could not, why; `sudo swap auto off` turns it off; it is also under MEMORY in `settings`. A download that brings the free space near the floor while memory is paged out says so.",
+          "Swap in `meminfo` (a line of its own), `fetch` (a Swap line: in use, room, hits) and htop 1.4 (a Swp meter). Packages read the same figures with `fw_swap_stats` (ABI 1.35).",
+          "**The display.** A program draws a frame and shows it, and whichever display driver is attached puts it on its panel, so a program written once works with any screen (package API 1.36, PACKAGES.md \"The display\"). `display` says which driver is attached and what it is showing; `display console on` shows the console's last lines on the screen whenever no program is using it, so a board with a screen and no program for it still says something useful. Only the console is shown, never an SSH or Bluetooth session, and not link mode's traffic.",
+          "**oled**, the first display driver, a package: SSD1306, SSD1309 and SH1106 panels over I2C (`oled start`, `oled test` to find out which one you have). It sends exactly the bytes Nova D1's screen code sends, which a host test checks byte for byte.",
+          "`selftest` checks the display calls end to end with a pretend driver (selftest 1.4).",
+          "**System packages.** `top`, `fetch` and `settings` are part of the OS but no longer take room in the firmware: each is a package that ships with every release, installs with the firmware and loads only while it runs. They work as before, `help` knows them before they are installed, and `settings` still needs an admin. `update system` shows where they stand and `sudo update system install` installs this build's from its release, over Wi-Fi or through the computer when `rpc` or the browser tool is connected. A board that starts a build whose packages are missing fetches them by itself once Wi-Fi is up, `rpc flash` installs them after a flash, and `update install` downloads the new build's before it restarts. Typing one that is not there says what it is and how to get it. `pkg list` marks them `(system)`; `sudo pkg remove fetch` (or `sudo features remove fetch`) takes one away for good, and `sudo features add fetch` brings it back. Package API 1.37 adds `fw_sys_info`, `fw_pkg_loaded` and `fw_key_get`, what they read that was not in the API."
+        ],
+        "improved": [
+          "Rebuilding one package is faster: its files compile side by side (Nova D1 15.8 s to 9.1 s, the wasm runtime 8.6 s to 4.0 s).",
+          "A swap file with nothing in it no longer holds its 8 KB cache in RAM; the cache is taken when a package first puts something in it, and given back when the last block goes.",
+          "A package's own memory requests on a Pico and Pico W (where packages are not sandboxed) now make room before failing, as the OS's own requests do: idle packages are unloaded and caches dropped first.",
+          "`tailnet status -v` says where the node's memory went as it came up, how many handshakes it did and the slowest, what it dropped and why, and the slowest turns of its loop; `net` lists the UDP sockets, TLS connections and tunnel packages have open and what each had to drop.",
+          "Packages that never call `fw_malloc` can say so with `RPC_APP_F_NO_HEAP` and get a token sandbox heap instead of 12 KB for every command and task of theirs that is running.",
+          "More room in every firmware image for what comes next, with nothing you use taken away: the firmware has 35 KB free on the Pico 2 W (was 2 KB), 37 KB on the Pico 2 (was 8), 17 KB on the Pico W (was 5) and 17 KB on the Pico (was 4). The C library's scanf and time-zone code are gone (the clock is kept in UTC, as before), more of the code that waits on a person or the flash is built for size on the Pico 2 and Pico 2 W, and three commands became system packages.",
+          "`tailnet` 0.2 holds 115 KB instead of 145 KB on a Pico 2 W on tailscale.com, and leaves a 76 KB free block instead of 34 KB, so it loads again on a board that is in use (it was refused at 97 KB free).",
+          "`tailnet` keeps packets moving while it does a WireGuard handshake. A rekey used to stop the tunnel for up to half a second every two minutes (worst of 300 pings a second apart: 567 ms); the same 300 pings now, three rekeys among them: none lost, worst 14.1 ms. A handshake message arriving during another's arithmetic waits for it instead of being dropped.",
+          "A package's UDP sockets and tunnel are read without entering the network stack, and datagrams no longer hold lwIP's receive buffers while they wait.",
+          "`ps -s` says how much of core 0's longest hold was spent in an interrupt handler, not by the task it names. On the W boards the radio's network work runs in an interrupt, and its time used to read as the shell's or SSH's: on a Pico W, \"1.8 s, shell, saving the registry\" was the TLS handshake of a fetch running at the same moment.",
+          "`tools/soak.py --load` uses the board between samples the way a person does (help, files, htop, the editor, tuidemo, `tabs`, package reinstalls, updates, Wi-Fi dropped and joined again, SSH sessions) and logs anything that hangs, fails or holds a core too long."
+        ],
+        "fixed": [
+          "In an image built without the `drivers` feature (every standard image), `selftest`'s display check failed every step, because there is no display support to attach a driver to. `fw_display_attach` now answers -2 for \"no display support in this image\", `selftest` 1.5 reports the check as skipped, and `oled` 1.1 says to add the drivers feature instead of blaming another driver.",
+          "The RP2350 kept no task's floating-point registers s16-s31 across a task switch or a move to the other core, though the firmware already parks values there in code that waits (the HTTP client keeps a 64-bit constant in one across a download). Each task's are kept now, and only for a task that has used the FPU.",
+          "`net` with the radio off (after `wifi off`) restarted the board: it entered the Wi-Fi driver's lock after the driver was gone. Nothing takes that lock with the radio off now.",
+          "A request whose host name did not resolve (`wget`, `curl`, `pkg update`, `update check`, a package's fetch) failed with \"could not connect - no error reported; handshake NOT DONE, sent 0, received 0\" and a hint about the server's certificate, or about low memory under 50 KB free. It now says the name did not resolve and how (no DNS server set, no answer in time, no address for it), and each failed lookup leaves a line in `logdump`.",
+          "Ctrl+C at the USB console did not stop a full-screen package that waits for it (`tuidemo`, and any question box drawn with `rpc_tui.h`): the key went to the app as a keystroke and nothing else. It now stops it, as it already did over SSH and in a tab; apps that take Ctrl+C as \"quit\" themselves (htop, browse) are unchanged.",
+          "An SSH login with the right key could be refused (\"Permission denied\", and \"refused publickey\" in the log) when the board was short of memory: the account's key file was read into a fixed 8 KB block, and with no such block the key counted as not listed. Seen on a Pico W with one session already open. The file is now read into a block its own size, and if even that is not there the connection is closed with \"the device is short of memory and could not check the key; try again\", not refused.",
+          "`logdump | tail` showed the oldest lines of the log, not the newest, and `logdump > f` kept its first 2 KB: a pipe or a redirect kept only the first 2047 bytes of a command's output. It now keeps a sixteenth of the largest free block, at least 2 KB and at most 16 KB: 16 KB on a Pico 2 or Pico 2 W, about 7 KB on a Pico, 3 KB on a Pico W at the console. The log's 48 lines are about 5 KB.",
+          "Writing a file, appending to one and `cp` reported success without checking that the file was committed: littlefs commits on close, and a close that failed was ignored, so the write could be gone with no error. They now fail and say so.",
+          "The watchdog's stall guard asked the task that happened to hold core 0 to stop when the stall was the radio's interrupt doing a TLS handshake (3.2 s on a Pico 2 W joining a Tailscale network: it asked the USB console's task to stop), and at 6 s would have ended it. A stall that was mostly interrupt time is now logged as such and nobody is stopped for it.",
+          "`wc`, `head`, `tail`, `grep`, `sort` and `uniq` said \"No such file\" about a file that was there when they could not get memory to read it: they always asked for 16 KB, whatever the file's size. They now ask for the file's size (up to 16 KB) and say when memory is short. Found by the soak on a Pico W with SSH sessions open, where `wc` called a 2 KB file `cp` had just written missing about one time in four.",
+          "In the editor, Ctrl+S on a board short of memory said \"could not write\" as if the filesystem had refused, and kept the changes unsaved. It now gives back idle packages and tries again first, and if that is not enough says it is memory (\"freeup, then ^S again\"). Seen in a quarter of the soak's edits on a Pico W with an SSH session open.",
+          "A Pico 2 W running `tailnet` restarted once in a 2-hour soak: the watchdog found core 0 stuck for 16 s waiting for a lock around memory allocation. The SDK's malloc mutex sat on top of the heap's own lock and was held with no protection from the task switcher, so a task switched out while holding it could leave the next allocation on that core waiting for good. The heap's own lock already covers both cores and interrupts; the mutex is gone (DEVICE-UNCONFIRMED that the restart is gone with it: it was seen once in about 15 board-hours).",
+          "`pkg install` of a good package on a board short of memory said \"Not a valid package: out of memory\" when it could not read the package's header. It now gives back idle packages and tries again first, and if that is not enough says it is short of memory, with the free and largest-block figures."
+        ],
+        "security": [
+          "On the Pico 2 and Pico 2 W, a sandboxed package could reach the RP2350's GPIO, double-precision and redundancy coprocessors directly, which no memory protection covers (setting any pin, the radio's included, with one instruction). They are for the firmware only now; packages keep the FPU. `pkgcheck` refuses coprocessor instructions in either build, including the ones `objdump` prints as undefined.",
+          "`pkgcheck` follows constants Thumb-2 builds in two halves (`movw`/`movt`) and 64-bit stores to fixed addresses, and refuses a package whose header claims another processor than its code is built for."
+        ],
+        "changed": [
+          "The display hub, `display` and `driver` are a build feature, `drivers`, in no standard image until Nova D1 uses the hub: a release publishes them as a Pico 2 W image without the Bluetooth audio player and a Pico 2 image without the add-on drivers (`sudo features add drivers` moves to one, saying what it leaves out) and the Pico's `nosd-drv`.",
+          "On a Pico W, `update install` now says straight away to `rpc flash` the release's `.uf2`: its filesystem has never been able to hold an image, and the code that tried is gone, which gives its firmware about 3 KB back.",
+          "`oled` is a display driver: `driver use display oled kind=ssd1309 sda=4 scl=5`.",
+          "`./build.sh --without drivers` now leaves out the new drivers feature (the display hub and `driver`); the add-on drivers (NFC, iButton, sub-GHz, LoRa) are `peripherals`, or `periph`, as before. `drivers` used to be another name for them.",
+          "The package index has a `builds` field (format 3): an entry's own `url` stays the armv6m build, so firmware before this installs what it always did. An armv8m build needs firmware with package API 1.34, and an RP2040 refuses one from its header."
+        ],
+        "issues": [
+          "On a Pico W, an HTTPS request made from inside a package can fail with \"not enough memory\" while that package and a link session from a computer are both loaded: during `selftest` the largest free block is about 17 KB. Built-in commands are not affected: `update check`, `pkg update` and `pkg install` work over Wi-Fi and through the computer. This is a regression from 2.0.884 and the next build addresses it.",
+          "Switching to an image of the same build on a Pico 2 or Pico 2 W (the usual `features add`) cannot fall back by itself: the boot ROM clears the copy it leaves. A later build keeps the old one, as updates do. docs/FEATURES.md has the two ways to close this.",
+          "Installing an armv8m build by name from the repository, and a fat package or an armv8m build refused on a Pico or Pico W board, have been run on the computer only so far; fat packages, the armv8m builds (Nova D1 from the flash slot included) and the FPU check have run on a Pico 2.",
+          "`run x.app` does not take a fat package; install it with `pkg install`.",
+          "Swap.Auto pages out what nothing points into, which on these boards is the background tabs of `tabs` (and, dropped rather than written, a full-screen app's last frame). Stacks, packages and network buffers cannot be paged without an MMU, so it does not stretch memory without limit: on a Pico 2 W with three `tabs` at 132x40, `tailnet` in one and `htop` in another, htop now gets its sandbox but not its 12 KB screen. On a Pico and Pico W, which have no `tabs`, nothing is written to page files at all, and no swap file is started for a package: Swap.Auto there only drops an idle full-screen app's frame.",
+          "htop 1.4 needs this firmware (ABI 1.35).",
+          "The display and `oled` have run on a Pico 2 W and a Pico 2 through the real calls, but not yet on a real panel. Nova D1's GUI keeps its own screen code for now; `oled` will not start while it runs.",
+          "On a Pico W, each HTTPS connection stops everything else on core 0 (the USB console, SSH sessions, the shell) while the TLS handshake's arithmetic runs in the radio's interrupt: 1.6 s for raw.githubusercontent.com and 3.6 s for github.com, measured with `ps -s`. Nothing is lost and the watchdog allows 16 s, but typing and SSH output pause. The Pico 2 W does the same for about 3 s when `tailnet` connects to its control server.",
+          "A redirect or a pipe keeps at most 16 KB of a command's output on the RP2350 boards, and from 2 KB to about 7 KB on the RP2040 boards, depending on free memory: `cat a b > c` stops there and says \"Output truncated at N bytes.\" `cp` copies a file of any size.",
+          "A line typed at the prompt can be at most 127 characters; a longer one is refused whole (\"That line was too long to take in whole\"). Lines sent by RPC Studio (`rpc exec`) are not limited this way."
+        ]
+      },
+      "assets": [
+        {
+          "board": "pico2_w",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.971-beta-pico2_w.bin",
+          "size": 1009284,
+          "sha256": "d9f9b99689a267dfff638261d69380f4004912cdaa940746390ce2d94b68874c",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.971-beta/rpcortex-v2.0.971-beta-pico2_w.bin"
+        },
+        {
+          "board": "pico2_w",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.971-beta-pico2_w.uf2",
+          "size": 2043392,
+          "sha256": "dd27bf19b11c02e8c360e7773f3fa3077fe04856879a860792ca032c3af4fcb4",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.971-beta/rpcortex-v2.0.971-beta-pico2_w.uf2"
+        },
+        {
+          "board": "pico_w",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.971-beta-pico_w.bin",
+          "size": 835516,
+          "sha256": "f484ed6ea9f6c05a60c382784871c120e6678f95dcaf8bff711190a6189d4209",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.971-beta/rpcortex-v2.0.971-beta-pico_w.bin"
+        },
+        {
+          "board": "pico_w",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.971-beta-pico_w.uf2",
+          "size": 1671168,
+          "sha256": "547a916841a902e2d1d7adafb9f6450c70cdb1202b3270bae83859be804f7a9f",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.971-beta/rpcortex-v2.0.971-beta-pico_w.uf2"
+        },
+        {
+          "board": "pico2",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.971-beta-pico2.bin",
+          "size": 485456,
+          "sha256": "c6ceda63c66337bb343249ed2be00b1c856d2b652e8818acb665def56d8c1835",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.971-beta/rpcortex-v2.0.971-beta-pico2.bin"
+        },
+        {
+          "board": "pico2",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.971-beta-pico2.uf2",
+          "size": 995840,
+          "sha256": "230205719b8b8aebd7d76f4efdae6a76196ede3b20966161e32eab5b5715b919",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.971-beta/rpcortex-v2.0.971-beta-pico2.uf2"
+        },
+        {
+          "board": "pico",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.971-beta-pico.bin",
+          "size": 375744,
+          "sha256": "65bfeb3e6cf5057716836822f8a6c44baf079952c05642f32761cd6b3cf83cc7",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.971-beta/rpcortex-v2.0.971-beta-pico.bin"
+        },
+        {
+          "board": "pico",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.971-beta-pico.uf2",
+          "size": 751616,
+          "sha256": "a63dfde5b2fb3cc98bd66d11acc397d1f8f24527ebd4aa06be4a31aa2e7fc38c",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.971-beta/rpcortex-v2.0.971-beta-pico.uf2"
+        },
+        {
+          "board": "pico2_w",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.971-beta-pico2_w-nobt.bin",
+          "size": 870492,
+          "sha256": "6459512ff638f1dfa7de07096e9bfcd13102aadca7e619fd4e8be074cde99451",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.971-beta/rpcortex-v2.0.971-beta-pico2_w-nobt.bin",
+          "variant": "nobt"
+        },
+        {
+          "board": "pico2_w",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.971-beta-pico2_w-nobt.uf2",
+          "size": 1765888,
+          "sha256": "890e4fe0fec9f00ec50f4ae2b97435cc906d333732813c34d29f73e284141618",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.971-beta/rpcortex-v2.0.971-beta-pico2_w-nobt.uf2",
+          "variant": "nobt"
+        },
+        {
+          "board": "pico2_w",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.971-beta-pico2_w-nobta-drv.bin",
+          "size": 981148,
+          "sha256": "bc5fd439299e528dc6a722ee0b0e3ff695aa7c01bf2273860ddb495a549f6040",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.971-beta/rpcortex-v2.0.971-beta-pico2_w-nobta-drv.bin",
+          "variant": "nobta-drv"
+        },
+        {
+          "board": "pico2_w",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.971-beta-pico2_w-nobta-drv.uf2",
+          "size": 1987072,
+          "sha256": "66519f69a2f137d1c94042b213cdc79884b5763120639e22c541d502cb46fc81",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.971-beta/rpcortex-v2.0.971-beta-pico2_w-nobta-drv.uf2",
+          "variant": "nobta-drv"
+        },
+        {
+          "board": "pico_w",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.971-beta-pico_w-btc-nosd.bin",
+          "size": 836808,
+          "sha256": "29c56b22520c262dabdaf8b4a4f8d565d9d2723afbacd954c7b9202b32f78871",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.971-beta/rpcortex-v2.0.971-beta-pico_w-btc-nosd.bin",
+          "variant": "btc-nosd"
+        },
+        {
+          "board": "pico_w",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.971-beta-pico_w-btc-nosd.uf2",
+          "size": 1673728,
+          "sha256": "ed2f4601cd4dddfe4bf04581b56eec5069c71e9ed3e6df53cea8f6d470808ea8",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.971-beta/rpcortex-v2.0.971-beta-pico_w-btc-nosd.uf2",
+          "variant": "btc-nosd"
+        },
+        {
+          "board": "pico_w",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.971-beta-pico_w-nobt.bin",
+          "size": 745952,
+          "sha256": "9aec3a59b0d6dc624a91c920d37ddf7bf1781ca816e6f7f679e225cbaa7e2063",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.971-beta/rpcortex-v2.0.971-beta-pico_w-nobt.bin",
+          "variant": "nobt"
+        },
+        {
+          "board": "pico_w",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.971-beta-pico_w-nobt.uf2",
+          "size": 1491968,
+          "sha256": "cd201c20b268cc4733af1fcbb13afdafeede29db737ff28ba19ba16ebdf53eec",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.971-beta/rpcortex-v2.0.971-beta-pico_w-nobt.uf2",
+          "variant": "nobt"
+        },
+        {
+          "board": "pico2",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.971-beta-pico2-noperiph-drv.bin",
+          "size": 478760,
+          "sha256": "a78e1aa22e371b2123c62d2d3390d2ebd3092187b952d7a7d156d7658ea587fb",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.971-beta/rpcortex-v2.0.971-beta-pico2-noperiph-drv.bin",
+          "variant": "noperiph-drv"
+        },
+        {
+          "board": "pico2",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.971-beta-pico2-noperiph-drv.uf2",
+          "size": 982528,
+          "sha256": "4e7906ef67405322a9b8f45bc5655a5e4021d1f0d26e53d65ac4f64eae542f8e",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.971-beta/rpcortex-v2.0.971-beta-pico2-noperiph-drv.uf2",
+          "variant": "noperiph-drv"
+        },
+        {
+          "board": "pico",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.971-beta-pico-nosd-drv.bin",
+          "size": 370280,
+          "sha256": "fc42af88d74d7b62b7e17b0efebc211b705198e95bac2010c3374a7d5b200617",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.971-beta/rpcortex-v2.0.971-beta-pico-nosd-drv.bin",
+          "variant": "nosd-drv"
+        },
+        {
+          "board": "pico",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.971-beta-pico-nosd-drv.uf2",
+          "size": 740864,
+          "sha256": "56eb16637cc9b9547b2870fbc3454a39d753ad09a9e00471035e915642aa913c",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.971-beta/rpcortex-v2.0.971-beta-pico-nosd-drv.uf2",
+          "variant": "nosd-drv"
+        }
+      ],
+      "url": "https://github.com/dash1101/RPCortex/releases/tag/v2.0.971-beta"
+    },
+    {
       "tag": "v2.0.884-beta",
       "display": "v2.0.884-beta",
       "version": "2.0",

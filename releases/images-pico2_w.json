@@ -1,0 +1,37 @@
+{
+  "name": "RPCortex images for pico2_w",
+  "format": 2,
+  "maintainer": "dash1101",
+  "packages": [
+    {
+      "name": "pico2_w",
+      "ver": "2.0.971",
+      "desc": "RPCortex v2.0.971-beta Vela II for pico2_w",
+      "author": "dash1101",
+      "arch": "armv8m",
+      "size": 1009284,
+      "sha256": "d9f9b99689a267dfff638261d69380f4004912cdaa940746390ce2d94b68874c",
+      "url": "https://raw.githubusercontent.com/dash1101/RPCortex/main/releases/rpcortex-v2-pico2_w.bin"
+    },
+    {
+      "name": "pico2_w-nobt",
+      "ver": "2.0.971",
+      "desc": "RPCortex v2.0.971-beta Vela II for pico2_w (nobt)",
+      "author": "dash1101",
+      "arch": "armv8m",
+      "size": 870492,
+      "sha256": "6459512ff638f1dfa7de07096e9bfcd13102aadca7e619fd4e8be074cde99451",
+      "url": "https://raw.githubusercontent.com/dash1101/RPCortex/main/releases/rpcortex-v2-pico2_w-nobt.bin"
+    },
+    {
+      "name": "pico2_w-nobta-drv",
+      "ver": "2.0.971",
+      "desc": "RPCortex v2.0.971-beta Vela II for pico2_w (nobta-drv)",
+      "author": "dash1101",
+      "arch": "armv8m",
+      "size": 981148,
+      "sha256": "bc5fd439299e528dc6a722ee0b0e3ff695aa7c01bf2273860ddb495a549f6040",
+      "url": "https://raw.githubusercontent.com/dash1101/RPCortex/main/releases/rpcortex-v2-pico2_w-nobta-drv.bin"
+    }
+  ]
+}
