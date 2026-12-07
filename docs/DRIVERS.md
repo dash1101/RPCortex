@@ -63,6 +63,10 @@ driver scan i2c <sda> <scl> [--id]     what is attached (section 2)
 - **Available from the repository** means an index entry with `"kind": "driver"` and a
   `"class"`. Such entries are added to the package repository only once a firmware with
   API 1.34 is released: a package built for 1.34 is refused by older firmware.
+- **Publishing a driver** to the package repository takes two changes there, made only
+  once firmware with API 1.34 is released: the entry's `meta.json` gets
+  `"kind": "driver", "class": "display"`, and `make_index.py` copies `class` into the
+  index as it already copies `kind`. `oled` and `pnp` go up then.
 - **The drivers feature.** The hub, `display`, `driver` and the scan's front end are a
   build feature, `drivers`: standard on RP2350, left out on the RP2040 boards, whose
   slots could not take the 13 KB (docs/FEATURES.md). Without it the commands say so and
