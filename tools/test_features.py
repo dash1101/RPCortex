@@ -243,6 +243,31 @@ class Sizes(unittest.TestCase):
         self.assertIn("adds 31 KB", dev)
         self.assertIn("does NOT fit", dev)
 
+    def test_measure_covers_every_feature_both_ways_on_every_board(self):
+        # Every feature a board can have is measured: left out where its standard image
+        # has it, added where it does not. A feature whose default depends on the board
+        # (tabs, tunnel, btclassic, peripherals) used to be measured only one way, so
+        # the RP2040 boards never got a figure for adding it.
+        tags = {b: set() for b in F.ALL_BOARDS}
+        for w, wo in F.measured_variants():
+            for b in F.ALL_BOARDS:
+                try:
+                    chosen, _ = F.resolve(b, w, wo)
+                except F.FeatureError:
+                    continue
+                tags[b].add(F.variant(b, chosen))
+        for b in F.ALL_BOARDS:
+            std = F.standard(b)
+            for f in F.FEATURES:
+                if b not in f.boards:
+                    continue
+                want = ("no" + f.tag) if f.name in std else None
+                if want:
+                    self.assertIn(want, tags[b], "%s %s" % (b, f.name))
+                else:
+                    chosen, _ = F.resolve(b, with_=f.name)
+                    self.assertIn(F.variant(b, chosen), tags[b], "%s %s" % (b, f.name))
+
     def test_the_list_prints_without_sizes(self):
         rc, out, err = run("list")
         self.assertEqual(rc, 0, err)

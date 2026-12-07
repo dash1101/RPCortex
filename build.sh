@@ -393,6 +393,13 @@ for board in "${BOARDS[@]}"; do
     fi
 done
 
+# tools/features.py measure builds one variant after another and sets this: the
+# suites prove the source, which is the same for every variant, so once is enough.
+if [ -n "${RPC_SKIP_HOST_SUITES:-}" ]; then
+    echo
+    echo "Host tests: skipped (RPC_SKIP_HOST_SUITES)"
+    exit 0
+fi
 echo
 echo "Host tests:"
 os/host/run_all.sh

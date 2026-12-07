@@ -34,8 +34,10 @@ import argparse
 import json
 import os
 import shlex
+import shutil
 import subprocess
 import sys
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -489,30 +491,83 @@ def cmd_cmake(a):
 
 def measured_variants():
     """(with, without) for every variant worth measuring: each feature left out on its
-    own (Wi-Fi takes what needs it along), and each optional one added."""
+    own (Wi-Fi takes what needs it along) where a standard image has it, and added on
+    its own where one does not. Both for every feature, because a default can depend
+    on the board: tabs is standard on the RP2350 boards and not on the RP2040 ones,
+    and only both runs give a figure for each. A run that changes nothing on a board
+    (adding what it already has) is skipped there by cmd_measure. Then the variants a
+    release publishes (tools/release.py VARIANTS), which are combinations."""
     out = [([], [])]
     for f in FEATURES:
-        out.append(([f.name], []) if f.default is False else ([], [f.name]))
-    # And SSH added where the standard image leaves it out (the Pico W).
-    out.append((["ssh"], []))
+        if f.default is not False:
+            out.append(([], [f.name]))
+        out.append(([f.name], []))
+    for args in release_variant_args():
+        if args not in out:
+            out.append(args)
     return out
+
+
+def release_variant_args():
+    """(with, without) for each variant tools/release.py publishes, read from its
+    VARIANTS table without importing it (it needs the git tree)."""
+    out = []
+    try:
+        sys.path.insert(0, HERE)
+        import release                      # noqa: E402 (only the table is used)
+        table = release.VARIANTS
+    except Exception:
+        return out
+    finally:
+        sys.path.pop(0)
+    for board, variants in sorted(table.items()):
+        for _tag, argv in sorted(variants.items()):
+            w, wo, want = [], [], None
+            for a in argv:
+                if want:
+                    (w if want == "with" else wo).extend(split_names(a))
+                    want = None
+                elif a in ("--with", "--without"):
+                    want = a[2:]
+            out.append((w, wo))
+    return out
+
+
+# The ESP32-S3's app partition (ota_0 in os/esp32/partitions.csv), which its image runs
+# from: the figure build.sh checks an image against.
+ESP32_SLOT = 0x3f0000
+# The ELF sections that are static RAM. On the S3 the instruction RAM is carved out of
+# the same internal SRAM as the heap, so code placed there counts too.
+ARM_RAM = (".data", ".bss", ".tdata", ".tbss", ".uninitialized_data", ".ram_vector_table",
+           ".scratch_x", ".scratch_y")
+ESP_RAM = (".dram0.data", ".dram0.bss", ".noinit", ".iram0.text", ".iram0.vectors",
+           ".iram0.data", ".iram0.bss", ".rtc.data", ".rtc.bss")
+
+
+def static_ram(size_tool, elf, sections):
+    out = subprocess.check_output([size_tool, "-A", elf], text=True)
+    ram = 0
+    for line in out.splitlines():
+        p = line.split()
+        if len(p) >= 3 and p[0] in sections:
+            ram += int(p[1])
+    return ram
 
 
 def image_numbers(board, tag):
     suffix = ("-" + tag) if tag else ""
+    if board in ESP32_BOARDS:
+        d = os.path.join(ROOT, "os", "build_%s%s" % (board, suffix))
+        tool = shutil.which("xtensa-esp32s3-elf-size") or "xtensa-esp32s3-elf-size"
+        return {"flash": os.path.getsize(os.path.join(d, "rpcortex_v2.bin")),
+                "ram": static_ram(tool, os.path.join(d, "rpcortex_v2.elf"), ESP_RAM),
+                "slot": ESP32_SLOT}
     binp = os.path.join(ROOT, "out", "rpcortex-v2-%s%s.bin" % (board, suffix))
     elf = os.path.join(ROOT, "os", "build_%s%s" % (board, suffix), "rpcortex_v2.elf")
     flash = os.path.getsize(binp)
     with open(os.path.join(os.path.dirname(elf), "fw_reserve.txt")) as fh:
         slot = int(fh.read().strip()) // 2
-    out = subprocess.check_output(["arm-none-eabi-size", "-A", elf], text=True)
-    ram = 0
-    for line in out.splitlines():
-        p = line.split()
-        if len(p) >= 3 and p[0] in (".data", ".bss", ".tdata", ".tbss", ".uninitialized_data",
-                                    ".ram_vector_table", ".scratch_x", ".scratch_y"):
-            ram += int(p[1])
-    return {"flash": flash, "ram": ram, "slot": slot}
+    return {"flash": flash, "ram": static_ram("arm-none-eabi-size", elf, ARM_RAM), "slot": slot}
 
 
 def build_variant(boards, w, wo):
@@ -521,7 +576,22 @@ def build_variant(boards, w, wo):
     second run. Anything else that fails is a real failure and stops the measuring.
     Returns the boards whose image did not fit."""
     over = []
-    left = list(boards)
+    # The ESP32-S3 is built on its own (build.sh), and one that does not fit its
+    # partition is the only failure taken as "does not fit".
+    for b in [x for x in boards if x in ESP32_BOARDS]:
+        cmd = ["./build.sh", b] + (["--with", ",".join(w)] if w else []) + \
+              (["--without", ",".join(wo)] if wo else [])
+        print("measure: %s" % " ".join(cmd), flush=True)
+        t0 = time.time()
+        p = subprocess.run(cmd, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        print("measure: %.0f s" % (time.time() - t0), flush=True)
+        if p.returncode != 0:
+            if "OVER its" in p.stdout:
+                over.append(b)
+                continue
+            sys.stdout.write(p.stdout[-3000:])
+            raise SystemExit("measure: %s failed" % " ".join(cmd))
+    left = [x for x in boards if x not in ESP32_BOARDS]
     while left:
         cmd = ["./build.sh"] + left
         if w:
@@ -529,7 +599,12 @@ def build_variant(boards, w, wo):
         if wo:
             cmd += ["--without", ",".join(wo)]
         print("measure: %s" % " ".join(cmd), flush=True)
-        p = subprocess.run(cmd, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        # The host suites build.sh runs after the images are not what is being
+        # measured, and would run once per variant.
+        t0 = time.time()
+        p = subprocess.run(cmd, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+                           env=dict(os.environ, RPC_SKIP_HOST_SUITES="1"))
+        print("measure: %.0f s for %d image(s)" % (time.time() - t0, len(left)), flush=True)
         if p.returncode == 0:
             break
         at = [ln[4:].split()[0] for ln in p.stdout.splitlines() if ln.startswith("==> ")]
@@ -561,7 +636,9 @@ def cmd_measure(a):
             except FeatureError:
                 continue                  # this board cannot have it (SSH on a Pico)
         standard_run = not w and not wo
-        these = [b for b in tags if standard_run or tags[b]]
+        # A run that asks for what the standard image already is, or for a variant
+        # an earlier run of this measure built, changes nothing on that board.
+        these = [b for b in tags if standard_run or (tags[b] and tags[b] not in recs[b]["variants"])]
         if not these:
             continue
         # --no-build records the images the last builds left in out/ and os/build_*,
