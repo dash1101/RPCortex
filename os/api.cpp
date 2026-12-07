@@ -2389,7 +2389,7 @@ static const ApiSymbol kSymbols[] = {
 
     // API 1.35 — swap, for a meter (shell/swap.cpp).
     SYM(fw_swap_stats),
-    // 1.34: the display (shell/display.cpp)
+    // 1.36: the display (shell/display.cpp)
     SYM(fw_display_info),
     SYM(fw_display_show),
     SYM(fw_display_release),

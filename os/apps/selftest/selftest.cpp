@@ -312,7 +312,7 @@ static void check_network(void) {
 
 // --- the command -------------------------------------------------------------------
 
-// The display (API 1.34), through the real calls: a pretend driver attaches in a task
+// The display (API 1.36), through the real calls: a pretend driver attaches in a task
 // of its own, a frame and a control go through, and the driver detaches. A board with
 // a real driver attached is left alone: that panel is somebody's screen.
 static volatile int g_drv;                  // 0 starting, 1 attached, -1 refused

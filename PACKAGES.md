@@ -210,7 +210,7 @@ anything but an append would point existing packages at the wrong function.
 | Swap figures (1.35) | `fw_swap_stats` | what is in swap and what it can hold, the OS's memory paged out by Swap.Auto, page-outs and page-ins, the swap file's cache hits: what `swap` and `meminfo` show, for a meter |
 | Terminal UI | `fw_tui_begin` … `fw_tui_present`, `fw_tui_poll` | a full-screen grid; only changes reach the wire |
 | Framebuffer | `fw_fb_*` | drawing into a frame in memory |
-| Display (1.34) | `fw_display_info`, `fw_display_show`, `fw_display_release`, `fw_display_control`; for drivers `fw_display_attach`, `fw_display_wait`, `fw_display_detach` | one display for every program, whatever the panel: see The display below |
+| Display (1.36) | `fw_display_info`, `fw_display_show`, `fw_display_release`, `fw_display_control`; for drivers `fw_display_attach`, `fw_display_wait`, `fw_display_detach` | one display for every program, whatever the panel: see The display below |
 | GPIO, ADC | `fw_gpio_*`, `fw_adc_*` | `fw_gpio_usable` says which pins the board leaves free |
 | Buses | `fw_i2c_*`, `fw_spi_*`, `fw_uart_*` | |
 | PWM, PIO | `fw_pwm_*`, `fw_pio_*` and the instruction encoders | PIO state machines are claimed and released |
@@ -253,7 +253,7 @@ run their own loop and return the answer.
 `apps/tuidemo` is the worked example: a list with all of the dialogs on top of it, in
 about 150 lines. `os/host/rpctui_test.cpp` tests every widget against a pretend screen.
 
-## The display (API 1.34)
+## The display (API 1.36)
 
 A program draws a frame with `fw_fb_*` and hands it to `fw_display_show`. Which panel
 shows it is not the program's business: a **display driver**, itself a package, has
@@ -306,7 +306,7 @@ One call to wait on, frames and controls alike, so a driver is a loop. A driver 
 task ends is detached by the firmware. `oled` in the package repository is the first:
 SSD1306, SSD1309 and SH1106 over I2C, with the start-up sequences Nova D1 proved on glass.
 
-## Drivers (API 1.34)
+## Drivers (API 1.36)
 
 A **driver** is a package that puts a kind of device at the OS's service, so programs
 use the device without carrying code for it. Its header says so:
@@ -317,7 +317,7 @@ RPC_APP_VER_FLAGS("oled", "1.0", RPC_APP_F_DRIVER | RPC_APP_DRIVER_CLASS(RPC_DRI
 
 - **Classes:** `RPC_DRIVER_DISPLAY` (the display above), `_SENSOR`, `_INPUT`, `_RADIO`,
   `_STORAGE`. Only the display has a hub in the firmware so far; the others are named so a
-  driver can say what it is. Firmware before 1.34 ignores the bits.
+  driver can say what it is. Firmware before 1.36 ignores the bits.
 - **Its command** has the package's name and takes `start [key=value ...]` and `stop`.
   `driver use <class> <name> [key=value ...]` runs `<name> start ...` at once and at every
   boot; `driver use <class> none` and `driver remove` run `<name> stop`. Options are

@@ -544,7 +544,7 @@ int fw_tun_read(void *, unsigned, uint32_t) { return -1; }
 int fw_tun_write(const void *, unsigned) { return -1; }
 int fw_tun_close(void) { return -1; }
 
-// --- the display (1.34) ---------------------------------------------------------
+// --- the display (1.36) ---------------------------------------------------------
 // No panel: a program is told there is no display, and a driver that attaches is
 // told at once that it is stopping. core/disphub is what holds the real behaviour,
 // and disphub_test tests it.

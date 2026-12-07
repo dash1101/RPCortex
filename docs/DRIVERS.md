@@ -19,7 +19,7 @@ RPC_APP_VER_FLAGS("oled", "1.0", RPC_APP_F_DRIVER | RPC_APP_DRIVER_CLASS(RPC_DRI
 ```
 
 `RPC_APP_F_DRIVER` and the four class bits are header bits that firmware from before
-API 1.34 ignores. The classes are `display`, `sensor`, `input`, `radio` and `storage`.
+API 1.36 ignores. The classes are `display`, `sensor`, `input`, `radio` and `storage`.
 
 A package may not call into another package's code (an outer call's way out was
 overwritten once, and nested package calls are refused since). So a driver cannot be a
@@ -32,7 +32,7 @@ whichever panel is fitted. The other classes get their hubs with their first dri
 
 | Class | Hub | First driver | Notes |
 |---|---|---|---|
-| display | `fw_display_*` (API 1.34) | `oled`: SSD1306, SSD1309, SH1106 over I2C | 128x64 mono; colour panels (ST7789) need frames handed over rather than copied: v2.1 |
+| display | `fw_display_*` (API 1.36) | `oled`: SSD1306, SSD1309, SH1106 over I2C | 128x64 mono; colour panels (ST7789) need frames handed over rather than copied: v2.1 |
 | sensor | readings by name and unit, polled | `bme280` | |
 | input | one event shape for keys, encoders and touch | Nova D1's encoder | |
 | radio | sub-GHz and LoRa packets | the `peripherals` code, moved out | Nova D1 calls `fw_nfc_*` today |
@@ -62,9 +62,9 @@ driver scan i2c <sda> <scl> [--id]     what is attached (section 2)
   a value written by hand cannot become a command.
 - **Available from the repository** means an index entry with `"kind": "driver"` and a
   `"class"`. Such entries are added to the package repository only once a firmware with
-  API 1.34 is released: a package built for 1.34 is refused by older firmware.
+  API 1.36 is released: a package built for 1.36 is refused by older firmware.
 - **Publishing a driver** to the package repository takes two changes there, made only
-  once firmware with API 1.34 is released: the entry's `meta.json` gets
+  once firmware with API 1.36 is released: the entry's `meta.json` gets
   `"kind": "driver", "class": "display"`, and `make_index.py` copies `class` into the
   index as it already copies `kind`. `oled` and `pnp` go up then.
 - **The drivers feature.** The hub, `display`, `driver` and the scan's front end are a

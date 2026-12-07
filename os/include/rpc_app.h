@@ -35,7 +35,7 @@ extern "C" {
 //
 // 1.35 added fw_swap_stats (swap, for a meter).
 #define RPC_API_MAJOR 1
-#define RPC_API_MINOR 35
+#define RPC_API_MINOR 36
 
 typedef struct {
     uint32_t magic;          // RPC_APP_MAGIC
@@ -63,14 +63,14 @@ typedef struct {
 // share state in memory with nothing running. Costs its RAM for the whole
 // uptime, so only when that is really needed.
 #define RPC_APP_F_RESIDENT  0x2u
-// A driver (API 1.34): the package puts a kind of device at the OS's service (a
+// A driver (API 1.36): the package puts a kind of device at the OS's service (a
 // display, a sensor), and `driver` lists it under its class, which is the four
 // bits RPC_APP_DRIVER_CLASS sets. It registers a command with its own name that
 // takes `start [key=value ...]` and `stop`, which is how `driver use` and the boot
 // start it (PACKAGES.md, "Drivers"). Older firmware ignores both.
 #define RPC_APP_F_DRIVER    0x4u
 // Bits 20-23: bits 8-15 are RPC_APP_HEAP_KB, and 16-19 are taken for the processor
-// a package was built for (the multiarch work, also API 1.34).
+// a package was built for (the multiarch work, API 1.34).
 #define RPC_APP_DRIVER_CLASS(c)  ((((uint32_t)(c)) & 0xfu) << 20)
 #define RPC_APP_DRIVER_CLASS_OF(flags)  (((flags) >> 20) & 0xfu)
 #define RPC_DRIVER_DISPLAY  1      // fw_display_*: the display hub
@@ -608,7 +608,7 @@ void fw_fb_blit(struct FwFrameBuf *dst, const struct FwFrameBuf *src,
                 int x, int y, int transparent);
 void fw_fb_scroll(struct FwFrameBuf *f, int dx, int dy);
 
-// --- the display (API 1.34) -----------------------------------------------------
+// --- the display (API 1.36) -----------------------------------------------------
 //
 // One display for every program, whatever the panel (PACKAGES.md, "The display"). A
 // program draws with fw_fb_* and shows the frame; a driver package has attached to the
