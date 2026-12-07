@@ -16,6 +16,8 @@ Summary:
 
 ### Improved
 
+- More firmware room on every board: help's pages are stored packed and unpacked only while `help` (or a usage message) is on screen. The Pico W has 11 KB left in its slot instead of 6, the Pico 13 instead of 9. The unpacked pages take about 10 KB of memory for the length of the command, 14 KB with the longer pages on the RP2350 boards, and help still lists every command if that memory is not there.
+
 ### Fixed
 
 - A `sudo` that cannot ask for its password (a line from `rpc exec`, RPC Studio or a script run by a program) now stops the rest of the line. The rest used to run without it before the computer sent the password and the line again, so `sudo pkg install x; rm x` deleted x before the install could use it. RPC Studio 1.7.1 also sends the password first for a line that says `sudo`, so nothing in it runs twice.

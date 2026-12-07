@@ -900,6 +900,31 @@ else()
     target_compile_definitions(rpcortex_v2 PRIVATE RPC_STOCK_INDEX=1 RPC_HELP_DETAIL=1)
 endif()
 
+# help's records, packed (tools_helppack.py): 10.4 KB -> 4.8 KB on the RP2040
+# images, 13.6 -> 6.2 KB with the longer pages. help.cpp unpacks them into the
+# heap only while a help call runs. The W boards already have uzlib for the radio
+# firmware; the others take its inflater (about 2 KB) for this.
+if(PICO_BOARD STREQUAL "pico" OR PICO_BOARD STREQUAL "pico_w")
+    set(_help_detail 0)
+else()
+    set(_help_detail 1)
+endif()
+set(_help_gen ${CMAKE_BINARY_DIR}/gen)
+add_custom_command(
+    OUTPUT ${_help_gen}/help_db_packed.h
+    COMMAND ${CMAKE_COMMAND} -E make_directory ${_help_gen}
+    COMMAND ${CMAKE_COMMAND} -E env python3 ${OS_ROOT}/tools_helppack.py
+            ${OS_ROOT}/shell/help_db.inc ${_help_detail} ${_help_gen}/help_db_packed.h
+    DEPENDS ${OS_ROOT}/shell/help_db.inc ${OS_ROOT}/tools_helppack.py)
+add_custom_target(help_db_packed DEPENDS ${_help_gen}/help_db_packed.h)
+add_dependencies(rpcortex_v2 help_db_packed)
+target_include_directories(rpcortex_v2 PRIVATE ${_help_gen} ${OS_ROOT}/uzlib)
+target_compile_definitions(rpcortex_v2 PRIVATE RPC_HELP_PACKED=1)
+if(NOT RPC_FW_STREAM_SOURCES)
+    target_sources(rpcortex_v2 PRIVATE ${OS_ROOT}/uzlib/tinflate.c)
+    set_property(SOURCE ${OS_ROOT}/uzlib/tinflate.c APPEND PROPERTY COMPILE_OPTIONS -Wno-sign-compare -Os)
+endif()
+
 # The USB serial buffers, raised from the SDK's 64 bytes.
 #
 # 64 is fine for typing and far too small for PASTING: a paste arrives as fast

@@ -258,6 +258,17 @@ FLAGS[ed25519_test]="$SSH_FLAGS"
 SRC[blechan_test]="$CORE/blechan.cpp $CORE/sha256.cpp $OUT/libmbed.a"
 FLAGS[blechan_test]="$SSH_FLAGS"
 NEEDS_MBED="ssh_test ssh_fuzz_test ed25519_test blechan_test"
+# help's packed records (tools_helppack.py): unpacked with the firmware's uzlib,
+# byte for byte the compiler's table, with and without the longer pages.
+python3 ../tools_helppack.py ../shell/help_db.inc 1 "$OUT/helppack1.h" kFullPacked
+python3 ../tools_helppack.py ../shell/help_db.inc 0 "$OUT/helppack0.h" kShortPacked
+# uzlib is C: compiled as C here, as the radio firmware's test does below.
+mkdir -p "$OUT/hp"
+for f in tinflate crc32 adler32; do
+    gcc -c -std=c99 -g -fsanitize=address,undefined -I../uzlib ../uzlib/$f.c -o "$OUT/hp/$f.o" 2>>"$OUT/hp/gen.out"
+done
+SRC[helppack_test]="$OUT/hp/tinflate.o $OUT/hp/crc32.o $OUT/hp/adler32.o"
+FLAGS[helppack_test]="-I$OUT -I../uzlib -I../shell"
 # Update channels (core/updchan): which release list a board follows.
 SRC[updchan_test]="$CORE/updchan.cpp"
 # Who a command runs as: a remote login carries its own user, so a guest logged
