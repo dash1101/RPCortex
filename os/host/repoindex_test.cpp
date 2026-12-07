@@ -257,6 +257,43 @@ int main(void) {
         ok(repo_find(j, n, "hello", &e) && repo_pick_build(&e, "armv6m", true, &b) &&
            !strcmp(b.target, "wasm") && !strcmp(b.url, e.url), "format 3: a WebAssembly-only app is its own build");
     }
+    // --- the format 3 index as make_index.py writes it ---------------------------
+    {
+        uint32_t len = 0;
+        char *j = slurp("fixtures/index-v3.json", &len);
+        ok(j != nullptr, "format 3: fixtures/index-v3.json is readable");
+        if (j) {
+            // Firmware before format 3 reads INDEX_MAX - 1 = 16383 bytes of it.
+            ok(len < 16383, "format 3: the whole index fits what older firmware reads");
+            struct V { int n, built, v8ok, v6ok, offered6; } v{};
+            repo_walk(j, len, [](void *ctx, const RepoEntry *e) {
+                V *x = (V *)ctx;
+                x->n++;
+                if (!e->builds[0]) return true;
+                x->built++;
+                RepoBuild b;
+                // An RP2350 takes the armv8m build, at <dir>/armv8m/<name>.app.
+                char want[REPO_URL_MAX];
+                snprintf(want, sizeof(want), "/armv8m/%s.app", e->name);
+                if (repo_pick_build(e, "armv8m", true, &b) && !strcmp(b.target, "armv8m") &&
+                    strstr(b.url, want) && strlen(b.sha256) == 64 && b.size > 0)
+                    x->v8ok++;
+                // An RP2040 is offered what it was before, and gets the entry's own.
+                bool offered = !strcmp(e->arch, "armv6m");
+                if (offered) {
+                    x->offered6++;
+                    if (repo_pick_build(e, "armv6m", true, &b) && !strcmp(b.url, e->url) &&
+                        !strcmp(b.sha256, e->sha256))
+                        x->v6ok++;
+                }
+                return true;
+            }, &v);
+            ok(v.n == 26, "format 3: every entry parses");
+            ok(v.built > 20 && v.v8ok == v.built, "format 3: every entry with builds gives an RP2350 its armv8m build");
+            ok(v.offered6 > 0 && v.v6ok == v.offered6, "format 3: an RP2040 gets the entry's own url and hash");
+            free(j);
+        }
+    }
     {
         // Malformed builds are skipped one at a time, never trusted.
         char j[700];
