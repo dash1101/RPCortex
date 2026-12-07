@@ -337,7 +337,10 @@ docs/DRIVERS.md has the design, and plug and play: `driver scan` and the `pnp` p
 memory from a 12 KB block that belongs to the current call and is given back
 when it returns, so nothing allocated in one command survives to the next. A
 task the package spawns is placed in the same sandbox, with a block of its own
-for as long as it runs. `static` variables are part of the package's own
+for as long as it runs. A package that never calls `fw_malloc` says so with
+`RPC_APP_F_NO_HEAP` in its header (firmware after v2.0.884) and gets a token block
+instead, 12 KB less for every command and every task of it that is running.
+`static` variables are part of the package's own
 writable half and stay for as long as it is loaded, which is not for ever (next
 rule). With no `operator new`, objects are constructed in place
 (`new (buffer) T()`) in static storage.

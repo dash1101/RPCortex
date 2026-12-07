@@ -845,7 +845,7 @@ static void service_hook(void *ctx) {
     TnEngine *e = (TnEngine *)ctx;
     if (e->servicing || !e->service_cb) return;
     uint32_t t = fw_millis();
-    if (e->last_service && t - e->last_service > e->gap_max) e->gap_max = t - e->last_service;
+    if (e->last_service && t - e->last_service > e->gap_max) { e->gap_max = t - e->last_service; e->gap_at = t; }
     e->servicing = true;
     e->service_cb(e->service_ctx);
     e->servicing = false;

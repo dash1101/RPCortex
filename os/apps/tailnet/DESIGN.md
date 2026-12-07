@@ -179,32 +179,63 @@ package stays loaded while a task it started is running.
 
 ## Memory and flash
 
-Measured on a Pico 2 W (firmware build 869, December 2026), at its console:
+Measured on a Pico 2 W at its console, on tailscale.com (a TLS relay connection,
+nine peers in the map), right after a restart (224 KB free, the largest block
+192 KB). Version 0.1 is the first release; 0.2 came out of measuring it:
 
-| | Free | Largest block |
+| | 0.1 | 0.2 |
 |---|---|---|
-| Idle, tailnet not loaded | 232 KB | 200 KB |
-| Node running, local Headscale (relay over plain HTTP) | 96 KB | 60 KB |
-| ... with an SSH session to it over the relay | 102 KB | 57 KB |
-| Node running on tailscale.com: TLS relay connection, 9 peers in the map | 87 KB | 41 KB |
+| Free with the node running | 79 KB | 110 KB |
+| Largest free block | 34 KB | 76 KB |
+| What the node holds | 145 KB | 114 KB |
 
-Where the 136 KB goes on the Headscale line: the package, 45 KB of code and 55 KB of
-data (its tables and buffers are static: the map, 32 peers, 8 WireGuard sessions,
-the control connection's two 4 KB record buffers); the node's task, 8 KB of its own
-plus the 8 KB every package call may use; the tunnel's queue in the firmware, 8
-packets of 1280 bytes; the rest is lwIP's connections. The TLS connection to a
-tailscale.com relay adds about 10 KB once its handshake is over. The package is
-built PIC, so on a board whose flash slot is free (no Nova D1) its code runs from
-flash and the figures above improve by 45 KB.
+Where the 114 KB goes in 0.2:
+
+| | KB |
+|---|---|
+| Package code, in RAM (Nova D1 holds the board's one flash slot) | 48.6 |
+| Package static data: the map (32 peers, 40 relay regions, the filter), 8 WireGuard sessions, path state for 8 active peers, the control connection's 4 KB receive record | 38.2 |
+| The node's task: its sandbox stack (3 KB of its own and the 8 KB every package call may use; 5 KB used at the deepest) and the task's own 2 KB | 13.3 |
+| The tunnel's queue in the firmware (packets at their own length) | 6 |
+| The UDP socket's queue in the firmware | 4 |
+| The rest: TLS state on the heap (its record buffers are lwIP's, reserved at build time), lwIP's connections | about 4 |
+
+What 0.1 spent that 0.2 does not: a 12 KB sandbox heap the node never used
+(`RPC_APP_F_NO_HEAP`), 5 KB of stack it never reached, 17 KB of static data (path
+state for every peer in the map instead of the ones being talked to, a 4 KB send
+record for requests under 1 KB, the register answer and three request bodies kept
+whole, a 1.7 KB relay copy buffer), and 4 KB of tunnel queue spent on ACKs in
+MTU-sized slots.
+
+**Running from flash.** The board's one package slot is 256 KB and Nova D1 uses
+about 220 KB of it (190 KB of code, 7 KB of data initialisers and its relocation
+recipes), which leaves under 40 KB; tailnet's read-only half is about 52 KB with
+its header and recipes. Two packages in one slot would not fit today, and a
+bigger package region would move the start of the filesystem, which erases it.
+On a board without Nova D1 the slot is free and the 48 KB of code is not in RAM.
 
 The cryptography, measured on the board with `tailnet bench` (Cortex-M0+ code
-under the sandbox, as every package runs): X25519 110 ms, ChaCha20-Poly1305 965
-KB/s on 1400-byte packets, BLAKE2s 1138 KB/s. A WireGuard handshake is four X25519
-operations on each side, so about half a second, once every two minutes per active
-peer; the data path is far faster than the Wi-Fi link it rides on.
+under the sandbox, as every package runs): X25519 115 ms, ChaCha20-Poly1305 970
+KB/s on 1400-byte packets, BLAKE2s 1170 KB/s. The same source compiled for the
+Cortex-M33 (a scratch firmware build on a Pico 2): X25519 31 ms at -Os and 23 ms at
+-O2, ChaCha20-Poly1305 2.7 and 3.2 MB/s, BLAKE2s 1.4 and 1.6 MB/s; `tn_mul.h` lowers
+to UMULL there, so a package built for v8-M gets this with no change to the source.
 
-Firmware flash for the new calls (`shell/netpkg.cpp`): 4.1 KB of code and 505
-bytes of static RAM on the Pico 2 W (23 KB left in its 1020 KB slot). The Pico W
+A handshake message needs two to four X25519s, half a second at worst on the M0+.
+The node does not stop for it: the static-static one is kept per peer, the
+ephemeral key is made while the tunnel is quiet, and X25519 calls a hook sixteen
+times per operation through which the node moves the data packets waiting on the
+UDP socket and the tunnel (`tn_x25519_yield`). Measured over the LAN to the
+official client, a ping every 0.2 s for five minutes, two rekeys included: 0
+lost, median 3.5 ms, worst 17.5 ms (0.1: a ping a second, median 4.6 ms, worst
+567 ms, the rekeys).
+
+SSH through the tunnel, 1 MB from the board after the login: 150 KB/s, against 216
+KB/s for the same SSH over the LAN; the board's own SSH cipher is most of the
+time, ChaCha20-Poly1305 on the M0+ the rest.
+
+Firmware flash for the new calls (`shell/netpkg.cpp`): about 4.5 KB of code and
+500 bytes of static RAM on the Pico 2 W (24 KB left in its 1020 KB slot). The Pico W
 leaves the `tunnel` feature out of its standard image (7 KB left); `--with tunnel` builds
 and leaves 2 KB.
 The Pico and Pico 2 carry only the stand-ins.
@@ -224,7 +255,8 @@ The Pico and Pico 2 carry only the stand-ins.
 
 ```
 sudo tailnet up --authkey <key> [--login-server <url>] [--hostname <name>]
-tailnet status          this node, the control connection, DERP, each peer and its path
+tailnet status [-v]     this node, the control connection, DERP, each peer and its path;
+                        -v: memory as it came up, handshakes, drops by reason, slow turns
 tailnet ip              this node's tailnet address
 tailnet ping <ip|name>  an ICMP echo through the tunnel, and the path it took
 tailnet bench           how fast this board does the cryptography

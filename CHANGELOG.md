@@ -33,6 +33,13 @@ Summary: Packages built for each kind of Pico from one source, twice as fast or 
 - Rebuilding one package is faster: its files compile side by side (Nova D1 15.8 s to 9.1 s, the wasm runtime 8.6 s to 4.0 s).
 - A swap file with nothing in it no longer holds its 8 KB cache in RAM; the cache is taken when a package first puts something in it, and given back when the last block goes.
 - A package's own memory requests on a Pico and Pico W (where packages are not sandboxed) now make room before failing, as the OS's own requests do: idle packages are unloaded and caches dropped first.
+- `tailnet status -v` says where the node's memory went as it came up, how many handshakes it did and the slowest, what it dropped and why, and the slowest turns of its loop; `net` lists the UDP sockets, TLS connections and tunnel packages have open and what each had to drop.
+- Packages that never call `fw_malloc` can say so with `RPC_APP_F_NO_HEAP` and get a token sandbox heap instead of 12 KB for every command and task of theirs that is running.
+
+
+- `tailnet` 0.2 holds 114 KB instead of 145 KB on a Pico 2 W on tailscale.com, and leaves a 76 KB free block instead of 34 KB, so it loads again on a board that is in use (it was refused at 97 KB free).
+- `tailnet` keeps packets moving while it does a WireGuard handshake. A rekey used to stop the tunnel for up to half a second every two minutes (worst ping 567 ms); five minutes of pings every 0.2 s now: none lost, worst 17.5 ms.
+- A package's UDP sockets and tunnel are read without entering the network stack, and datagrams no longer hold lwIP's receive buffers while they wait.
 
 ### Fixed
 

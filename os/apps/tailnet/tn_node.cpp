@@ -135,6 +135,12 @@ static void tai_start(TnNode *n) {
 // behind it.
 static void took(TnNode *n, const char *what, uint32_t since) {
     uint32_t d = now() - since;
+    if (d > 50 && n->phase == TNP_RUNNING) {
+        auto &r = n->slow[n->nslow % 6];
+        r.at = now(); r.ms = d;
+        snprintf(r.what, sizeof r.what, "%s", what);
+        n->nslow++;
+    }
     if (d <= n->loop_max_ms) return;
     n->loop_max_ms = d;
     n->loop_max_at = now();

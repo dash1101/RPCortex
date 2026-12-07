@@ -124,7 +124,7 @@ struct TnEngine {
     void     *service_ctx;
     bool      servicing;
     uint32_t  drop_busy;               // a handshake or disco message arriving meanwhile
-    uint32_t  last_service, gap_max;   // the longest the data path was not served
+    uint32_t  last_service, gap_max, gap_at;   // the longest the data path was not served
     char      last_err[80];
     char      last_refused[48];        // the last packet the filter dropped, for `status`
 };

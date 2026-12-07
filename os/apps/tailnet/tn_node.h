@@ -34,6 +34,10 @@ struct TnNode {
     uint32_t  heap_before, heap_up, heap_relay;
     uint32_t  loop_max_ms, loop_max_at;
     char      loop_max_what[16];
+    // The last few turns over 50 ms once the node was up, with where the time
+    // went: the place to look when a ping is slow.
+    struct { uint32_t at, ms; char what[12]; } slow[6];
+    uint8_t   nslow;
 };
 
 // Read the state file. 0, or -1 when there is none (never registered).
