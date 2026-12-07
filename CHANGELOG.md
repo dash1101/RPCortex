@@ -76,6 +76,8 @@ Summary: Packages built for each kind of Pico from one source, twice as fast or 
 
 ### Known issues
 
+- On a Pico W, an HTTPS request made from inside a package can fail with "not enough memory" while that package and a link session from a computer are both loaded: during `selftest` the largest free block is about 17 KB. Built-in commands are not affected: `update check`, `pkg update` and `pkg install` work over Wi-Fi and through the computer. This is a regression from 2.0.884 and the next build addresses it.
+
 - Switching to an image of the same build on a Pico 2 or Pico 2 W (the usual `features add`) cannot fall back by itself: the boot ROM clears the copy it leaves. A later build keeps the old one, as updates do. docs/FEATURES.md has the two ways to close this.
 - Installing an armv8m build by name from the repository, and a fat package or an armv8m build refused on a Pico or Pico W board, have been run on the computer only so far; fat packages, the armv8m builds (Nova D1 from the flash slot included) and the FPU check have run on a Pico 2.
 - `run x.app` does not take a fat package; install it with `pkg install`.
