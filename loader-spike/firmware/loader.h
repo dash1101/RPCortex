@@ -44,6 +44,10 @@ enum LoadResult {
     // the device could hold, or an alignment that is not a power of two. Both
     // numbers come from the package, and added up in 32 bits they wrap.
     LOAD_ERR_BAD_SECTION,
+    // Built for a processor this board is not: an armv8m (RP2350) build on an
+    // RP2040, or a target this firmware does not know (RPC_APP_TARGET_* in the
+    // header's flags). Refused from the header, before any of it is read.
+    LOAD_ERR_WRONG_TARGET,
 };
 
 // Sections in one .app, not bytes. Every function and every data item gets its
@@ -137,6 +141,10 @@ enum LoaderVeneerMode {
     LOADER_VENEER_SVC,
 };
 void loader_set_veneer_mode(LoaderVeneerMode m);
+// Whether armv8m builds are accepted: true on an RP2350, false on an RP2040.
+// The default comes from the chip the loader is compiled for; the setter is for
+// the host tests, which play both.
+void loader_set_armv8m(bool ok);
 LoaderVeneerMode loader_veneer_mode(void);
 
 // The two fixed gates, once an app is loaded in SVC mode. Both are zero in

@@ -2832,6 +2832,23 @@ static const char *missing_from(const char *dir) {
     return nullptr;
 }
 
+// app_peek on a file, the way pkg install asks before anything else.
+static LoadResult peek_file(const char *path, RpcAppHeader *h) {
+    FILE *f = fopen(path, "rb");
+    if (!f) return LOAD_ERR_READ;
+    static uint8_t buf[400 * 1024];
+    size_t n = fread(buf, 1, sizeof(buf), f);
+    fclose(f);
+    static size_t have;
+    have = n;
+    AppSource src{buf, [](void *ctx, uint32_t off, void *dst, uint32_t len) -> int {
+        if ((size_t)off + len > have) return -1;
+        memcpy(dst, (uint8_t *)ctx + off, len);
+        return (int)len;
+    }, (uint32_t)n};
+    return app_peek(src, h);
+}
+
 int main(int argc, char **argv) {
     // Run BEFORE the built-artifact gate below, which `return`s early when this
     // suite has nothing built to load against (task #101). The misalign fixture
@@ -3011,6 +3028,44 @@ int main(int argc, char **argv) {
         // And every PIC package a third way: installed to a flash slot and loaded
         // from it, which is the whole of task #93 stage 3.
         for (int i = 0; i < napps; i++) if (is_pic(kApps[i])) fails += check_pic(kApps[i]);
+
+        // THE ARMV8M BUILDS (apps/armv8m/, tools/pkgbuild.py), all three ways
+        // again. Thumb-2 brings relocations the armv6m builds never had
+        // (R_ARM_THM_JUMP24 for every tail call), on the copy path, behind
+        // the sandbox's veneers and from a flash slot. Every package must be
+        // there: a build directory with the armv6m builds and not these is
+        // half a build, and passing over it would check half of what this says.
+        char v8dir[80];
+        snprintf(v8dir, sizeof(v8dir), "%s/armv8m", dir);
+        if (const char *miss = missing_from(v8dir)) {
+            printf("  FAIL %s has no %s.app: every package is built for armv8m too\n",
+                   v8dir, miss);
+            fails++;
+        } else {
+            static char v8[kNApps][80];
+            for (int i = 0; i < napps; i++)
+                snprintf(v8[i], sizeof(v8[0]), "%s/%s.app", v8dir, kNames[i]);
+            int before = g_loaded;
+            for (int i = 0; i < napps; i++) fails += load_one(v8[i]);
+            for (int i = 0; i < napps; i++) fails += load_svc(v8[i]);
+            for (int i = 0; i < napps; i++) if (is_pic(v8[i])) fails += check_pic(v8[i]);
+            printf("  armv8m: %d loaded from %s\n", g_loaded - before, v8dir);
+
+            // And the RP2040's answer to one: refused from its header, before
+            // any of it is read, while the armv6m build of the same package
+            // still loads.
+            loader_set_armv8m(false);
+            for (int i = 0; i < napps; i++) {
+                RpcAppHeader h;
+                LoadResult r8 = peek_file(v8[i], &h), r6 = peek_file(kApps[i], &h);
+                if (r8 != LOAD_ERR_WRONG_TARGET || r6 != LOAD_OK) {
+                    printf("  FAIL on an RP2040, %s peeks as \"%s\" and its armv6m build as \"%s\"\n",
+                           v8[i], load_result_str(r8), load_result_str(r6));
+                    fails++;
+                }
+            }
+            loader_set_armv8m(true);
+        }
     }
     // Loading nothing is a failure, not a pass. These paths are relative to this
     // directory, so running from anywhere else — or a change to where the build

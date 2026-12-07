@@ -140,8 +140,12 @@ if out.returncode != 0:
 needed = [l.split()[-1] for l in out.stdout.splitlines() if l.strip().startswith('U')]
 
 src = open(api_cpp).read()
-# The table is a list of SYM(name) entries; anything commented out does not count.
 exported = set()
+if api_cpp.endswith('.txt'):
+    # os/abi_symbols.txt, one name a line: what tools/pkgbuild.py passes when it
+    # builds a package against a checkout without the firmware's sources.
+    exported = {l.strip() for l in src.splitlines() if l.strip() and not l.startswith('#')}
+# The table is a list of SYM(name) entries; anything commented out does not count.
 for line in src.splitlines():
     if line.strip().startswith('//'):
         continue

@@ -90,6 +90,7 @@ add_executable(rpcortex_v2
     ${OS_ROOT}/kernel/kernel.cpp
     ${OS_ROOT}/core/path.cpp
     ${OS_ROOT}/core/repoindex.cpp
+    ${OS_ROOT}/core/fatapp.cpp
     ${OS_ROOT}/core/preempt.cpp
     ${OS_ROOT}/core/excframe.cpp
     ${OS_ROOT}/core/tui.cpp
@@ -387,7 +388,7 @@ if(RPC_COLD_SIZE AND CMAKE_BUILD_TYPE STREQUAL "Release")
     set(RPC_COLD_CORE
         ${OS_ROOT}/core/fat12.cpp ${OS_ROOT}/core/fatview.cpp ${OS_ROOT}/core/fatro.cpp
         ${OS_ROOT}/core/rps.cpp ${OS_ROOT}/core/repoindex.cpp ${OS_ROOT}/core/pkgindex.cpp
-        ${OS_ROOT}/core/wasmcheck.cpp ${OS_ROOT}/core/iostat.cpp
+        ${OS_ROOT}/core/fatapp.cpp ${OS_ROOT}/core/wasmcheck.cpp ${OS_ROOT}/core/iostat.cpp
         ${OS_ROOT}/core/vterm.cpp ${OS_ROOT}/core/tabbar.cpp ${OS_ROOT}/core/scrollback.cpp
         ${OS_ROOT}/core/ducky.cpp ${OS_ROOT}/core/users.cpp
         ${OS_ROOT}/core/sudo.cpp ${OS_ROOT}/core/perms.cpp
@@ -882,7 +883,8 @@ target_compile_definitions(rpcortex_v2 PRIVATE
 # repository did not serve, and the install failed its checksum.
 # tools_stock_index.py explains, and minifies it (a sixth of it was whitespace).
 set(STOCK_REPO ${OS_ROOT}/../../RPCortex-repo)
-set(STOCK_DEPS ${OS_ROOT}/stock_index.json ${OS_ROOT}/tools_stock_index.py)
+set(STOCK_DEPS ${OS_ROOT}/stock_index.json ${OS_ROOT}/tools_stock_index.py
+               ${OS_ROOT}/../tools/fatapp.py)
 foreach(f .git/FETCH_HEAD .git/refs/remotes/origin/main .git/packed-refs)
     if(EXISTS ${STOCK_REPO}/${f})
         list(APPEND STOCK_DEPS ${STOCK_REPO}/${f})
@@ -892,6 +894,7 @@ add_custom_command(
     OUTPUT ${CMAKE_BINARY_DIR}/stock_index.json
     COMMAND python3 ${OS_ROOT}/tools_stock_index.py
             ${STOCK_REPO} ${OS_ROOT}/stock_index.json ${CMAKE_BINARY_DIR}/stock_index.json
+            $<IF:$<BOOL:${PICO_RP2040}>,armv6m,armv8m>
     DEPENDS ${STOCK_DEPS}
 )
 add_custom_command(
@@ -1276,60 +1279,58 @@ if(PICO_RP2350)
 endif()
 
 # --- apps (relocatable objects, never linked) ------------------------------
-# Packages are built for cortex-m0plus REGARDLESS of the board being built.
+# Every package is built for every target in tools/pkgbuild.py's TARGETS: armv6m
+# (Cortex-M0+, runs on every Pico) and armv8m (Cortex-M33, the RP2350 boards,
+# with Thumb-2, hardware divide and the FPU), plus a fat file holding both
+# (tools/fatapp.py). tools/pkgbuild.py is the one description of how: the flags,
+# the partial link, the checks and the packing. This calls it once per target, as
+# separate make jobs, so the second target costs build time only where a core
+# was idle anyway.
 #
-# ARMv6-M is a strict subset of ARMv8-M Mainline, so an M0+ binary runs on an
-# M33 — the reverse is not true. Building per-architecture would mean two
-# packages per release in the repository, two things to get wrong at install
-# time, and a wrong-arch package that hard-faults rather than failing cleanly.
-# One portable binary costs a little speed on the RP2350 and removes that whole
-# category. The relocation types GCC emits are identical for both targets
-# (R_ARM_ABS32, R_ARM_THM_CALL, R_ARM_THM_JUMP24), which is what makes this safe
-# for the loader.
-# -fno-jump-tables is not a tuning choice. GCC compiles a large switch into a
-# jump table on Thumb-1 and calls a libgcc helper (__gnu_thumb1_case_sqi) to
-# index it — a symbol the firmware does not export and should not have to.
-# Exporting compiler internals would make the ABI depend on which compiler built
-# the package; refusing jump tables keeps a package's dependencies to the fw_*
-# surface and nothing else. A branch chain costs a few instructions in code that
-# is waiting on a keypress anyway.
+#   apps/<name>.app          armv6m: where every package has always been, and
+#                            byte for byte what it always was. What the host
+#                            tests, devpkgs and the RP2040 boards use.
+#   apps/armv8m/<name>.app   armv8m
+#   apps/fat/<name>.app      both, for `pkg install` / `rpc install` on any board
+#   <each>.dbg               the same object with its names, for objdump
 #
-# NO -ffunction-sections / -fdata-sections, and that is the opposite of the usual
-# advice for a reason: they exist so a LINKER can discard what nothing reaches,
-# and a package is never linked. All they do here is put every function and every
-# string in a section of its own — which the loader then has to map, relocate and
-# account for individually.
+# The loader refuses an armv8m build on an RP2040 (from its header), and firmware
+# from before API 1.34 refuses one as too new (rpc_app.h).
 #
-# Measured on httpd: 83 sections with them, 13 without, and the object drops from
-# 20144 to 13808 bytes. LOADER_MAX_SECTIONS is 128, so they were a ceiling on how
-# large a package could be at all — around a thousand lines — for no benefit
-# whatsoever. W^X is unaffected: the merged .rodata is still flagged A, not WA,
-# so the loader's SHF_WRITE sort still puts it on the read-only side.
-#
-# Built for cortex-m0plus (ARMv6-M) deliberately: ARMv8-M Baseline is a superset,
-# so one binary serves the RP2040 and RP2350 boards alike.
-set(APP_FLAGS -mthumb -mcpu=cortex-m0plus -Os -std=c++17
-    -fno-exceptions -fno-rtti -fno-common -fno-jump-tables
-    -fno-use-cxa-atexit -I${OS_ROOT}/include)
+# Why the flags are what they are: -fno-jump-tables (a Thumb-1 switch table calls
+# a libgcc helper the firmware does not export, and a Thumb-2 one is data inline in
+# the code that pkgcheck would read as instructions); no -ffunction-sections or
+# -fdata-sections unless GC (they exist so a LINKER can discard what nothing
+# reaches, and a package is never linked: on httpd they meant 83 sections instead
+# of 13 and 20144 bytes instead of 13808, against the loader's 128-section limit).
+# Several source files are compiled separately and PARTIALLY linked (`ld -r`) with
+# --force-group-allocation and apps_partial.ld, which together keep a C++
+# package's section count flat however many classes it gains (apps_partial.ld
+# says why).
+execute_process(COMMAND python3 ${OS_ROOT}/../tools/pkgbuild.py targets
+                OUTPUT_VARIABLE RPC_APP_TARGETS OUTPUT_STRIP_TRAILING_WHITESPACE
+                RESULT_VARIABLE rpc_targets_rc)
+if(NOT rpc_targets_rc EQUAL 0)
+    message(FATAL_ERROR "tools/pkgbuild.py targets failed")
+endif()
+string(REPLACE "\n" ";" RPC_APP_TARGETS "${RPC_APP_TARGETS}")
+# Where a board's own packages are, for anything baked into its image.
+if(PICO_RP2040)
+    set(RPC_NATIVE_TARGET armv6m)
+else()
+    set(RPC_NATIVE_TARGET armv8m)
+endif()
 
-# A package may be one .cpp or many.
-#
-# One file compiles straight to the .app, as it always did. Several are compiled
-# separately and then PARTIALLY linked (`ld -r`) into a single relocatable object
-# — which is still ET_REL, still carries only the three relocation types the
-# loader handles, and looks to it exactly like a big single-file package.
-#
-# This exists because Nova D1 is not going to be one file, and the alternative —
-# a unity build stitched together with #include of .cpp files — hides the
-# dependency graph the layer rule depends on being visible.
-# rpc_add_app(name [PIC] [GC] [C_SOURCES ...] [FLAGS ...])
+# rpc_add_app(name [PIC] [GC] [TARGETS t...] [C_SOURCES ...] [FLAGS ...] [FAST ...])
 #
 # PIC opts one package into position-independent code: .text and .rodata carry no
-# absolute address, so they can eventually run from flash and only .data/.bss plus
-# a GOT stay resident. It is OPT-IN per package on purpose while it is proven —
-# the default path stays byte-for-byte what it was, so a PIC package and a plain
-# one can be compared side by side. See notes/xip-packages.md and the GOT handling
-# in loader-spike/firmware/loader.cpp.
+# absolute address, so they can run from the RP2350's flash slot and only
+# .data/.bss plus a GOT stay resident. See notes/xip-packages.md and the GOT
+# handling in loader-spike/firmware/loader.cpp.
+#
+# TARGETS limits the package to some of the targets (an opt-out; the default is
+# all of them). The armv6m build is kept whatever is listed, because everything
+# above expects apps/<name>.app.
 #
 # The other four are for a package built around somebody else's C library (the
 # wasm package and WAMR, so far):
@@ -1347,120 +1348,93 @@ set(APP_FLAGS -mthumb -mcpu=cortex-m0plus -Os -std=c++17
 #                       into four sections as usual. Worth it only for a package
 #                       that carries a library it uses part of: WAMR loses 14 KB.
 function(rpc_add_app name)
-    cmake_parse_arguments(ARG "PIC;GC" "" "C_SOURCES;FLAGS;FAST" ${ARGN})
+    cmake_parse_arguments(ARG "PIC;GC" "" "C_SOURCES;FLAGS;FAST;TARGETS" ${ARGN})
     file(GLOB app_srcs CONFIGURE_DEPENDS ${OS_ROOT}/apps/${name}/*.cpp)
     # Its own headers too, or a change to one rebuilds nothing.
     file(GLOB_RECURSE app_hdrs CONFIGURE_DEPENDS ${OS_ROOT}/apps/${name}/*.h)
     if(NOT app_srcs)
         message(FATAL_ERROR "rpc_add_app(${name}): no .cpp files in apps/${name}/")
     endif()
+    list(SORT app_srcs)
 
-    set(this_flags ${APP_FLAGS})
-    set(this_cflags -mthumb -mcpu=cortex-m0plus -Os -std=gnu11 -fno-common
-                    -fno-jump-tables -I${OS_ROOT}/include)
+    set(targets ${RPC_APP_TARGETS})
+    if(ARG_TARGETS)
+        set(targets armv6m)
+        foreach(t ${ARG_TARGETS})
+            if(NOT t IN_LIST RPC_APP_TARGETS)
+                message(FATAL_ERROR "rpc_add_app(${name}): unknown target ${t}")
+            endif()
+            if(NOT t STREQUAL armv6m)
+                list(APPEND targets ${t})
+            endif()
+        endforeach()
+    endif()
+
+    set(common --name ${name} --src ${app_srcs}
+               --cxx ${CMAKE_CXX_COMPILER} --cc ${CMAKE_C_COMPILER} --ld ${CMAKE_LINKER}
+               --nm ${CMAKE_NM} --objdump ${CMAKE_OBJDUMP} --objcopy ${CMAKE_OBJCOPY})
     if(ARG_PIC)
-        list(APPEND this_flags -fPIC -msingle-pic-base -mno-pic-data-is-text-relative)
+        list(APPEND common --pic)
     endif()
     if(ARG_GC)
-        list(APPEND this_flags -ffunction-sections -fdata-sections)
-        list(APPEND this_cflags -ffunction-sections -fdata-sections)
+        list(APPEND common --gc)
     endif()
-    list(APPEND this_flags ${ARG_FLAGS})
-    list(APPEND this_cflags ${ARG_FLAGS})
-
-    list(LENGTH app_srcs app_nsrc)
-    if(app_nsrc EQUAL 1 AND NOT ARG_C_SOURCES AND NOT ARG_GC)
-        set(app_build COMMAND ${CMAKE_CXX_COMPILER} ${this_flags}
-                              -c ${app_srcs} -o ${CMAKE_BINARY_DIR}/apps/${name}.app)
-    else()
-        # Compile each into apps/<name>.d/, then fold them into one object. The
-        # object list is built in the same order every time so the .app is
-        # reproducible rather than depending on the order the glob came back in.
-        list(SORT app_srcs)
-        set(app_build COMMAND ${CMAKE_COMMAND} -E make_directory
-                              ${CMAKE_BINARY_DIR}/apps/${name}.d)
-        set(app_objs "")
-        foreach(src ${app_srcs})
-            get_filename_component(stem ${src} NAME_WE)
-            set(obj ${CMAKE_BINARY_DIR}/apps/${name}.d/${stem}.o)
-            list(APPEND app_build COMMAND ${CMAKE_CXX_COMPILER} ${this_flags}
-                                          -c ${src} -o ${obj})
-            list(APPEND app_objs ${obj})
-        endforeach()
-        # C sources keep their directory in the object's name: a library has
-        # files of the same name in different directories.
+    if(ARG_C_SOURCES)
+        set(csrc "")
         foreach(src ${ARG_C_SOURCES})
             file(RELATIVE_PATH rel ${OS_ROOT} ${src})
-            string(REGEX REPLACE "[/.]" "_" stem ${rel})
-            set(obj ${CMAKE_BINARY_DIR}/apps/${name}.d/c_${stem}.o)
-            set(opt "")
-            if(src IN_LIST ARG_FAST)
-                set(opt -O2)
-            endif()
-            list(APPEND app_build COMMAND ${CMAKE_C_COMPILER} ${this_cflags} ${opt}
-                                          -c ${src} -o ${obj})
-            list(APPEND app_objs ${obj})
+            list(APPEND csrc "${src}=${rel}")
         endforeach()
-        if(ARG_GC)
-            set(gc_obj ${CMAKE_BINARY_DIR}/apps/${name}.d/gc.o)
-            list(APPEND app_build COMMAND ${CMAKE_LINKER} -r --gc-sections -u app_main
-                                          --force-group-allocation
-                                          -T ${OS_ROOT}/apps_gc.ld -o ${gc_obj} ${app_objs})
-            set(app_objs ${gc_obj})
-        endif()
-        # --force-group-allocation and the script are BOTH needed, and the
-        # reason is in apps_partial.ld: without them a C++ package grows two ELF
-        # sections per weak symbol and runs into the loader's limit of 128 long
-        # before it runs into anything else. Measured on the Nova D1 skeleton:
-        # 31 sections plain, 23 with the flag alone, 30 with the script alone,
-        # 14 with both — and flat from there however many classes it gains.
-        list(APPEND app_build COMMAND ${CMAKE_LINKER} -r --force-group-allocation
-                                      -T ${OS_ROOT}/apps_partial.ld
-                                      -o ${CMAKE_BINARY_DIR}/apps/${name}.app ${app_objs})
+        list(APPEND common --c-src ${csrc})
+    endif()
+    if(ARG_FAST)
+        list(APPEND common --fast ${ARG_FAST})
+    endif()
+    if(ARG_FLAGS)
+        set(fl "")
+        foreach(f ${ARG_FLAGS})
+            list(APPEND fl "=${f}")
+        endforeach()
+        list(APPEND common --flags ${fl})
+    endif()
+    # Files inside one package compile side by side too: Nova D1 is forty of them.
+    list(LENGTH app_srcs app_nsrc)
+    if(app_nsrc GREATER 1 OR ARG_C_SOURCES)
+        list(APPEND common --jobs 4)
     endif()
 
+    set(deps ${app_srcs} ${app_hdrs} ${ARG_C_SOURCES} ${OS_ROOT}/include/rpc_app.h
+             ${OS_ROOT}/api.cpp ${OS_ROOT}/tools_checkapp.py
+             ${OS_ROOT}/tools_checkuniq.py ${OS_ROOT}/tools_packapp.py
+             ${OS_ROOT}/../tools/pkgcheck.py ${OS_ROOT}/abi_symbols.txt
+             ${OS_ROOT}/../tools/pkgbuild.py ${OS_ROOT}/../tools/fatapp.py
+             ${OS_ROOT}/apps_partial.ld ${OS_ROOT}/apps_gc.ld)
+    set(slices "")
+    set(outs "")
+    foreach(t ${targets})
+        if(t STREQUAL armv6m)
+            set(out ${CMAKE_BINARY_DIR}/apps/${name}.app)
+            set(extra --checkuniq)
+        else()
+            set(out ${CMAKE_BINARY_DIR}/apps/${t}/${name}.app)
+            set(extra "")
+        endif()
+        add_custom_command(
+            OUTPUT ${out}
+            COMMAND python3 ${OS_ROOT}/../tools/pkgbuild.py build-target
+                    --target ${t} --out ${out} ${common} ${extra}
+            DEPENDS ${deps}
+            VERBATIM)
+        list(APPEND slices "${t}=${out}")
+        list(APPEND outs ${out})
+    endforeach()
+    set(fat ${CMAKE_BINARY_DIR}/apps/fat/${name}.app)
     add_custom_command(
-        OUTPUT ${CMAKE_BINARY_DIR}/apps/${name}.app
-        COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/apps
-        ${app_build}
-        # Check every symbol resolves NOW, not when someone loads it on a device.
-        # An unresolved symbol otherwise surfaces as a load failure naming a
-        # function the author never wrote. For a multi-file package this also
-        # catches the one a partial link cannot: a declaration nothing defines.
-        COMMAND ${CMAKE_COMMAND} -E env python3 ${OS_ROOT}/tools_checkapp.py
-                ${CMAKE_BINARY_DIR}/apps/${name}.app
-                ${OS_ROOT}/api.cpp
-                ${CMAKE_NM}
-        # And that no two of the package's files share a file-scope name.
-        # Separate translation units make that legal on the device and it is
-        # a redefinition in novagui_test, which compiles the whole package into
-        # one unit so it can drive the runner. Three separate merges have now
-        # produced one — g_out, DeviceScreen, shell_task, Pending — each time
-        # discovered as a wall of template errors in a harness nobody had run
-        # yet. Refused here instead, naming both files.
-        COMMAND ${CMAKE_COMMAND} -E env python3 ${OS_ROOT}/tools_checkuniq.py
-        # And that it reaches the hardware only through the ABI (tools/pkgcheck.py):
-        # no fixed peripheral, flash-controller or RAM addresses, no interrupt
-        # switching, nothing outside the symbol table. On an RP2040 a package runs
-        # with the OS's privileges, so this is the check that comes before a board
-        # stops; on the RP2350 the sandbox enforces it as well.
-        COMMAND ${CMAKE_COMMAND} -E env OBJDUMP=${CMAKE_OBJDUMP} python3
-                ${OS_ROOT}/../tools/pkgcheck.py --quiet ${CMAKE_BINARY_DIR}/apps/${name}.app
-        # Then make it smaller (tools_packapp.py has the detail): names the
-        # loader never reads are dropped, 18% of Nova D1. The full object stays
-        # beside it as <name>.dbg, for objdump and addr2line.
-        COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_BINARY_DIR}/apps/${name}.app
-                ${CMAKE_BINARY_DIR}/apps/${name}.dbg
-        COMMAND ${CMAKE_COMMAND} -E env python3 ${OS_ROOT}/tools_packapp.py
-                ${CMAKE_BINARY_DIR}/apps/${name}.dbg
-                ${CMAKE_BINARY_DIR}/apps/${name}.app
-                ${CMAKE_OBJCOPY}
-        DEPENDS ${app_srcs} ${app_hdrs} ${ARG_C_SOURCES} ${OS_ROOT}/include/rpc_app.h
-                ${OS_ROOT}/api.cpp ${OS_ROOT}/tools_checkapp.py
-                ${OS_ROOT}/tools_checkuniq.py ${OS_ROOT}/tools_packapp.py
-                ${OS_ROOT}/../tools/pkgcheck.py ${OS_ROOT}/abi_symbols.txt
+        OUTPUT ${fat}
+        COMMAND python3 ${OS_ROOT}/../tools/pkgbuild.py fat -o ${fat} ${slices}
+        DEPENDS ${outs} ${OS_ROOT}/../tools/pkgbuild.py ${OS_ROOT}/../tools/fatapp.py
         VERBATIM)
-    add_custom_target(app_${name} ALL DEPENDS ${CMAKE_BINARY_DIR}/apps/${name}.app)
+    add_custom_target(app_${name} ALL DEPENDS ${outs} ${fat})
 endfunction()
 
 rpc_add_app(calc)
@@ -1590,13 +1564,19 @@ rpc_add_app(novad1 PIC)
 
 if(RPC_DEV_PACKAGES)
     target_compile_definitions(rpcortex_v2 PRIVATE RPC_DEV_PACKAGES=1)
+    # The board's own build of each: armv8m on an RP2350.
+    if(RPC_NATIVE_TARGET STREQUAL armv6m)
+        set(devdir ${CMAKE_BINARY_DIR}/apps)
+    else()
+        set(devdir ${CMAKE_BINARY_DIR}/apps/${RPC_NATIVE_TARGET})
+    endif()
     foreach(devpkg bench stress probe havoc)
         add_custom_command(
             OUTPUT ${CMAKE_BINARY_DIR}/stock_${devpkg}.cpp
             COMMAND ${CMAKE_COMMAND} -E env python3 ${OS_ROOT}/tools_bin2c.py
-                    ${CMAKE_BINARY_DIR}/apps/${devpkg}.app
+                    ${devdir}/${devpkg}.app
                     ${CMAKE_BINARY_DIR}/stock_${devpkg}.cpp stock_${devpkg}
-            DEPENDS ${CMAKE_BINARY_DIR}/apps/${devpkg}.app ${OS_ROOT}/tools_bin2c.py
+            DEPENDS ${devdir}/${devpkg}.app ${OS_ROOT}/tools_bin2c.py
             VERBATIM)
         add_custom_target(stock_${devpkg}_src DEPENDS ${CMAKE_BINARY_DIR}/stock_${devpkg}.cpp)
         target_sources(rpcortex_v2 PRIVATE ${CMAKE_BINARY_DIR}/stock_${devpkg}.cpp)

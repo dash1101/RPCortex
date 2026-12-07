@@ -157,6 +157,7 @@ const char *load_result_str(LoadResult r) {
         case LOAD_ERR_TOO_MANY_SECTIONS: return "too many sections";
         case LOAD_ERR_SLOT_ALIGN:        return "the slot is not block-aligned";
         case LOAD_ERR_BAD_SECTION:       return "a section cannot be laid out";
+        case LOAD_ERR_WRONG_TARGET:      return "built for another processor";
         default:                         return "unknown error";
     }
 }
@@ -242,6 +243,28 @@ const char *load_result_str(LoadResult r) {
 static LoaderVeneerMode g_veneer_mode = LOADER_VENEER_DIRECT;
 
 void loader_set_veneer_mode(LoaderVeneerMode m) { g_veneer_mode = m; }
+
+// An armv8m build runs Thumb-2, divide and FPU instructions an RP2040 does not
+// have; loaded there it would fault on the first one, with nothing pointing at
+// the cause. ARMv8-M runs every armv6m build.
+#if defined(__ARM_ARCH_6M__) || PICO_RP2040
+static bool g_armv8m = false;
+#else
+static bool g_armv8m = true;
+#endif
+void loader_set_armv8m(bool ok) { g_armv8m = ok; }
+
+// The three header checks every path makes, in one place so they cannot drift:
+// what it is, the ABI it was built against, and the processor it was built for.
+static LoadResult header_check(const RpcAppHeader &h) {
+    if (h.magic != RPC_APP_MAGIC) return LOAD_ERR_BAD_MAGIC;
+    if (h.api_major != RPC_API_MAJOR || h.api_minor > RPC_API_MINOR)
+        return LOAD_ERR_API_MISMATCH;
+    uint32_t t = (h.flags & RPC_APP_TARGET_MASK) >> RPC_APP_TARGET_SHIFT;
+    if (t != RPC_APP_TARGET_ARMV6M && !(t == RPC_APP_TARGET_ARMV8M && g_armv8m))
+        return LOAD_ERR_WRONG_TARGET;
+    return LOAD_OK;
+}
 LoaderVeneerMode loader_veneer_mode(void) { return g_veneer_mode; }
 
 // Write the two fixed gates at the start of the pool. Called once, before any
@@ -531,10 +554,7 @@ LoadResult app_peek(const AppSource &src, RpcAppHeader *out) {
     bool ok = read_exact(src, sh[hdr_idx].sh_offset, out, sizeof(RpcAppHeader));
     free(names);
     if (!ok) return LOAD_ERR_READ;
-    if (out->magic != RPC_APP_MAGIC) return LOAD_ERR_BAD_MAGIC;
-    if (out->api_major != RPC_API_MAJOR || out->api_minor > RPC_API_MINOR)
-        return LOAD_ERR_API_MISMATCH;
-    return LOAD_OK;
+    return header_check(*out);
 }
 
 LoadResult app_load(const AppSource &src, LoadedApp *out) {
@@ -591,12 +611,7 @@ LoadResult app_load(const AppSource &src, LoadedApp *out) {
         free(names);
         return LOAD_ERR_READ;
     }
-    if (out->header.magic != RPC_APP_MAGIC) { free(names); return LOAD_ERR_BAD_MAGIC; }
-    if (out->header.api_major != RPC_API_MAJOR ||
-        out->header.api_minor >  RPC_API_MINOR) {
-        free(names);
-        return LOAD_ERR_API_MISMATCH;
-    }
+    if (LoadResult hrc = header_check(out->header)) { free(names); return hrc; }
 
     // Streamed the same way in the pre-scan below and the relocation pass proper,
     // so it is declared once here. Static rather than on the stack for the reason
@@ -1584,10 +1599,7 @@ LoadResult app_pic_install(const AppSource &src, SlotWrite sink, void *sink_ctx,
     if (!read_exact(src, sh[hdr_idx].sh_offset, &hdr, sizeof(hdr))) {
         pic_free(names); return LOAD_ERR_READ;
     }
-    if (hdr.magic != RPC_APP_MAGIC) { pic_free(names); return LOAD_ERR_BAD_MAGIC; }
-    if (hdr.api_major != RPC_API_MAJOR || hdr.api_minor > RPC_API_MINOR) {
-        pic_free(names); return LOAD_ERR_API_MISMATCH;
-    }
+    if (LoadResult hrc = header_check(hdr)) { pic_free(names); return hrc; }
     m->header    = hdr;              // carried whole: name and version, not just the ABI
     m->api_major = hdr.api_major;
     m->api_minor = hdr.api_minor;

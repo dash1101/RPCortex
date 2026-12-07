@@ -20,10 +20,17 @@ extern "C" {
 #endif
 
 // MAJOR: a symbol removed or changed — older-major apps refused.
-// MINOR: a symbol added — older-minor apps still run (everything they want is
-//        present); newer-minor apps refused (they may want something absent).
+// MINOR: a symbol added, or something a package may now rely on — older-minor
+//        apps still run (everything they want is present); newer-minor apps
+//        refused (they may want something absent).
+//
+// 1.34 added no symbol. It is the firmware that runs armv8m builds (below): the
+// RP2350 keeps each task's floating-point registers across a task switch, and
+// the loader reads the target from the header. A package built for armv8m is
+// therefore stamped 1.34 or later, and older firmware refuses it as too new
+// instead of running code it was never checked against.
 #define RPC_API_MAJOR 1
-#define RPC_API_MINOR 33
+#define RPC_API_MINOR 34
 
 typedef struct {
     uint32_t magic;          // RPC_APP_MAGIC
@@ -54,19 +61,50 @@ typedef struct {
 
 #define RPC_APP_MAGIC 0x52504341u   // 'RPCA'
 
+// --- the processor a package was built for (API 1.34) -----------------------
+//
+// Bits 16-19 of the flags. Nobody writes them: the macros below set them from
+// the compiler that builds the package, so a build for each target carries its
+// own and cannot claim another.
+//
+//   0  armv6m   Cortex-M0+ (RP2040). Runs on every Pico, since ARMv8-M is a
+//               superset; every package built before 1.34 is this.
+//   1  armv8m   Cortex-M33 (RP2350): Thumb-2, hardware divide, the DSP
+//               instructions and the single-precision FPU (softfp, so every
+//               call still passes floats in core registers, as the firmware
+//               does). Refused by an RP2040.
+//
+// Anything else is refused everywhere, as is any other ARM architecture at
+// compile time: the firmware has never been checked against it.
+#define RPC_APP_TARGET_SHIFT  16
+#define RPC_APP_TARGET_MASK   (0xfu << RPC_APP_TARGET_SHIFT)
+#define RPC_APP_TARGET_ARMV6M 0u
+#define RPC_APP_TARGET_ARMV8M 1u
+#if defined(__ARM_ARCH_8M_MAIN__)
+  #define RPC_APP_TARGET_BITS (RPC_APP_TARGET_ARMV8M << RPC_APP_TARGET_SHIFT)
+#elif defined(__ARM_ARCH_6M__) || !defined(__arm__)
+  // armv6m, and anything that is not ARM at all: the host tests compile
+  // packages for the computer they run on.
+  #define RPC_APP_TARGET_BITS (RPC_APP_TARGET_ARMV6M << RPC_APP_TARGET_SHIFT)
+#else
+  #error "RPCortex packages are built for armv6m (cortex-m0plus) or armv8m (cortex-m33)"
+#endif
+
 // RPC_APP(name) defaults the version to "1.0"; RPC_APP_VER names it explicitly.
 // The version travels IN the app, the way v1's pkg.ver lived in package.cfg, so
 // the package manager reads it from the header rather than being told separately.
 #define RPC_APP_VER(appname, ver)                                             \
     __attribute__((section(".rpc_app_header"), used))                         \
     const RpcAppHeader rpc_app_header = {                                     \
-        RPC_APP_MAGIC, RPC_API_MAJOR, RPC_API_MINOR, appname, ver, 0           \
+        RPC_APP_MAGIC, RPC_API_MAJOR, RPC_API_MINOR, appname, ver,             \
+        RPC_APP_TARGET_BITS                                                   \
     }
 #define RPC_APP(appname) RPC_APP_VER(appname, "1.0")
 #define RPC_APP_VER_FLAGS(appname, ver, fl)                                   \
     __attribute__((section(".rpc_app_header"), used))                         \
     const RpcAppHeader rpc_app_header = {                                     \
-        RPC_APP_MAGIC, RPC_API_MAJOR, RPC_API_MINOR, appname, ver, (fl)        \
+        RPC_APP_MAGIC, RPC_API_MAJOR, RPC_API_MINOR, appname, ver,             \
+        ((fl) & ~RPC_APP_TARGET_MASK) | RPC_APP_TARGET_BITS                   \
     }
 
 // --- the TUI (API 1.4) ------------------------------------------------------

@@ -222,7 +222,7 @@ static bool slot_sink(void *ctx, uint32_t off, const void *data, uint32_t len) {
     return true;
 }
 
-static bool in_range(LoadResult r) { return r >= LOAD_OK && r <= LOAD_ERR_BAD_SECTION; }
+static bool in_range(LoadResult r) { return r >= LOAD_OK && r <= LOAD_ERR_WRONG_TARGET; }
 
 static Bytes read_file(const std::string &path) {
     Bytes b;

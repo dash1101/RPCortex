@@ -43,7 +43,8 @@ declare -A SRC=(
     [path_test]="$CORE/path.cpp"
     [imagecheck_test]="$CORE/imagecheck.cpp"
     [httpparse_test]="$CORE/httpparse.cpp"
-    [repoindex_test]="$CORE/repoindex.cpp"
+    [repoindex_test]="$CORE/repoindex.cpp $CORE/fatapp.cpp"
+    [fatapp_test]="$CORE/fatapp.cpp"
     [preempt_test]="$CORE/preempt.cpp"
     [joinguard_test]="$CORE/joinguard.cpp"
     [mpu_test]="$CORE/mpu.cpp"
@@ -124,7 +125,7 @@ declare -A SRC=(
     # The same for the package loader, which reads ELF objects somebody else built.
     # Needs the packages build.sh produces as its seeds, like realapp_test.
     [fuzz_loader_test]="$SPIKE/loader.cpp $SPIKE/pkgslot.cpp"
-    [fuzz_test]="$CORE/httpparse.cpp $CORE/repoindex.cpp $CORE/pkgindex.cpp $CORE/fatro.cpp $CORE/cmdline.cpp $CORE/lineedit.cpp $CORE/clockcfg.cpp $CORE/linkreq.cpp $CORE/b64.cpp $CORE/path.cpp $CORE/interrupt.cpp $CORE/task.cpp $CORE/latency.cpp $CORE/blackbox.cpp host_task_stub.cpp"
+    [fuzz_test]="$CORE/httpparse.cpp $CORE/repoindex.cpp $CORE/fatapp.cpp $CORE/pkgindex.cpp $CORE/fatro.cpp $CORE/cmdline.cpp $CORE/lineedit.cpp $CORE/clockcfg.cpp $CORE/linkreq.cpp $CORE/b64.cpp $CORE/path.cpp $CORE/interrupt.cpp $CORE/task.cpp $CORE/latency.cpp $CORE/blackbox.cpp host_task_stub.cpp"
     [secret_test]="$CORE/secret.cpp $CORE/sha256.cpp"
     [protect_test]="$CORE/protect.cpp $CORE/path.cpp"
     [fsguard_test]="$SHELL_DIR/fsguard.cpp $CORE/ident.cpp $CORE/protect.cpp $CORE/path.cpp $CORE/out.cpp $CORE/lock.cpp $CORE/task.cpp $CORE/latency.cpp $CORE/blackbox.cpp $CORE/logring.cpp host_task_stub.cpp"
@@ -536,6 +537,17 @@ if python3 ../../tools/test_pkgcheck.py > "$OUT/pkgcheck_py.out" 2>&1; then
     pass=$((pass+1))
 else
     echo "FAILED"; sed 's/^/      /' "$OUT/pkgcheck_py.out" | tail -8
+    fail=$((fail+1))
+fi
+
+# One source, a build per target, one fat file (tools/pkgbuild.py, tools/fatapp.py):
+# a package written outside this tree is built for armv6m and armv8m and checked.
+printf '  %-16s ' "pkgbuild_py"
+if python3 ../../tools/test_pkgbuild.py > "$OUT/pkgbuild_py.out" 2>&1; then
+    echo "ok  $(grep -o 'Ran [0-9]* tests' "$OUT/pkgbuild_py.out")"
+    pass=$((pass+1))
+else
+    echo "FAILED"; sed 's/^/      /' "$OUT/pkgbuild_py.out" | tail -8
     fail=$((fail+1))
 fi
 

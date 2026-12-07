@@ -13,6 +13,9 @@
 #include "task.h"
 #include "joblist.h"
 #include "lock.h"
+#include "fatapp.h"
+#include "sha256.h"
+#include "pkgrepo.h"
 
 // Declared where it is used rather than in apps.h, matching sys.cpp: the pool is
 // an implementation detail of apps.cpp and only two callers have any business
@@ -564,6 +567,62 @@ struct InstallClaim {
     }
 };
 
+// A FAT PACKAGE (core/fatapp.h): every build of one package in one file. Only
+// the slice this board runs best is kept. It is copied out beside the downloads
+// (so a crash leaves it to the same sweep), checked against the hash the file
+// carries for it, and installed as though it had been given on its own; the
+// rest of the file is never written anywhere.
+static bool install_fat(const char *file, bool quiet, bool consume) {
+    bool dir = false; uint32_t size = 0;
+    uint8_t head[FATAPP_HEAD_MAX];
+    FatSlice s[FATAPP_MAX];
+    int count = -1;
+    if (storage_stat(file, &dir, &size) && !dir)
+        count = fatapp_parse(head, storage_read_at(file, 0, head, sizeof(head)), size,
+                             s, FATAPP_MAX);
+    if (count <= 0) { out_err("Not a valid package: a damaged fat package."); return false; }
+    int pick = fatapp_pick(s, count, MY_ARCH);
+    if (pick < 0) {
+        char have[64] = "";
+        for (int i = 0; i < count; i++)
+            snprintf(have + strlen(have), sizeof(have) - strlen(have), "%s%s", i ? ", " : "",
+                     s[i].target);
+        out_err("This package has no build for this board (%s): it has %s.", MY_ARCH, have);
+        return false;
+    }
+    const FatSlice &f = s[pick];
+    char tmp[48];
+    snprintf(tmp, sizeof(tmp), "/os/pkg/.download.%d.slice", task_self());
+    void *sink = storage_open_sink(tmp);
+    uint8_t *buf = (uint8_t *)malloc(1024);
+    bool ok = sink && buf;
+    Sha256Ctx c; sha256_init(&c);
+    for (uint32_t at = 0; ok && at < f.size; ) {
+        uint32_t want = f.size - at < 1024 ? f.size - at : 1024;
+        ok = storage_read_at(file, f.offset + at, buf, want) == want &&
+             storage_sink_write(sink, buf, want);
+        sha256_update(&c, buf, want);
+        at += want;
+    }
+    free(buf);
+    if (sink && !storage_close_sink(sink)) ok = false;
+    uint8_t dg[SHA256_DIGEST_LEN];
+    sha256_final(&c, dg);
+    if (ok && memcmp(dg, f.sha256, sizeof(dg)) != 0) {
+        out_err("Not a valid package: its %s build does not match its checksum.", f.target);
+        ok = false;
+    } else if (!ok) {
+        out_err("Could not copy the %s build out of %s.", f.target, file);
+    }
+    if (ok) {
+        if (!quiet) out_info("A package for several boards: installing its %s build.", f.target);
+        ok = pkg_install_file(tmp, quiet, /*consume*/true);
+    }
+    storage_remove(tmp);
+    if (ok && consume) storage_remove(file);
+    return ok;
+}
+
 bool pkg_install_file(const char *file, bool quiet, bool consume) {
     InstallClaim claim;
     if (!claim.ok) {
@@ -588,6 +647,11 @@ bool pkg_install_file(const char *file, bool quiet, bool consume) {
     // A WebAssembly app is not an ELF object and is never loaded by this
     // loader: the wasm package interprets it (pkgwasm.cpp).
     if (pkg_wasm_is(file)) return pkg_wasm_install(file, quiet, consume);
+    {
+        uint8_t magic[4];
+        if (storage_read_at(file, 0, magic, 4) == 4 && fatapp_is(magic, 4))
+            return install_fat(file, quiet, consume);
+    }
 
     AppSource src; void *h = nullptr;
     if (!storage_open_source(file, &src, &h)) { out_err("No such file: %s", file); return false; }
