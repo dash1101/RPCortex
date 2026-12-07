@@ -47,8 +47,8 @@
 // in the scroll mode Ctrl+B [ starts, the view stays on its lines until q (as
 // tmux's copy mode). The ring starts at 1 KB at the first line that scrolls
 // off and doubles up to Tabs.Scrollback while that leaves TABS_RESERVE free;
-// when memory runs short it is given back, half at a time, after every idle
-// package (apps_set_room_hook).
+// when memory runs short it is given back, a tab's whole history at a time,
+// after every idle package (apps_set_room_hook), and grows again afterwards.
 //
 // MEMORY: per tab, the 8 KB stack, the screen (2 bytes a cell: 3.6 KB at
 // 80x23) and about 0.6 KB of the rest - about 12.4 KB at 80x24 - and the
@@ -296,9 +296,10 @@ static void sb_count(Tab *t, uint32_t *lines, uint32_t *total) {
     if (r) sb_unlock(t);
 }
 
-// Memory is short: give back half of the largest history there is, or all of
-// one that small. One step of apps_make_room_step, its last; true when
-// something went.
+// Memory is short: give back the largest history there is, whole. One step of
+// apps_make_room_step, its last; true when something went. Whole, not halved:
+// halving allocates during the shortage and frees a kilobyte or two a step,
+// and a full-screen app on a Pico W needs its frame in the next few steps.
 static bool tabs_give_back(void) {
     LockGuard g(&g_mux_lock);
     Tab *big = nullptr;
@@ -312,9 +313,9 @@ static bool tabs_give_back(void) {
     LockGuard tg(&big->lock);
     if (!big->sb_cap) return false;
     uint32_t was = big->sb_cap;
-    if (was / 2 < TABS_SB_FIRST / 2 || !sb_resize(big, was / 2)) sb_resize(big, 0);
-    log_addf(LOG_K_INFO, "tabs: history %lu KB -> %lu KB to make room",
-             (unsigned long)(was / 1024), (unsigned long)(big->sb_cap / 1024));
+    sb_resize(big, 0);
+    log_addf(LOG_K_INFO, "tabs: a tab's history (%lu KB) given back to make room",
+             (unsigned long)((was + 1023) / 1024));
     return true;
 }
 

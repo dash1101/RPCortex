@@ -276,12 +276,13 @@ H("echo", "h", "say text", "echo <text>", "", "", "")
 // apps
 H("fetch", "a", "screenfetch", "", "", "", "sysinfo")
 // Work in progress elsewhere, so their pages are ready when the commands land.
-H("tabs", "t", "multiplexer terminal screen tmux windows sessions",
+H("tabs", "t", "multiplexer terminal screen tmux windows sessions scrollback history",
   "tabs\tthen Ctrl+B ? lists the keys",
   "Several shells in this terminal (the console or an SSH login), each with its own "
   "screen, and a bar of tabs with the time, CPU, memory, free space and disk activity. "
   "Ctrl+B c opens a tab, Ctrl+B x closes one, Alt+1..9 or Ctrl+B n and p switch, "
-  "Ctrl+B d leaves.", "", "ps")
+  "Ctrl+B d leaves. The wheel or Ctrl+B [ scrolls back through a tab's history "
+  "(Tabs.Scrollback KB each).", "", "ps")
 H("iostat", "s", "io disk flash reads writes throughput busy activity",
   "iostat\tthe last second\niostat <secs>\tagain every secs, until Ctrl+C\n"
   "iostat -t [secs]\tand the totals since boot",

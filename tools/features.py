@@ -127,7 +127,7 @@ FEATURES = (
             BOARDS, aliases=("periph", "drivers", "addons"),
             default=lambda board: CHIP[board] == "RP2350"),
     # The terminal multiplexer. Its own feature because of the two RP2040 slots: about
-    # 15 KB there, which leaves a Pico 2 KB and does not fit a Pico W beside microSD
+    # 19 KB there with each tab's history, which fits neither beside microSD
     # (--with tabs --without sd). Everywhere else it is standard.
     Feature("tabs", "tabs", "RPC_FEATURE_TABS", "RPC_HAS_TABS", "Tabs",
             "The tabs command: several shells in one terminal (the USB console or an SSH "

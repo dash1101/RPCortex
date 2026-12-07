@@ -127,8 +127,8 @@ drivers), `tabs` (the terminal multiplexer, shell/tabs.cpp with core/vterm and
 core/tabbar) and `devpkgs`. A board's **standard image** has every feature it can have
 except: Bluetooth Classic and audio on the Pico W (they make room for SSH; Classic
 alone fits beside it, 18 KB left), the add-on drivers and `tabs`
-on the two RP2040 boards (their slots: `--with tabs` is about 15 KB, which leaves a Pico
-2 KB and does not fit a Pico W unless something else goes, `--without sd`), and `devpkgs`. That is what a release
+on the two RP2040 boards (their slots: `--with tabs` is about 19 KB, which fits neither
+board unless something else goes, `--without sd`), and `devpkgs`. That is what a release
 publishes. README.md, "What each board has", is the table of it.
 
 - **A release also publishes the variants `VARIANTS` lists** (tools/release.py:

@@ -17,6 +17,7 @@
 #include "interrupt.h"
 #include "kernel.h"
 #include "lock.h"
+#include "apps.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -72,10 +73,16 @@ static TuiTerm *mine_tt(void) {
 static TuiScreen *shown_lock(TuiTerm *t) { return t->shown ? (TuiScreen *)heap_mh_lock(t->shown) : nullptr; }
 static void shown_unlock(TuiTerm *t) { if (t->shown) heap_mh_unlock(t->shown); }
 
+// Before an app is refused for memory, room is made (apps.h): pooled stacks,
+// idle packages, and last the history `tabs` keeps. Compaction moves count as
+// steps too, hence the generous bound; the loop ends when nothing is left.
+#define TT_ROOM_STEPS 64
+
 // A frame sized for w x h, empty, so the first present sends everything.
 // DEVICE-UNCONFIRMED: the frame being moved while an app runs.
 static int shown_alloc(uint16_t w, uint16_t h) {
     int id = heap_mh_alloc(tui_bytes(w, h));
+    for (int k = 0; !id && k < TT_ROOM_STEPS && apps_make_room_step(); k++) id = heap_mh_alloc(tui_bytes(w, h));
     if (!id) return 0;
     TuiScreen *s = tui_init(heap_mh_lock(id), w, h);
     s->w = 0; s->h = 0;
@@ -282,6 +289,7 @@ void tuiterm_begin(void) {
         return;
     }
     TuiTerm *t = (TuiTerm *)calloc(1, sizeof(TuiTerm));
+    for (int k = 0; !t && k < TT_ROOM_STEPS && apps_make_room_step(); k++) t = (TuiTerm *)calloc(1, sizeof(TuiTerm));
     if (!t) {
         out_err("Not enough memory for a full-screen app (%u KB needed). 'freeup' shows what is holding it.",
                 (unsigned)((sizeof(TuiTerm) + 1023) / 1024));

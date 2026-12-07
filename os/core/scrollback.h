@@ -32,9 +32,20 @@
 
 // Tabs.Scrollback: the most each tab keeps, in KB (0 keeps none). A ring
 // starts small and grows to this while memory allows, so a tab with little
-// output costs little. Plain shell output is about 30 to 40 bytes a line.
+// output costs little. Shell output is about 30 to 45 bytes a line.
+//
+// NONE ON A PICO W by default. Its heap is 100 KB, and two tabs with htop
+// beside them take 93 KB of it with no history at all. With 4 KB in each tab,
+// htop was refused its 6 KB frame even after both histories were given back:
+// that left 17 KB free whose largest piece was 4 KB, the holes the two rings
+// had left between the tabs' stacks. `reg set Tabs.Scrollback 4` turns it on
+// there, at that price. A Pico has 170 KB; the RP2350 boards over 300 KB.
 #if defined(PICO_RP2040) && PICO_RP2040
+#if defined(RPC_HAS_CYW43) && RPC_HAS_CYW43
+#define SB_DEFAULT_KB 0
+#else
 #define SB_DEFAULT_KB 4
+#endif
 #else
 #define SB_DEFAULT_KB 16
 #endif

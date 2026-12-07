@@ -149,34 +149,30 @@ SbRing *sb_copy(void *mem, uint32_t bytes, const SbRing *src) {
 
 // --- keys ------------------------------------------------------------------------------
 
-static bool is(const char *b, uint32_t n, const char *s) {
-    return n == strlen(s) && !memcmp(b, s, n);
-}
+// The keys that move a view, as terminals send them: the arrows in both forms,
+// PgUp and PgDn (with Shift too), Home and End in the four forms they come in.
+static const struct { char seq[7]; uint8_t nav; } kNavKeys[] = {
+    {"\033[A", SBN_UP}, {"\033OA", SBN_UP}, {"\033[B", SBN_DOWN}, {"\033OB", SBN_DOWN},
+    {"\033[5~", SBN_PAGE_UP}, {"\033[5;2~", SBN_PAGE_UP},
+    {"\033[6~", SBN_PAGE_DOWN}, {"\033[6;2~", SBN_PAGE_DOWN},
+    {"\033[H", SBN_TOP}, {"\033OH", SBN_TOP}, {"\033[1~", SBN_TOP}, {"\033[7~", SBN_TOP},
+    {"\033[F", SBN_BOTTOM}, {"\033OF", SBN_BOTTOM}, {"\033[4~", SBN_BOTTOM}, {"\033[8~", SBN_BOTTOM},
+    {"\033", SBN_QUIT},
+};
+// The scroll mode's letters, as less has them (and Ctrl+U, Ctrl+D, Ctrl+F),
+// and what each does.
+static const char kModeKeys[] = "kjb\x15 f\x06\x04gGq";
+static const uint8_t kModeNav[] = {SBN_UP, SBN_DOWN, SBN_PAGE_UP, SBN_PAGE_UP, SBN_PAGE_DOWN,
+                                   SBN_PAGE_DOWN, SBN_PAGE_DOWN, SBN_PAGE_DOWN, SBN_TOP, SBN_BOTTOM,
+                                   SBN_QUIT};
 
 int sb_nav_key(const char *b, uint32_t n, bool mode) {
-    if (!n) return SBN_OTHER;
-    // Arrows in either form (CSI, or SS3 with the keypad in application mode).
-    if (is(b, n, "\033[A") || is(b, n, "\033OA")) return SBN_UP;
-    if (is(b, n, "\033[B") || is(b, n, "\033OB")) return SBN_DOWN;
-    if (is(b, n, "\033[5~") || is(b, n, "\033[5;2~")) return SBN_PAGE_UP;
-    if (is(b, n, "\033[6~") || is(b, n, "\033[6;2~")) return SBN_PAGE_DOWN;
-    // Home and End: CSI H / F, SS3 H / F, CSI 1~ / 4~, and rxvt's 7~ / 8~.
-    if (is(b, n, "\033[H") || is(b, n, "\033OH") || is(b, n, "\033[1~") || is(b, n, "\033[7~"))
-        return SBN_TOP;
-    if (is(b, n, "\033[F") || is(b, n, "\033OF") || is(b, n, "\033[4~") || is(b, n, "\033[8~"))
-        return SBN_BOTTOM;
-    if (is(b, n, "\033")) return SBN_QUIT;
-    if (mode && n == 1) {
-        switch (b[0]) {
-            case 'k': return SBN_UP;
-            case 'j': return SBN_DOWN;
-            case 'b': case 0x15: return SBN_PAGE_UP;      // and Ctrl+U, Ctrl+D, Ctrl+F as less has them
-            case ' ': case 'f': case 0x06: case 0x04: return SBN_PAGE_DOWN;
-            case 'g': return SBN_TOP;
-            case 'G': return SBN_BOTTOM;
-            case 'q': return SBN_QUIT;
-            default: break;
-        }
+    if (!n || n >= sizeof(kNavKeys[0].seq)) return SBN_OTHER;
+    for (const auto &k : kNavKeys)
+        if (!strncmp(k.seq, b, n) && !k.seq[n]) return k.nav;
+    if (mode && n == 1 && b[0]) {
+        const char *at = strchr(kModeKeys, b[0]);
+        if (at) return kModeNav[at - kModeKeys];
     }
     return SBN_OTHER;
 }
