@@ -205,7 +205,8 @@ peer; the data path is far faster than the Wi-Fi link it rides on.
 
 Firmware flash for the new calls (`shell/netpkg.cpp`): 4.1 KB of code and 505
 bytes of static RAM on the Pico 2 W (23 KB left in its 1020 KB slot). The Pico W
-leaves the `tunnel` feature out of its standard image (7 KB left); with it, 3 KB.
+leaves the `tunnel` feature out of its standard image (7 KB left); `--with tunnel` builds
+and leaves 2 KB.
 The Pico and Pico 2 carry only the stand-ins.
 
 ## State and secrets
