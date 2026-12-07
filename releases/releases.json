@@ -2,6 +2,150 @@
   "schema": 1,
   "releases": [
     {
+      "tag": "v2.0.864-beta",
+      "display": "v2.0.864-beta",
+      "version": "2.0",
+      "build": 864,
+      "commit": "ea99e46d7ba1361ff27844350abce4721f2ce8c5",
+      "codename": "Vela II",
+      "date": "2026-12-06",
+      "prerelease": true,
+      "title": "RPCortex v2.0.864-beta",
+      "summary": "Free memory stays in one piece. The Pico boards have a new memory allocator that keeps small, long-lived blocks at one end and large ones at the other, so the free space between them is one block a TLS connection, a package or a full-screen app can use.",
+      "notes": {
+        "new": [
+          "`meminfo -v` says where the free memory is: the free middle, and how much sits in holes below and above it.",
+          "`ps -s` lists the longest any task held a processor core without letting others run, and the longest any task waited for one, with what the device was doing at the time. `ps -s reset` starts over.",
+          "`time -v <command>` says where the time went: every step of loading and running a package, with how long each took.",
+          "A measuring build that records every memory allocation for a computer to replay (`cmake -DRPC_HEAPTRACE=ON` and `tools/heaptrace.py`), for finding what breaks memory into pieces.",
+          "`help` is rebuilt so things can be found. On its own it shows eleven topics (files, memory, system, tasks, network, packages, users, devices, recovery, shell, apps) with a few key commands each, on one 80x24 screen. `help <topic>` lists a topic's commands; `help <command>` shows every form, who may run it (from the command's own sudo rules), its other names, related commands and examples. Anything else is a search: `help paging`, `help page` and `help memory` all lead to `swap`, `help delete` to `rm`. `help -s <word>` and `apropos <word>` search on purpose, `help -a` lists everything, and a typo gets \"Did you mean swap?\", at the prompt too.",
+          "Installed packages' commands and WebAssembly apps are listed under `help apps`, each with its help line, and `help <command>` answers for them without loading the package.",
+          "`tabs` puts several shells in one terminal, the USB console or an SSH login, the way a Linux console's Ctrl+Alt+F1..F6 or tmux does. Each tab is a shell of its own, with its own screen, Ctrl+C, directory and sudo grace, and a full-screen app (htop, the editor, browse) runs in one while the others carry on. A bar along the top shows the tabs, the one in front standing out and a `+` on one with news, and on the right the time (or the uptime, before the clock is set), CPU, memory, free space and disk activity, dropped from the right when the window is narrow. Ctrl+B c opens a tab, Ctrl+B x closes one, Ctrl+B n and p or Alt+Left and Right move between them, Alt+1..9 or Ctrl+B 1..9 jump, Ctrl+B , renames, Ctrl+B < and > scroll the bar, Ctrl+B d leaves and Ctrl+B ? lists them all; a click on the bar picks a tab. The window's size is followed, on the console too. `Tabs.Prefix`, `Tabs.Widgets` and `Tabs.Mouse` (also in `settings`) change the prefix, the figures and the mouse. A tab costs about 13 KB of memory at 80x24 (its 8 KB stack and its screen), and a new one is refused, with the numbers, when it would leave too little for commands: a Pico has room for seven, a Pico W three at the console (htop still runs beside two) and two over SSH, where not even the editor fits beside one. In the standard images of the Pico 2 W and Pico 2; `./build.sh pico --with tabs` builds it in (about 15 KB), and on a Pico W `--with tabs --without sd`, which is the only way it fits there.",
+          "`iostat` says how busy the storage is, the way a disk activity light or Windows' \"active time\" does: of the last second, how much the flash (and the SD card, on an image with one) spent working, how much was read and written, and how many operations that took. `iostat 1` repeats every second until Ctrl+C; `iostat -t` adds the totals since boot. Every read, program and erase is timed where it reaches the device, so littlefs's own housekeeping, package slot and update writes and the swap file all count.",
+          "htop has an `IO` meter under `Mem` and `Dsk`, sysmon a `Disk IO` row (and `Card IO` with a card in), and `fetch` a `Disk IO` line.",
+          "Packages can read the same figures with `fw_storage_io` (ABI 1.32). htop 1.3 and sysmon 2.4 use it."
+        ],
+        "improved": [
+          "Packages start again instantly. A package that has just finished stays in memory while there is plenty free (up to four, at most an eighth of the memory), and is the first thing given back when anything needs the room. `calc` takes 1 ms the second time instead of 15. It starts each time exactly as a fresh copy would. `meminfo`, `apps` and `freeup` show these packages as cached.",
+          "With the power governor lowering the clock (on battery, or `power governor on`), a key or a command brings it back to full speed at once instead of up to a quarter of a second later.",
+          "SSH sessions send each piece of output straight away instead of holding it for the client's acknowledgement of the last one, which a client that acknowledges slowly (Windows) turned into pauses while a full-screen app drew.",
+          "Commands that change a setting no longer wait for the flash. The registry is written about a second after the command, while a prompt (or a connected computer's link, or an SSH prompt) is idle, instead of before the prompt comes back. On a Pico 2 W, 144 ms of the 172 ms `calc 1+1` took was that write, and htop's exit spent 128 ms on it; on a Pico 2, `calc` now takes 15 ms. Setting a value to what it already is writes nothing at all. A restart or update writes anything waiting first. Pulling the power within about a second of changing a setting can lose that one change; passwords, accounts, autonomy and Wi-Fi settings are still written at once.",
+          "Memory no longer breaks into pieces with use. On a Pico 2 W running htop in one SSH session while another runs three benches, a package update, HTTPS, browse and two WebAssembly apps, the largest free block was as little as half of what was free and is now 94 to 96% of it (with htop open: 87 of 170 KB before, 161 of 168 KB now). The Pico 2 and the Pico keep 97 to 100% through an hour of use.",
+          "The top of the heap is no longer split in two. newlib's allocator gave memory back to the system and asked for it again in a way that left free space either side of a line it could not use as one block; a 94 KB request could fail with 131 KB free there.",
+          "The terminal's copy of a full-screen app's screen can be moved to join free space together while the app runs.",
+          "`meminfo`'s largest block is exact and instant; it no longer asks for memory it expects to be refused.",
+          "Commands that print their usage (`wifi`, `pkg`, `update`, `swap`, `grep`, `task` and about forty more) print it from help's table, so a command and its help page cannot disagree. Help lines that only repeated the usage (`kill <pid>`, `grep <pattern> <file>`...) now say what the command does.",
+          "A full-screen app can be open on each terminal at once: htop at the console while the editor runs over SSH, or one in each tab of `tabs`. It used to be one for the whole board, and the second was turned away with \"already open on another terminal\". Two on the same terminal are still refused.",
+          "The free space htop, sysmon and `fetch` show is measured again only when the filesystem has changed or five seconds have passed. Measuring it walks every file, and asked every second it was most of the reading an idle board did."
+        ],
+        "fixed": [
+          "An empty password at the console's login goes back to the Username prompt (\"Login abandoned.\"). It used to ask again forever, so a console left halfway through a login (a tool cut off between the name and the password) could only be freed with the right password.",
+          "A long `cp` held its core for the whole copy: on a fullish filesystem a 200 KB copy ran 5.5 s without letting anything else on that core run, and in an SSH login the watchdog then asked the session's shell to stop. The copy now lets other tasks run every 4 KB.",
+          "The editor leaves when it is asked to stop (`kill`, a closed SSH login), rather than waiting for keys that are never coming.",
+          "Colours in full-screen apps were one step off: red came out black, green red, cyan magenta, so htop's green header was red and sysmon's warnings the wrong colour. They are the colours the apps ask for now.",
+          "Writing files no longer freezes everything else for a second at a time. A command writing a few files held a processor core for up to 1.4 s, while USB, the network and SSH on that core waited; it now lets them run between flash operations. In a ten-minute mixed session on a Pico 2 the longest hold went from 1.40 s to 0.12 s. A line of several commands also lets other work in between commands.",
+          "`sleep` no longer keeps a processor core busy while it waits; other work on that core runs meanwhile.",
+          "A full-screen package that ignores requests to stop can no longer outlive its SSH session or a `kill`. tuidemo left on a dropped connection kept running for good, using a sixth of a core, and its session's memory was never given back. Now a package still running two seconds after it was asked to stop has its command ended, and the screen it held is given back. tuidemo 1.4 and the dialogs in `rpc_tui.h` stop by themselves."
+        ],
+        "security": [],
+        "changed": [
+          "The Pico W image with Bluetooth Classic is now `pico_w-btc-nosd`, without the microSD driver: with it, the image is 6 KB over the Pico W's slot. A board on the earlier `pico_w-btc` image moves to it with `sudo update online --variant btc-nosd`; a plain update would warn and install the standard image, without Bluetooth Classic."
+        ],
+        "issues": [
+          "Ctrl+Alt+F1..F12 do not switch tabs: most desktops take them before a terminal sees them. Ctrl+B and Alt are used instead.",
+          "With the mouse on in `tabs` (`Tabs.Mouse`), selecting text in the terminal needs Shift held down, as in any program that reads the mouse.",
+          "Something a program prints straight to the console without going through the output layer (the boot banner, a crash report) lands on top of `tabs` at the console; Ctrl+B r redraws.",
+          "On a Pico or Pico W, a package running from RAM leaves a hole of about 13 KB above itself while it runs (the loader's working buffers were taken before it), so an HTTPS connection beside a running package can still find no block big enough.",
+          "On the Pico and Pico W, `help <command>` has no longer description, examples or related commands: their firmware slots have the least room. Topics, search, typo correction and every command's forms are there on all four boards."
+        ]
+      },
+      "assets": [
+        {
+          "board": "pico2_w",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.864-beta-pico2_w.bin",
+          "size": 1015040,
+          "sha256": "be6231c1a345b455ca93269561e0ce60d1e5c8441eeed05f64450112bc7c0683",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.864-beta/rpcortex-v2.0.864-beta-pico2_w.bin"
+        },
+        {
+          "board": "pico2_w",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.864-beta-pico2_w.uf2",
+          "size": 2054656,
+          "sha256": "946c005d5485c8dfdde732425ea8a4dc51c6d44a00751a81eebf33cd18b5bf2e",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.864-beta/rpcortex-v2.0.864-beta-pico2_w.uf2"
+        },
+        {
+          "board": "pico_w",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.864-beta-pico_w.bin",
+          "size": 843636,
+          "sha256": "e9438b0ea4d80d1d74ebd1a88776fac51f09531b1e161d3921b9b18f1a623571",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.864-beta/rpcortex-v2.0.864-beta-pico_w.bin"
+        },
+        {
+          "board": "pico_w",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.864-beta-pico_w.uf2",
+          "size": 1687552,
+          "sha256": "4fe585797a96f03b153ada64913f65d4868f3f350c068580075c9bdbc009c39c",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.864-beta/rpcortex-v2.0.864-beta-pico_w.uf2"
+        },
+        {
+          "board": "pico2",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.864-beta-pico2.bin",
+          "size": 492124,
+          "sha256": "bd2333fb0ccd8eac28b59556f0bdd6ff505c253d4376adc2b828fc79991a0194",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.864-beta/rpcortex-v2.0.864-beta-pico2.bin"
+        },
+        {
+          "board": "pico2",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.864-beta-pico2.uf2",
+          "size": 1009152,
+          "sha256": "c94580eef849fb21274ba53824c8d2e3886c237f7a656d5fbfe3989a0550f8da",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.864-beta/rpcortex-v2.0.864-beta-pico2.uf2"
+        },
+        {
+          "board": "pico",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.864-beta-pico.bin",
+          "size": 382152,
+          "sha256": "b6cb811262a29a7513baa6b4690ac2ebea4a8ee627a31a7b7c0c9c9d99d754b7",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.864-beta/rpcortex-v2.0.864-beta-pico.bin"
+        },
+        {
+          "board": "pico",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.864-beta-pico.uf2",
+          "size": 764416,
+          "sha256": "83c24de46d5ccbbb48bcae5603961acc223471291f812ce84b11a8ec022eacb8",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.864-beta/rpcortex-v2.0.864-beta-pico.uf2"
+        },
+        {
+          "board": "pico_w",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.864-beta-pico_w-btc-nosd.bin",
+          "size": 844936,
+          "sha256": "7fcc3b0a9f1b83bae9bcc12de6443debf08ea8d687d5b43a7f31bad309b46d96",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.864-beta/rpcortex-v2.0.864-beta-pico_w-btc-nosd.bin",
+          "variant": "btc-nosd"
+        },
+        {
+          "board": "pico_w",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.864-beta-pico_w-btc-nosd.uf2",
+          "size": 1690112,
+          "sha256": "a0b48cc42bcdabacaab787f2bdfacf62fdc82096a19e0b2d5d4fa7472d42efe8",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.864-beta/rpcortex-v2.0.864-beta-pico_w-btc-nosd.uf2",
+          "variant": "btc-nosd"
+        }
+      ],
+      "url": "https://github.com/dash1101/RPCortex/releases/tag/v2.0.864-beta"
+    },
+    {
       "tag": "v2.0.838-beta",
       "display": "v2.0.838-beta",
       "version": "2.0",

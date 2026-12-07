@@ -8,6 +8,22 @@ good notes is in `RELEASING.md`.
 
 ## Unreleased
 
+Summary: 
+
+### New
+
+### Improved
+
+### Fixed
+
+### Security
+
+### Changed
+
+### Known issues
+
+## v2.0.864-beta, 2026-12-06
+
 Summary: Free memory stays in one piece. The Pico boards have a new memory allocator that keeps small, long-lived blocks at one end and large ones at the other, so the free space between them is one block a TLS connection, a package or a full-screen app can use.
 
 ### New
