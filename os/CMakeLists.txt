@@ -369,7 +369,8 @@ endif()
 set(RPC_DRIVERS_SOURCES
     ${OS_ROOT}/shell/display.cpp
     ${OS_ROOT}/shell/driver.cpp
-    ${OS_ROOT}/core/disphub.cpp)
+    ${OS_ROOT}/core/disphub.cpp
+    ${OS_ROOT}/core/drvcfg.cpp)
 if(RPC_FEATURE_DRIVERS)
     target_sources(rpcortex_v2 PRIVATE ${RPC_DRIVERS_SOURCES})
 else()

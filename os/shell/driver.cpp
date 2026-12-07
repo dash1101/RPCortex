@@ -38,11 +38,11 @@
 #include "pkgrepo.h"
 #include "repoindex.h"
 #include "rpc_app.h"
+#include "drvcfg.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
 
 int shell_run_line_now(char *line);
 
@@ -86,44 +86,11 @@ static int installed_class(const char *name) {
 
 // What Driver.<Class> holds: the package and its words. False when nothing is set.
 static bool in_use(const Class *c, char *name, size_t ncap, const char **opts) {
-    const char *v = reg_get(c->key, "");
-    if (!v[0]) return false;
-    const char *sp = strchr(v, ' ');
-    size_t n = sp ? (size_t)(sp - v) : strlen(v);
-    if (n >= ncap) return false;
-    memcpy(name, v, n);
-    name[n] = 0;
-    if (opts) *opts = sp ? sp + 1 : "";
-    return true;
+    return drvcfg_split(reg_get(c->key, ""), name, ncap, opts);
 }
 
-// A package name: what pkg accepts. Options: key=value words only, so nothing put
-// into Driver.<Class> by hand can add a ';', a '|' or a '>' to the line run at boot.
-static bool word_ok(const char *w, bool option) {
-    size_t n = strlen(w);
-    if (!n || n > 23) return false;
-    bool eq = false;
-    for (size_t i = 0; i < n; i++) {
-        char ch = w[i];
-        bool ok = (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') ||
-                  ch == '_' || ch == '-' || ch == '.';
-        if (option && (ch == ',' || ch == ':')) ok = true;
-        if (option && ch == '=' && i > 0 && !eq) { ok = true; eq = true; }
-        if (!ok) return false;
-    }
-    return !option || eq;
-}
-
-static bool opts_ok(const char *opts) {
-    char buf[96];
-    if (strlen(opts) >= sizeof(buf)) return false;
-    snprintf(buf, sizeof(buf), "%s", opts);
-    int n = 0;
-    for (char *t = strtok(buf, " "); t; t = strtok(nullptr, " ")) {
-        if (!word_ok(t, true) || ++n > 6) return false;
-    }
-    return true;
-}
+static bool word_ok(const char *w, bool option) { return option ? drvcfg_opts_ok(w) : drvcfg_name_ok(w); }
+static bool opts_ok(const char *opts) { return drvcfg_opts_ok(opts); }
 
 // "<name> <verb> <opts>", run as a line.
 static int run_driver(const char *name, const char *verb, const char *opts) {
