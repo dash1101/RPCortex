@@ -23,3 +23,14 @@ bool updchan_manifest_url(const char *channel, const char *rolling_url, char *ou
     int n = snprintf(out, cap, "%.*s%s", (int)dir, rolling_url, "stable.json");
     return n >= 0 && (unsigned)n < cap;
 }
+
+bool updchan_images_url(const char *channel, const char *rolling_url, const char *board,
+                        char *out, unsigned cap) {
+    if (!rolling_url || !board || !*board || !out || !cap) return false;
+    const char *slash = strrchr(rolling_url, '/');
+    unsigned dir = slash ? (unsigned)(slash - rolling_url + 1) : 0;
+    bool stable = channel && !strcmp(channel, UPDCHAN_STABLE);
+    int n = snprintf(out, cap, "%.*s%simages-%s.json", (int)dir, rolling_url,
+                     stable ? "stable/" : "", board);
+    return n >= 0 && (unsigned)n < cap;
+}

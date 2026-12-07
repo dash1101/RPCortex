@@ -47,6 +47,7 @@ bool sys_on_core0(void);          // sys.cpp: core 1 can only be stopped from co
 #include "update.h"
 #include "updchan.h"
 #include "imagecheck.h"
+#include "imagefeatures.h"
 
 extern "C" const char rpc_image_id[];   // main.cpp: this image's board marker
 
@@ -629,6 +630,89 @@ bool update_apply_file(const char *path, const char *to_version, bool at_boot) {
     return true;                       // unreachable
 }
 
+// --- a change of features, waiting for the reboot -----------------------------
+//
+// `features add|remove` (featurescmd.cpp) downloads the image with the chosen
+// features and checks it, then leaves it at IMAGE_PATH with a note, and says to
+// restart. `reboot` comes here first. Nothing is written over the firmware until
+// then, and the write is the ordinary one above: into the other partition on
+// RP2350 (the running firmware kept there when the new one is a later build),
+// staged and copied over the firmware on RP2040. The flash layout does not
+// depend on the features, so files and settings stay where they are.
+
+void update_pending_set(const char *variant, const char *version, const char *sha256) {
+    char rec[128];
+    snprintf(rec, sizeof(rec), "%s,%s,%s", variant, version, sha256);
+    reg_set(PENDING_KEY, rec);
+    persist_save_registry();
+}
+
+static bool pending_parse(char *variant, unsigned vcap, char *version, unsigned vercap, char *sha, unsigned scap) {
+    const char *rec = reg_get(PENDING_KEY, "");
+    const char *a = strchr(rec, ','), *b = a ? strchr(a + 1, ',') : nullptr;
+    if (!a || !b || a == rec) return false;
+    snprintf(variant, vcap, "%.*s", (int)(a - rec), rec);
+    snprintf(version, vercap, "%.*s", (int)(b - a - 1), a + 1);
+    snprintf(sha, scap, "%s", b + 1);
+    return true;
+}
+
+bool update_pending_get(char *variant, unsigned vcap, char *version, unsigned vercap) {
+    char sha[72];
+    if (!pending_parse(variant, vcap, version, vercap, sha, sizeof(sha))) return false;
+    bool is_dir = false; uint32_t size = 0;
+    return storage_stat(IMAGE_PATH, &is_dir, &size) && !is_dir && size;
+}
+
+void update_pending_cancel(void) {
+    if (reg_get(PENDING_KEY, "")[0]) { reg_set(PENDING_KEY, ""); persist_save_registry(); }
+    storage_remove(IMAGE_PATH);
+}
+
+// The SHA-256 of a file, as hex. False when it cannot be read.
+static bool file_sha_hex(const char *path, uint32_t size, char out[65]) {
+    uint8_t *buf = (uint8_t *)malloc(4096);
+    if (!buf) return false;
+    AppSource src{}; void *h = nullptr;
+    if (!storage_open_source(path, &src, &h)) { free(buf); return false; }
+    Sha256Ctx c; sha256_init(&c);
+    bool ok = true;
+    for (uint32_t at = 0; at < size && ok; ) {
+        uint32_t n = size - at > 4096 ? 4096 : size - at;
+        ok = src.read(src.ctx, at, buf, n) >= 0;
+        if (ok) { sha256_update(&c, buf, n); at += n; task_alive(); }
+    }
+    storage_close_source(h);
+    free(buf);
+    if (!ok) return false;
+    uint8_t d[32]; sha256_final(&c, d);
+    for (int i = 0; i < 32; i++) snprintf(out + i * 2, 3, "%02x", d[i]);
+    return true;
+}
+
+void update_pending_apply(void) {
+    char variant[32], ver[32], sha[72];
+    if (!pending_parse(variant, sizeof(variant), ver, sizeof(ver), sha, sizeof(sha))) return;
+    bool is_dir = false; uint32_t size = 0;
+    char now[65];
+    // Checked again: the file sat on the filesystem since it was downloaded, and
+    // anything with sudo could have changed it.
+    if (!storage_stat(IMAGE_PATH, &is_dir, &size) || is_dir || !size ||
+        !file_sha_hex(IMAGE_PATH, size, now) || strcmp(now, sha) != 0) {
+        out_err("The image waiting to be installed (%s) is gone or has changed. Not installing it.", variant);
+        out_multi("  'sudo features add|remove' downloads it again.");
+        update_pending_cancel();
+        return;
+    }
+    out_info("Installing the %s image (%s) before restarting.", variant, ver);
+    // The note stays until the new firmware has started and reported (below): a
+    // write that never happens leaves it, and the next reboot tries again.
+    update_apply_file(IMAGE_PATH, ver, /*at_boot*/false);
+    // Back here only when it refused before writing anything.
+    out_err("The new image was not installed; restarting into this one.");
+    update_pending_cancel();
+}
+
 static int cmd_update(int argc, char **argv) {
     const char *sub = argc >= 2 ? argv[1] : "check";
 
@@ -731,8 +815,20 @@ void update_report_boot(void) {
     if (!to[0]) return;
     const char *from = reg_get("System.Update_From", "");
 
-    out_ok("Updated from %s to %s.", from[0] ? from : "an earlier build", to);
-    out_multi("  Now running %s %s.", RPC_OS_LONG, RPC_OS_CODENAME);
+    // A change of features (`features add|remove`) is an update to an image of
+    // another variant, often of the same version: said as what it was.
+    // The image's file is gone by now (the write removes it); the note is not.
+    if (reg_get(PENDING_KEY, "")[0]) {
+        const char *running = features_standard() ? "standard" : features_variant();
+        out_ok("Now running the %s image: %s.", running, features_list());
+        if (strcmp(from, RPC_OS_LONG) != 0) out_multi("  Updated from %s on the way.", from[0] ? from : "an earlier build");
+        out_multi("  Files and settings were kept. 'features' shows what this image has.");
+        log_addf(LOG_K_OK, "features: now running the %s image (was %s)", running, from);
+        reg_set(PENDING_KEY, "");
+    } else {
+        out_ok("Updated from %s to %s.", from[0] ? from : "an earlier build", to);
+        out_multi("  Now running %s %s.", RPC_OS_LONG, RPC_OS_CODENAME);
+    }
     log_addf(LOG_K_OK, "update: now running %s (was %s)", RPC_OS_LONG, from);
 
     reg_set("System.Update_To", "");

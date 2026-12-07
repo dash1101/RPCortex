@@ -24,3 +24,10 @@ bool updchan_valid(const char *name);
 // The release list for `channel`: `rolling_url` (the latest.json one) as it is,
 // or with its last path part replaced by stable.json. False if it does not fit.
 bool updchan_manifest_url(const char *channel, const char *rolling_url, char *out, unsigned cap);
+
+// The board's own list of everything the release offers it (every published
+// variant of its image, and the modules): images-<board>.json beside the
+// channel's list, under stable/ for the stable channel. latest.json stays as it
+// was, small, for the firmware already out there: it reads no more than 4 KB.
+bool updchan_images_url(const char *channel, const char *rolling_url, const char *board,
+                        char *out, unsigned cap);

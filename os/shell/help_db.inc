@@ -110,9 +110,17 @@ H("update", "s", "upgrade os release new version rollback ota",
   "update rollback\tgo back to the previous firmware\n"
   "update channel [stable|rolling|default]\tmilestones only, or every build",
   "", "update check\nsudo update install\nsudo update channel stable", "ver features")
-H("features", "s", "variant build options",
-  "features\twhat this image has\nfeatures available\tthe images a release offers this board",
-  "", "", "update ver")
+H("features", "s", "variant build options modules turn on off add remove size flash ram windows",
+  "features\teach feature, in or out, its flash and RAM\n"
+  "features available\twhat the release offers this board\n"
+  "sudo features add <name>\tmove to an image with it, at the next restart\n"
+  "sudo features remove <name>\tmove to one without it, likewise\n"
+  "sudo features cancel\tforget a change waiting for the restart",
+  "A feature is built into the firmware or left out, so adding one means another "
+  "image. add and remove find the published image with that set (or the nearest "
+  "with more), download and check it, and install it at the next reboot. Files and "
+  "settings stay. Where none is published, it says how a computer builds one.",
+  "sudo features add btclassic\nsudo features remove bluetooth\nsudo reboot", "update ver")
 H("tips", "s", "advice recommend suggestions todo",
   "tips\ntips dismiss <id>\ntips reset", "", "", "")
 // tasks

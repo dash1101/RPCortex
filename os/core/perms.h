@@ -62,6 +62,8 @@ enum CmdForms : uint8_t {
     FORMS_BT,           // bt link on|off
     FORMS_NETWORK,      // network: all but status
     FORMS_SWAP,         // swap: on and off (status and test are anyone's)
+    FORMS_FEATURES,     // features: add, remove, cancel (the list and available are anyone's)
+    FORMS_DRIVER,       // driver: install, remove, use (list, info are anyone's; scan an admin's)
     FORMS_COUNT
 };
 

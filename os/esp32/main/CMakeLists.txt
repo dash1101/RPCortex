@@ -12,7 +12,7 @@ set(SPIKE  ${OS}/../loader-spike/firmware)
 set(LFS    ${OS}/../littlefs)
 
 set(RPC_CORE
-    path repoindex fatapp tui tuikey tuilist iostat rps cmdline interrupt advice stagesink
+    path repoindex fatapp tui tuikey tuilist iostat rps cmdline interrupt advice stagesink featset
     svcpolicy powerpolicy framebuf task latency lock logring crashlog idle residency pkgcache sbxladder clockcfg
     secret protect blackbox phasetrace joblist detach perms sudo lineedit fmt pkgindex wasmcheck
     textcore history sha256 sha512 ed25519 relsig imagecheck b64 linkreq
@@ -52,6 +52,8 @@ if(NOT _rpc_rc EQUAL 0)
     message(FATAL_ERROR "Feature selection for esp32s3: ${_rpc_err}")
 endif()
 include(${CMAKE_CURRENT_BINARY_DIR}/features.cmake)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${OS}/../tools/features.py
+    ${OS}/../tools/feature-sizes.json)
 
 # The Pico SDK checkout beside this tree (./sdk, as build.sh finds it) supplies
 # the two pieces ESP-IDF has no match for: Mbed TLS 3.6, which the TLS and SSH
@@ -142,6 +144,7 @@ idf_component_register(
     SRCS ${srcs}
     # compat first: it is what pico/stdlib.h and the rest resolve to here.
     INCLUDE_DIRS ${ESP}/compat ${incs_feat} ${OS} ${OS}/core ${OS}/shell ${OS}/kernel
+                 ${CMAKE_CURRENT_BINARY_DIR}
                  ${OS}/include ${SPIKE} ${LFS}
     REQUIRES esp_partition spi_flash esp_driver_uart esp_timer esp_system
              esp_hw_support esp_psram app_update bootloader_support efuse esp_rom

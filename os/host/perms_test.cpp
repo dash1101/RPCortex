@@ -93,6 +93,19 @@ int main(void) {
                           "pkg certs install", "pkg reinstall greet", "pkg frobnicate"})
         ck(lv(LEVEL_ADMIN, FORMS_PKG, l) == LEVEL_SYSTEM, l);
 
+    // --- features: looking is anyone's, choosing an image the system's -------------------
+    for (const char *l : {"features", "features available", "features list"})
+        ck(lv(LEVEL_USER, FORMS_FEATURES, l) == LEVEL_USER, l);
+    for (const char *l : {"features add tabs", "features remove bluetooth", "features cancel",
+                          "features frobnicate"})
+        ck(lv(LEVEL_USER, FORMS_FEATURES, l) == LEVEL_SYSTEM, l);
+    // --- driver: list and info anyone's, scan an admin's, the rest the system's ----------
+    for (const char *l : {"driver", "driver list", "driver info oled"})
+        ck(lv(LEVEL_USER, FORMS_DRIVER, l) == LEVEL_USER, l);
+    ck(lv(LEVEL_USER, FORMS_DRIVER, "driver scan i2c 4 5") == LEVEL_ADMIN, "driver scan");
+    for (const char *l : {"driver install oled", "driver remove oled", "driver use display oled",
+                          "driver frobnicate"})
+        ck(lv(LEVEL_USER, FORMS_DRIVER, l) == LEVEL_SYSTEM, l);
     // --- network: the switch for every network -----------------------------------------
     for (const char *l : {"network", "network status"})
         ck(lv(LEVEL_ADMIN, FORMS_NETWORK, l) == LEVEL_ADMIN, l);

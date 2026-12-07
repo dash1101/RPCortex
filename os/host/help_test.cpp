@@ -93,7 +93,7 @@ static const struct { const char *tok; uint8_t v; } kFormsTok[] = {
     {"FORMS_AUTONOMY", FORMS_AUTONOMY}, {"FORMS_MKACCT", FORMS_MKACCT}, {"FORMS_PASSWD", FORMS_PASSWD},
     {"FORMS_SAFEBOOT", FORMS_SAFEBOOT}, {"FORMS_STOCK", FORMS_STOCK}, {"FORMS_REG", FORMS_REG},
     {"FORMS_RUN", FORMS_RUN}, {"FORMS_BT", FORMS_BT}, {"FORMS_NETWORK", FORMS_NETWORK},
-    {"FORMS_SWAP", FORMS_SWAP},
+    {"FORMS_SWAP", FORMS_SWAP}, {"FORMS_FEATURES", FORMS_FEATURES}, {"FORMS_DRIVER", FORMS_DRIVER},
 };
 
 // Every `Command x{...}` and `Command x[] = { {...}, ... }` in one file.

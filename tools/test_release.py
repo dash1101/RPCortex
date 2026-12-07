@@ -244,5 +244,61 @@ class StableChannel(unittest.TestCase):
         self.assertEqual(ota[0]["url"], r.RAW + "rpcortex-v2-pico2_w.bin", "latest.json's entries are untouched")
         self.assertEqual(m["format"], 2)
 
+class ImageLists(unittest.TestCase):
+    """latest.json stays as small as firmware already released reads; every variant
+    and module goes in its board's own list."""
+    def ota(self):
+        out = []
+        for b, var in r.targets():
+            name = b + ("-" + var if var else "")
+            out.append({"name": name, "ver": "2.0.999", "desc": "RPCortex v2.0.999-beta Vela II for %s" % name,
+                        "author": "dash1101", "arch": "armv8m", "size": 1018232, "sha256": "ab" * 32,
+                        "url": r.RAW + r.image_stem(b, var) + ".bin"})
+        return out
+
+    def test_latest_has_the_standard_images_and_only_the_older_variants(self):
+        names = [e["name"] for e in r.latest_entries(self.ota())]
+        self.assertEqual(names[:len(r.BOARDS)], list(r.BOARDS))
+        for n in names[len(r.BOARDS):]:
+            b, _, var = n.partition("-")
+            self.assertIn(var, r.LATEST_VARIANTS.get(b, ()))
+
+    def test_latest_fits_what_released_firmware_reads(self):
+        m = {"name": "RPCortex releases", "format": 2, "maintainer": "dash1101",
+             "packages": r.latest_entries(self.ota())}
+        self.assertLessEqual(len(r.manifest_text(m).encode()), r.MANIFEST_MAX)
+        lists = {b: r.images_manifest(b, self.ota()) for b in r.BOARDS}
+        self.assertEqual(r.check_sizes(m, lists), [])
+
+    def test_too_long_a_latest_is_refused(self):
+        many = self.ota() * 4
+        m = {"name": "RPCortex releases", "format": 2, "maintainer": "dash1101", "packages": many}
+        problems = r.check_sizes(m, {})
+        self.assertTrue(problems and "latest.json" in problems[0])
+
+    def test_a_board_list_has_its_own_images_standard_first_then_modules(self):
+        mods = [{"name": "helpdetail", "ver": "2.0.999", "url": r.RAW + "help.pak", "sha256": "cd" * 32}]
+        for b in r.BOARDS:
+            m = r.images_manifest(b, self.ota(), mods)
+            names = [e["name"] for e in m["packages"]]
+            self.assertEqual(names[0], b)
+            for n in names[1:-1]:
+                self.assertTrue(n.startswith(b + "-"), n)
+            self.assertEqual(m["packages"][-1]["kind"], "module")
+            vs = [n[len(b) + 1:] for n in names[1:-1]]
+            self.assertEqual(sorted(vs), sorted(r.VARIANTS.get(b, {})))
+
+    def test_a_variant_name_reads_back_to_its_features(self):
+        # What the device does with a name (core/featset): parse it back into the
+        # set build.sh was asked for.
+        import features as F
+        for b, vs in r.VARIANTS.items():
+            for v, args in vs.items():
+                w = [args[i + 1] for i in range(len(args)) if args[i] == "--with"]
+                wo = [args[i + 1] for i in range(len(args)) if args[i] == "--without"]
+                chosen, _ = F.resolve(b, with_=",".join(w), without=",".join(wo))
+                self.assertEqual(F.variant(b, chosen), v)
+
+
 if __name__ == "__main__":
     unittest.main()

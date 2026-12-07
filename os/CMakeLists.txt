@@ -107,6 +107,7 @@ add_executable(rpcortex_v2
     ${OS_ROOT}/shell/governor.cpp
     ${OS_ROOT}/shell/tips.cpp
     ${OS_ROOT}/core/advice.cpp
+    ${OS_ROOT}/core/featset.cpp
     ${OS_ROOT}/core/governor.cpp
     ${OS_ROOT}/core/stagesink.cpp
     ${OS_ROOT}/core/svcpolicy.cpp
@@ -210,7 +211,7 @@ add_executable(rpcortex_v2
 # had -Os as part of the SSH sources; it is in every image now.
 set_source_files_properties(
     ${OS_ROOT}/core/ed25519.cpp ${OS_ROOT}/core/sha512.cpp ${OS_ROOT}/core/relsig.cpp
-    ${OS_ROOT}/core/updchan.cpp
+    ${OS_ROOT}/core/updchan.cpp ${OS_ROOT}/core/featset.cpp ${OS_ROOT}/shell/featurescmd.cpp
     PROPERTIES COMPILE_OPTIONS -Os)
 # help runs at typing speed and walks a table: small beats fast there too.
 set_source_files_properties(${OS_ROOT}/shell/help.cpp PROPERTIES COMPILE_OPTIONS -Os)
@@ -268,8 +269,12 @@ execute_process(
 if(NOT _rpc_rc EQUAL 0)
     message(FATAL_ERROR "Feature selection for ${PICO_BOARD}: ${_rpc_err}")
 endif()
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${OS_ROOT}/../tools/features.py)
+# features.py also writes featuretab.inc there, the table `features` reads with the
+# sizes measured for this board (core/featset.h): configured again when they change.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${OS_ROOT}/../tools/features.py
+    ${OS_ROOT}/../tools/feature-sizes.json)
 include(${CMAKE_BINARY_DIR}/features.cmake)
+target_include_directories(rpcortex_v2 PRIVATE ${CMAKE_BINARY_DIR})
 if(RPC_FEATURE_NOTES)
     message(STATUS "Features: ${RPC_FEATURE_NOTES}")
 endif()

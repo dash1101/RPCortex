@@ -21,6 +21,10 @@ WHAT IT WRITES
 --------------
   releases/latest.json     the manifest a device reads for `update check` (the rolling channel)
   releases/latest.json.sig its Ed25519 signature (SIGNING, below), in the same commit
+  releases/images-<board>.json (and .sig) everything the release offers one board: its
+                           standard image, every variant (VARIANTS) and the modules.
+                           latest.json keeps only the standard images and LATEST_VARIANTS,
+                           because firmware already released reads 4 KB of it at most
   releases/*.bin, *.uf2    the images that manifest points at
   releases/stable.json     a milestone only (no -beta/-rc label): the stable channel's
                            manifest and .sig, its images copied to releases/stable/
@@ -81,16 +85,72 @@ VARIANTS = {
 }
 
 
+# The variants that are also listed in latest.json. Firmware from before the
+# per-board lists (images-<board>.json) reads only latest.json, and reads at most
+# MANIFEST_MAX of it: a board running one of these must still be offered its own
+# variant by `update` there. Every other variant is listed only in its board's list.
+LATEST_VARIANTS = {"pico_w": ("btc-nosd",)}
+# What firmware reads of latest.json (MANIFEST_MAX in os/shell/update_net.cpp,
+# 4096 bytes less the terminator). A longer list is refused by every board already
+# out there, so a release that would write one stops before writing anything.
+MANIFEST_MAX = 4095
+# And of a board's own list (IMAGES_MAX there).
+IMAGES_MAX = 8191
+
+
+def in_latest(board, variant):
+    return not variant or variant in LATEST_VARIANTS.get(board, ())
+
+
+def latest_entries(ota):
+    """latest.json's entries: every standard image, and the LATEST_VARIANTS."""
+    out = []
+    for e in ota:
+        b, _, var = e["name"].partition("-")
+        if in_latest(b, var):
+            out.append(e)
+    return out
+
+
+def images_manifest(board, ota, modules=()):
+    """A board's own list: its standard image first, every variant published for it,
+    then the modules it can install (kind "module"). The device (update_images in
+    os/shell/update_net.cpp) reads the feature set of each image from its name."""
+    pk = [e for e in ota if e["name"] == board] + \
+         [e for e in ota if e["name"].startswith(board + "-")] + \
+         [dict(m, kind="module") for m in modules]
+    return {"name": "RPCortex images for %s" % board, "format": 2, "maintainer": "dash1101", "packages": pk}
+
+
+def manifest_text(m):
+    return json.dumps(m, indent=2)
+
+
+def check_sizes(latest, lists):
+    """What firmware in the field reads of latest.json, and new firmware of a board's
+    list. Anything over is refused by the boards, so it is refused here first."""
+    problems = []
+    n = len(manifest_text(latest).encode())
+    if n > MANIFEST_MAX:
+        problems.append("latest.json would be %d bytes; firmware already released reads at most %d. "
+                        "List the new variant in images-<board>.json only (LATEST_VARIANTS)." % (n, MANIFEST_MAX))
+    for board, m in sorted(lists.items()):
+        n = len(manifest_text(m).encode())
+        if n > IMAGES_MAX:
+            problems.append("images-%s.json would be %d bytes; firmware reads at most %d" % (board, n, IMAGES_MAX))
+    return problems
+
+
 def targets():
     """(board, variant) for everything a release publishes; "" is the standard image."""
     return [(b, "") for b in BOARDS] + [(b, v) for b in BOARDS for v in VARIANTS.get(b, {})]
 
 
-def stable_manifest(ota):
-    """The stable channel's list: the same entries as latest.json, each image
-    pointing at its copy under releases/stable/."""
+def stable_manifest(ota, name="RPCortex stable releases"):
+    """The stable channel's list: the same entries as latest.json (or a board's own
+    list), each image pointing at its copy under releases/stable/."""
     pk = [dict(e, url=RAW + "stable/" + e["url"].rsplit("/", 1)[1]) for e in ota]
-    return {"name": "RPCortex stable releases", "format": 2, "maintainer": "dash1101", "packages": pk}
+    return {"name": name, "format": 2, "maintainer": "dash1101", "packages": pk}
 
 
 def image_stem(board, variant):
@@ -501,8 +561,17 @@ def cmd_cut(a):
                     "author": "dash1101", "arch": "armv6m" if b in ("pico", "pico_w") else "armv8m",
                     "size": len(data), "sha256": hashlib.sha256(data).hexdigest(),
                     "url": RAW + stem + ".bin"})
-    plan("write releases/latest.json and the %d images it points at" % len(ota), dry)
+    latest_ota = latest_entries(ota)
+    lists = {b: images_manifest(b, ota) for b in BOARDS}
+    problems = check_sizes({"name": "RPCortex releases", "format": 2, "maintainer": "dash1101",
+                            "packages": latest_ota}, lists)
+    if problems:
+        raise SystemExit("not ready:\n  " + "\n  ".join(problems))
+    plan("write releases/latest.json and the %d images it points at" % len(latest_ota), dry)
     plan("sign releases/latest.json (key %s)" % SIGNING_KEY, dry)
+    for b in BOARDS:
+        plan("write and sign releases/images-%s.json: %s" %
+             (b, ", ".join(e["name"] for e in lists[b]["packages"])), dry)
     milestone = not v["suffix"]
     if milestone:
         plan("a milestone: also releases/stable.json, signed, and its images in releases/stable/", dry)
@@ -549,15 +618,22 @@ def cmd_cut(a):
         sums.append("%s  %s" % (x["sha256"], x["file"]))
     open(os.path.join(outdir, "SHA256SUMS"), "w").write("\n".join(sums) + "\n")
     for b, var in targets():
-        for kind in ("bin", "uf2"):
+        # A variant only in its board's list is downloaded over the air as its .bin;
+        # its .uf2 is on the GitHub release, not in the repository, which every
+        # release would otherwise grow by another megabyte or two.
+        for kind in ("bin", "uf2") if in_latest(b, var) else ("bin",):
             src = os.path.join(ROOT, "out", "%s.%s" % (image_stem(b, var), kind))
             if os.path.exists(src):
                 open(os.path.join(RELEASES, "%s.%s" % (image_stem(b, var), kind)), "wb").write(open(src, "rb").read())
     latest = os.path.join(RELEASES, "latest.json")
-    json.dump({"name": "RPCortex releases", "format": 2, "maintainer": "dash1101", "packages": ota},
-              open(latest, "w"), indent=2)
+    open(latest, "w").write(manifest_text({"name": "RPCortex releases", "format": 2,
+                                           "maintainer": "dash1101", "packages": latest_ota}))
     # The exact bytes just written are what is signed, and what a board fetches.
     open(latest + ".sig", "w").write(sign_file(latest))
+    for b in BOARDS:
+        path = os.path.join(RELEASES, "images-%s.json" % b)
+        open(path, "w").write(manifest_text(lists[b]))
+        open(path + ".sig", "w").write(sign_file(path))
     if milestone:
         # The stable channel's list. Its images are copies under stable/, because
         # the next beta overwrites the ones beside latest.json.
@@ -569,8 +645,12 @@ def cmd_cut(a):
                 if os.path.exists(src):
                     open(os.path.join(sdir, os.path.basename(src)), "wb").write(open(src, "rb").read())
         stable = os.path.join(RELEASES, "stable.json")
-        json.dump(stable_manifest(ota), open(stable, "w"), indent=2)
+        open(stable, "w").write(manifest_text(stable_manifest(latest_ota)))
         open(stable + ".sig", "w").write(sign_file(stable))
+        for b in BOARDS:
+            path = os.path.join(sdir, "images-%s.json" % b)
+            open(path, "w").write(manifest_text(stable_manifest(lists[b]["packages"], lists[b]["name"])))
+            open(path + ".sig", "w").write(sign_file(path))
     json.dump(hist, open(hist_path, "w"), indent=2, ensure_ascii=False)
     open(os.path.join(outdir, "NOTES.md"), "w").write(body)
     open(CHANGELOG, "w").write(roll_changelog(text, heading))

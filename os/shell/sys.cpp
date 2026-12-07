@@ -9,6 +9,7 @@
 // string) the line is replaced with the true equivalent rather than faked — a
 // version field that lies is worse than one that is absent.
 
+#include "update.h"
 #include "command.h"
 #include "help.h"
 #include "apps.h"
@@ -709,8 +710,12 @@ void sys_reboot(void) {
 }
 
 static int cmd_reboot(int, char **) {
-    out_info("Rebooting system...");
     clock_persist();            // a clean reboot loses the timer; save it first
+    // A change of features waiting for this restart (`features add|remove`) is
+    // written now, and restarts into the new image itself. It comes back here
+    // only when there was none, or it no longer checks out.
+    update_pending_apply();
+    out_info("Rebooting system...");
     sys_reboot();
     while (1) {}
 }

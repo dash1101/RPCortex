@@ -35,6 +35,18 @@ int main() {
     ck(!updchan_manifest_url("stable", rolling, tiny, sizeof(tiny)), "too long for the buffer says so");
     ck(!updchan_manifest_url("rolling", rolling, tiny, sizeof(tiny)), "for rolling too");
 
-    printf("updchan_test: %d checks, %s\n", 16, fails ? "FAILED" : "ok");
+    // The board's own list of images and modules, beside the channel's list.
+    ck(updchan_images_url("rolling", rolling, "pico_w", u, sizeof(u)) &&
+       !strcmp(u, "https://raw.githubusercontent.com/dash1101/RPCortex/main/releases/images-pico_w.json"),
+       "rolling: images-<board>.json beside latest.json");
+    ck(updchan_images_url("stable", rolling, "pico2_w", u, sizeof(u)) &&
+       !strcmp(u, "https://raw.githubusercontent.com/dash1101/RPCortex/main/releases/stable/images-pico2_w.json"),
+       "stable: under stable/");
+    ck(updchan_images_url("rolling", "http://10.0.0.2:8000/latest.json", "pico", u, sizeof(u)) &&
+       !strcmp(u, "http://10.0.0.2:8000/images-pico.json"), "a test server's too");
+    ck(!updchan_images_url("rolling", rolling, "pico", tiny, sizeof(tiny)), "too long says so");
+    ck(!updchan_images_url("rolling", rolling, "", u, sizeof(u)), "no board, no list");
+
+    printf("updchan_test: %d checks, %s\n", 21, fails ? "FAILED" : "ok");
     return fails ? 1 : 0;
 }

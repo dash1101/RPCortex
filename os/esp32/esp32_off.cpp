@@ -19,6 +19,7 @@
 #include "httproute.h"
 #include "netport.h"
 #include "clockuse.h"
+#include "update.h"
 
 static int not_yet(int, char **) {
     out_err("%s", RPC_PORT_PENDING);
@@ -37,7 +38,15 @@ void power_register(void) {
                            nullptr, LEVEL_ADMIN};
     cmd_register(&c);
 }
-int update_variants(void) { return not_yet(0, nullptr); }
+// `features add|remove` (featurescmd.cpp): no images over the air here yet, so
+// nothing is ever waiting for a reboot.
+bool update_images(UpdateImageFn, void *, bool) { not_yet(0, nullptr); return false; }
+bool update_fetch_pending(const RepoEntry *, const char *) { return not_yet(0, nullptr) == 0; }
+bool update_fetch_file(const RepoEntry *, const char *) { return not_yet(0, nullptr) == 0; }
+bool update_can_download_image(void) { return false; }
+bool update_pending_get(char *, unsigned, char *, unsigned) { return false; }
+void update_pending_cancel(void) {}
+void update_pending_apply(void) {}
 
 // --- boot hooks main.cpp calls ----------------------------------------------------
 // Nothing to report: there are no over-the-air updates here yet.

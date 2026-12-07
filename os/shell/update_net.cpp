@@ -149,9 +149,9 @@ static bool download(const char *url, const char *dest, char *hex, uint64_t *byt
 // take a list nobody signed (their own fork's, or a mirror). Everything else
 // that installs firmware (update from-file, a .uf2, BOOTSEL) never reads this
 // list and is not affected.
-static RelSig check_signature(const char *manifest, uint32_t len) {
+static RelSig check_signature_at(const char *sig_url, const char *manifest, uint32_t len) {
     char hex[65]; uint64_t n = 0;
-    if (!download(list_url(true), SIG_PATH, hex, &n)) return RELSIG_MISSING;
+    if (!download(sig_url, SIG_PATH, hex, &n)) return RELSIG_MISSING;
     char *sig = (char *)malloc(SIG_MAX);
     if (!sig) { storage_remove(SIG_PATH); return RELSIG_MISSING; }
     uint32_t sl = storage_read_file(SIG_PATH, (uint8_t *)sig, SIG_MAX - 1);
@@ -161,6 +161,10 @@ static RelSig check_signature(const char *manifest, uint32_t len) {
     RelSig r = relsig_check((const uint8_t *)manifest, len, sig, which);
     free(sig);
     return r;
+}
+
+static RelSig check_signature(const char *manifest, uint32_t len) {
+    return check_signature_at(list_url(true), manifest, len);
 }
 
 // Which image to look for. A release lists each board's standard image under the
@@ -186,6 +190,22 @@ static void no_stable_yet(void) {
     if (g_last_status != 404 || strcmp(update_channel(), UPDCHAN_STABLE) != 0) return;
     out_multi("  No stable release has been published yet: the first is v2.0 \"Vela II\".");
     out_multi("  'sudo update channel rolling' follows every build until then.");
+}
+
+struct FindImage { const char *want; RepoEntry *out; bool hit; };
+
+static bool find_image_one(void *ctx, const RepoEntry *e, const char *variant) {
+    FindImage *f = (FindImage *)ctx;
+    if (!variant || strcmp(variant, f->want) != 0) return true;
+    *f->out = *e;
+    f->hit = true;
+    return false;
+}
+
+// The image called `variant` ("standard" or a name) in the board's own list.
+static bool find_in_images(const char *variant, RepoEntry *out, bool unsigned_ok) {
+    FindImage f{variant, out, false};
+    return update_images(find_image_one, &f, unsigned_ok) && f.hit;
 }
 
 static bool fetch_manifest(RepoEntry *out, bool unsigned_ok, bool *was_signed) {
@@ -231,6 +251,12 @@ static bool fetch_manifest(RepoEntry *out, bool unsigned_ok, bool *was_signed) {
         char name[48];
         snprintf(name, sizeof(name), "%s-%s", MY_BOARD, want);
         hit = repo_find(buf, len, name, out);
+        // Most variants are only in the board's own list (images-<board>.json).
+        if (!hit) {
+            free(buf);
+            buf = nullptr;
+            hit = find_in_images(want, out, unsigned_ok);
+        }
         if (!hit && g_variant[0]) {
             // Asked for by name: say so, rather than install something else.
             free(buf);
@@ -240,8 +266,13 @@ static bool fetch_manifest(RepoEntry *out, bool unsigned_ok, bool *was_signed) {
             return false;
         }
     }
-    if (!hit) hit = repo_find(buf, len, MY_BOARD, out);
+    if (!hit && buf) hit = repo_find(buf, len, MY_BOARD, out);
     free(buf);
+    if (!hit && !buf && strcmp(want, "standard") != 0) {
+        // The variant is not offered: the standard image, from latest.json again.
+        RepoEntry std{};
+        if (find_in_images("standard", &std, unsigned_ok)) { *out = std; hit = true; }
+    }
 
     if (!hit) {
         out_err("No release listed for this board (%s).", MY_BOARD);
@@ -250,39 +281,118 @@ static bool fetch_manifest(RepoEntry *out, bool unsigned_ok, bool *was_signed) {
     return true;
 }
 
-// --- the images offered to this board -----------------------------------------
+// --- the board's own list: every image and module the release offers it ---------
+//
+// latest.json carries each board's standard image and the variants that were
+// published before releases had per-board lists. Firmware already out there reads
+// no more than MANIFEST_MAX of it, so it stays small; everything a release offers a
+// board (every variant, and the modules) is in images-<board>.json beside it,
+// signed the same way (tools/release.py). A release from before those lists has
+// none: then latest.json is read instead, for what it has.
+#define IMAGES_MAX  8192
 
-struct VariantList { int n; };
+bool update_can_download_image(void) {
+    return storage_total_bytes() >= storage_fw_slot_bytes();
+}
 
-static bool list_one(void *ctx, const RepoEntry *e) {
+struct ImagesWalk { UpdateImageFn cb; void *ctx; };
+
+static bool images_one(void *ctx, const RepoEntry *e) {
+    ImagesWalk *w = (ImagesWalk *)ctx;
+    if (!strcmp(e->kind, "module")) return w->cb(w->ctx, e, nullptr);
     size_t bl = strlen(MY_BOARD);
-    const char *v = nullptr;
-    if (!strcmp(e->name, MY_BOARD)) v = "standard";
-    else if (!strncmp(e->name, MY_BOARD, bl) && e->name[bl] == '-') v = e->name + bl + 1;
-    if (!v) return true;
-    const char *running = features_standard() ? "standard" : features_variant();
-    out_multi("  %-10s %-12s %s%s", v, e->ver, e->desc, !strcmp(v, running) ? "  (running)" : "");
-    ((VariantList *)ctx)->n++;
+    if (!strcmp(e->name, MY_BOARD)) return w->cb(w->ctx, e, "standard");
+    if (!strncmp(e->name, MY_BOARD, bl) && e->name[bl] == '-') return w->cb(w->ctx, e, e->name + bl + 1);
     return true;
 }
 
-int update_variants(void) {
+bool update_images(UpdateImageFn cb, void *ctx, bool unsigned_ok) {
+    char url[URL_MAX + 32], sig[URL_MAX + 40];
+    if (!updchan_images_url(update_channel(), MANIFEST_URL, MY_BOARD, url, sizeof(url))) url[0] = 0;
     char hex[65]; uint64_t n = 0;
     g_last_status = 0;
-    if (!download(list_url(false), MANIFEST_PATH, hex, &n)) { no_stable_yet(); return 1; }
-    if (n >= MANIFEST_MAX) { out_err("The release list is larger than this firmware reads."); return 1; }
-    char *buf = (char *)malloc(MANIFEST_MAX);
-    if (!buf) { out_err("Not enough memory."); return 1; }
-    uint32_t len = storage_read_file(MANIFEST_PATH, (uint8_t *)buf, MANIFEST_MAX - 1);
+    out_info("Reading what the release offers a %s (%s channel)...", MY_BOARD, update_channel());
+    bool own = url[0] && download(url, MANIFEST_PATH, hex, &n);
+    if (!own) {
+        // No list of its own: a release from before them, or a network failure. A
+        // 404 is the first; anything else has already been said.
+        if (g_last_status != 404) return false;
+        snprintf(url, sizeof(url), "%s", list_url(false));
+        if (!download(url, MANIFEST_PATH, hex, &n)) { no_stable_yet(); return false; }
+    }
+    if (n >= IMAGES_MAX) {
+        out_err("The release's list is %lu bytes, more than this firmware reads.", (unsigned long)n);
+        storage_remove(MANIFEST_PATH);
+        return false;
+    }
+    char *buf = (char *)malloc(IMAGES_MAX);
+    if (!buf) { out_err("Not enough memory to read the release's list."); return false; }
+    uint32_t len = storage_read_file(MANIFEST_PATH, (uint8_t *)buf, IMAGES_MAX - 1);
     buf[len] = 0;
-    VariantList vl{0};
-    out_multi("  Images for %s in the current release:", MY_BOARD);
-    repo_walk(buf, len, list_one, &vl);
+    storage_remove(MANIFEST_PATH);
+    snprintf(sig, sizeof(sig), "%s.sig", url);
+    RelSig r = check_signature_at(sig, buf, len);
+    if (r != RELSIG_OK && !unsigned_ok) {
+        out_err("The release's list is %s.", relsig_str(r));
+        out_multi("  '--unsigned' reads it anyway.");
+        free(buf);
+        return false;
+    }
+    if (r != RELSIG_OK) out_warn("The release's list is %s. Going on: --unsigned.", relsig_str(r));
+    ImagesWalk w{cb, ctx};
+    repo_walk(buf, len, images_one, &w);
     free(buf);
-    if (!vl.n) out_multi("  (none listed for this board)");
-    else out_multi("  'sudo update install --variant <name>' moves to one. The list is checked");
-    if (vl.n) out_multi("  against its signature when an image is installed.");
-    return 0;
+    return true;
+}
+
+// Download `e` to `dest` and check it against what the list says.
+static bool fetch_checked(const RepoEntry *e, const char *dest, uint32_t max_bytes) {
+    if (!e->sha256[0]) {
+        out_err("The release publishes no checksum for %s. Refusing it.", e->name);
+        return false;
+    }
+    if (e->size && e->size > max_bytes) {
+        out_err("%s is %lu KB, more than fits here (%lu KB).", e->name,
+                (unsigned long)(e->size / 1024), (unsigned long)(max_bytes / 1024));
+        return false;
+    }
+    if (e->size && !storage_would_fit(e->size)) {
+        out_err("Not enough room for the %lu KB download: %lu KB free.",
+                (unsigned long)(e->size / 1024), (unsigned long)(storage_free_bytes() / 1024));
+        out_multi("  'df' shows what is using the filesystem.");
+        return false;
+    }
+    char hex[65]; uint64_t got = 0;
+    out_info("Downloading %s (%lu KB)...", e->name, (unsigned long)(e->size / 1024));
+    if (!download(e->url, dest, hex, &got)) return false;
+    if (strcmp(hex, e->sha256) != 0 || (e->size && got != e->size)) {
+        storage_remove(dest);
+        out_err("%s does not match the release's checksum. Nothing was kept.", e->name);
+        return false;
+    }
+    out_ok("Checksum verified.");
+    return true;
+}
+
+bool update_fetch_pending(const RepoEntry *e, const char *variant) {
+    if (!users_is_admin(session_user())) { out_err("Only an admin can change the firmware."); return false; }
+    // Whatever waited before is replaced: the file is the same one.
+    update_pending_cancel();
+    // The copy of the previous firmware an earlier update kept is image-sized; with
+    // it there is no room for the download on most boards (update_online says why).
+    bool is_dir = false; uint32_t saved = 0;
+    if (e->size && !storage_would_fit(e->size) && storage_stat(ROLLBACK_IMG, &is_dir, &saved) && saved) {
+        out_warn("Removing the saved copy of the previous firmware (%lu KB) to make room.",
+                 (unsigned long)(saved / 1024));
+        rollback_forget();
+    }
+    if (!fetch_checked(e, IMAGE_PATH, storage_fw_slot_bytes())) return false;
+    update_pending_set(variant, e->ver, e->sha256);
+    return true;
+}
+
+bool update_fetch_file(const RepoEntry *e, const char *dest) {
+    return fetch_checked(e, dest, 256 * 1024);
 }
 
 // --- the command ------------------------------------------------------------
@@ -413,6 +523,12 @@ int update_online(bool force, bool yes, bool unsigned_ok) {
         out_multi("  so what this image was built without comes back.");
     }
 
+    // The download lands where a change of features waits for its reboot
+    // (update.h, PENDING_KEY), so this replaces any such change.
+    if (reg_get(PENDING_KEY, "")[0]) {
+        out_warn("This replaces the change of features waiting for a restart.");
+        reg_set(PENDING_KEY, "");
+    }
     out_info("Downloading %s (%lu KB)...", e.ver, (unsigned long)(e.size / 1024));
     char hex[65]; uint64_t got = 0;
     if (!download(e.url, IMAGE_PATH, hex, &got)) return 1;
