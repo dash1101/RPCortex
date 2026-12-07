@@ -214,7 +214,7 @@ whole, a 1.7 KB relay copy buffer), and 4 KB of tunnel queue spent on ACKs in
 MTU-sized slots.
 
 **Running from flash.** The board's one package slot is 256 KB and Nova D1 uses
-about 220 KB of it (190 KB of code, 7 KB of data initialisers and its relocation
+about 220 KB of it by its build (190 KB of code, 7 KB of data initialisers and its relocation
 recipes), which leaves under 40 KB; tailnet's read-only half is about 52 KB with
 its header and recipes. Two packages in one slot would not fit today, and a
 bigger package region would move the start of the filesystem, which erases it.
