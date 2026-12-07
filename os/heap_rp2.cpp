@@ -52,11 +52,18 @@ static uint32_t g_cmp_worst_us, g_cmp_total_us, g_cmp_moves, g_cmp_idle, g_cmp_i
 
 static spin_lock_t *heap_lock(void) { return spin_lock_instance(PICO_SPINLOCK_ID_OS1); }
 
+#if defined(PICO_RP2040) && PICO_RP2040
+#define HEAP_HELD_INLINE
+#else
+#define HEAP_HELD_INLINE __attribute__((always_inline))
+#endif
+
 struct HeapHeld {
     uint32_t irq;
-    // Inline on every path: the cold paging calls below would otherwise make
-    // the compiler outline it, and every malloc would pay for the call.
-    __attribute__((always_inline)) HeapHeld()  : irq(spin_lock_blocking(heap_lock())) {
+    // Inline on every path of an -O3 image (RP2350), as it was before the cold
+    // paging calls below made the compiler outline it and every malloc pay for
+    // the call. The RP2040 images are -Os and always had it outlined.
+    HEAP_HELD_INLINE HeapHeld()  : irq(spin_lock_blocking(heap_lock())) {
         if (!g_ready) {
             rheap_init(&g_heap, &end, (uint32_t)(&__StackLimit - &end), RPC_HEAP_LARGE_MIN);
             g_ready = true;

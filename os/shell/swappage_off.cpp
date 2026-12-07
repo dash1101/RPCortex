@@ -14,6 +14,8 @@ void swappage_boot(void) {}
 bool swappage_writes(void) { return false; }
 void swappage_status(void) {}
 void swap_housekeep(void) {}
+void swap_helper(bool) {}
+void swap_helper_tick(void) {}
 
 bool swap_make_room_step(void) {
     Pager *pg = heap_pager();

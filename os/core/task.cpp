@@ -932,10 +932,13 @@ __attribute__((cold, noinline)) uint32_t task_stack_left(void) {
     uintptr_t lo = (uintptr_t)t->stack + TASK_GUARD_BYTES;
     uintptr_t hi = (uintptr_t)t->stack + t->info.stack_size;
     if (sp >= lo && sp <= hi) return (uint32_t)(sp - lo);
-    if (const TaskAppMem *m = task_app_mem_current()) {
-        lo = (uintptr_t)m->stack + TASK_GUARD_BYTES;
-        hi = (uintptr_t)m->stack + m->stack_size;
-        if (m->stack && sp >= lo && sp <= hi) return (uint32_t)(sp - lo);
+    // Inside a sandboxed package: the band its stack guard is armed at.
+    void *base = nullptr;
+    unsigned size = 0;
+    if (sandbox_guard_stack((int)(t - g_tasks), &base, &size) && base) {
+        lo = (uintptr_t)base;
+        hi = (uintptr_t)base + size;
+        if (sp >= lo && sp <= hi) return (uint32_t)(sp - lo);
     }
     return 0;
 }

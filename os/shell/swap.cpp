@@ -259,9 +259,21 @@ static void auto_start_locked(uint32_t bytes) {
     }
 }
 
-// Swap.Auto's swap goes once nothing is in it: its cache is 8 KB of RAM.
+// Nothing in the swap: its cache (8 KB of RAM) goes, and Swap.Auto's swap
+// altogether.
 static void auto_stop_locked(void) {
-    if (g_on && g_file_auto && vm_stats(&g_vm).blocks == 0) release_locked();
+    if (!g_on || vm_stats(&g_vm).blocks) return;
+    if (g_file_auto) { release_locked(); return; }
+    if (VmFrame *f = vm_detach_frames(&g_vm)) { free(f); g_frames = nullptr; }
+}
+
+// A cache before a block is taken. False: no memory for it.
+static bool frames_need_locked(void) {
+    if (g_frames) return true;
+    g_frames = (VmFrame *)malloc(sizeof(VmFrame) * VM_FRAMES);
+    if (!g_frames) return false;
+    vm_attach_frames(&g_vm, g_frames);
+    return true;
 }
 
 __attribute__((noinline)) static bool start_locked(const char *path, uint32_t kb, bool quiet) {
@@ -298,9 +310,10 @@ __attribute__((noinline)) static bool start_locked(const char *path, uint32_t kb
         be = VmBackend{nullptr, int_read, int_write};
     }
     uint32_t pages = size / VM_PAGE;
-    g_frames = (VmFrame *)malloc(sizeof(VmFrame) * VM_FRAMES);
+    // The cache (8 KB) is taken when the first block is (frames_need_locked),
+    // not now: a swap with nothing in it should cost no RAM beyond its map.
     g_map = (uint8_t *)malloc((pages + 7) / 8 + 1);
-    if (!g_frames || !g_map || !vm_init(&g_vm, &be, size, g_map, g_frames)) {
+    if (!g_map || !vm_init(&g_vm, &be, size, g_map, nullptr)) {
         if (!quiet) out_err("Not enough memory for the swap cache (%u KB).",
                             (unsigned)(sizeof(VmFrame) * VM_FRAMES / 1024));
         release_locked();
@@ -352,7 +365,10 @@ int swap_alloc(uint32_t bytes, int owner) {
         if (g_card.state != SWAPCARD_OK) return -3;     // no card, or a lost swap still in use
     }
 #endif
-    return vm_alloc(&g_vm, bytes, owner);
+    if (!frames_need_locked()) return -1;
+    int h = vm_alloc(&g_vm, bytes, owner);
+    if (h < 0) auto_stop_locked();
+    return h;
 }
 int swap_free(int h, int owner) {
     LockGuard _l(&g_lock);
@@ -482,9 +498,9 @@ static void file_status(void) {
               g_file_auto ? ", started by Swap.Auto for a package" : "");
     out_multi("  Size      %u KB, %u KB in use in %u block%s", (unsigned)(s.pages_total * VM_PAGE / 1024),
               (unsigned)(s.pages_used * VM_PAGE / 1024), (unsigned)s.blocks, s.blocks == 1 ? "" : "s");
-    out_multi("  Cache     %u KB of RAM; %u hits, %u misses, %u pages written back",
-              (unsigned)(VM_FRAMES * VM_PAGE / 1024), (unsigned)s.hits, (unsigned)s.misses,
-              (unsigned)s.writebacks);
+    out_multi("  Cache     %u KB of RAM%s; %u hits, %u misses, %u pages written back",
+              g_frames ? (unsigned)(VM_FRAMES * VM_PAGE / 1024) : 0u, g_frames ? "" : " (none while empty)",
+              (unsigned)s.hits, (unsigned)s.misses, (unsigned)s.writebacks);
 #if defined(RPC_HAS_SD) && RPC_HAS_SD
     if (g_card_on) {
         swapcard_check(&g_card);

@@ -42,4 +42,10 @@ int  swap_page_in(int id);
 // Quiet-time work: delete page files nobody wants any more.
 void swap_housekeep(void);
 
+// A task with stack to spare and no lock held that will do page-outs for
+// callers too deep to do one themselves (swappage.cpp): `tabs`' multiplexer
+// says it is there (swap_helper) and serves requests from its loop.
+void swap_helper(bool on);
+void swap_helper_tick(void);
+
 #endif  // RPC_SWAP_H

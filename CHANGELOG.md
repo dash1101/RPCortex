@@ -23,6 +23,7 @@ Summary: Packages built for each kind of Pico from one source, twice as fast or 
 ### Improved
 
 - Rebuilding one package is faster: its files compile side by side (Nova D1 15.8 s to 9.1 s, the wasm runtime 8.6 s to 4.0 s).
+- A swap file with nothing in it no longer holds its 8 KB cache in RAM; the cache is taken when a package first puts something in it, and given back when the last block goes.
 - A package's own memory requests on a Pico and Pico W (where packages are not sandboxed) now make room before failing, as the OS's own requests do: idle packages are unloaded and caches dropped first.
 
 ### Fixed
@@ -43,6 +44,8 @@ Summary: Packages built for each kind of Pico from one source, twice as fast or 
 - Installing an armv8m build by name from the repository, and a fat package or an armv8m build refused on a Pico or Pico W board, have been run on the computer only so far; fat packages, the armv8m builds (Nova D1 from the flash slot included) and the FPU check have run on a Pico 2.
 - The Pico W image is 2 KB bigger for this, with 8 KB left in its slot.
 - `run x.app` does not take a fat package; install it with `pkg install`.
+- Swap.Auto pages out what nothing points into, which on these boards is the background tabs of `tabs` (and, dropped rather than written, a full-screen app's last frame). Stacks, packages and network buffers cannot be paged without an MMU, so it does not stretch memory without limit: on a Pico 2 W with three `tabs` at 132x40, `tailnet` in one and `htop` in another, htop now gets its sandbox but not its 12 KB screen. On a Pico and Pico W, which have no `tabs`, nothing is written to page files at all.
+- htop 1.4 needs this firmware (ABI 1.35).
 
 ## v2.0.884-beta, 2026-12-06
 

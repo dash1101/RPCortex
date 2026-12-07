@@ -66,9 +66,16 @@ struct Vm {
 };
 
 // Start over a swap file of `bytes` (rounded down to whole pages). `map` must hold
-// pages/8 bytes (rounded up) and `frames` VM_FRAMES frames; both belong to the
-// caller and outlive the Vm. Nothing is read until a block is used.
+// pages/8 bytes (rounded up) and `frames` VM_FRAMES frames (or null: none yet);
+// both belong to the caller and outlive the Vm. Nothing is read until a block is used.
 bool vm_init(Vm *vm, const VmBackend *be, uint32_t bytes, uint8_t *map, VmFrame *frames);
+
+// The cache is RAM (8 KB) that a swap with nothing in it does not need. Detach
+// it while no block is in use (returns it for the caller to free; null when a
+// block is in use, and then nothing changes); attach one again (emptied) before
+// the next block is read or written, which until then fail.
+VmFrame *vm_detach_frames(Vm *vm);
+void     vm_attach_frames(Vm *vm, VmFrame *frames);
 
 // A block of `bytes`, or a negative number: -1 no room (or no contiguous run that
 // long), -2 no handle free, -3 not started.

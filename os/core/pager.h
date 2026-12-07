@@ -48,6 +48,16 @@
 //     beside it, it was refused (the log showed the histories thrown away and
 //     the sandbox still refused). Paging the background tabs is what moves
 //     that case.
+//   - The same Pico 2 W, `tabs` at 132x40 (a 10 KB screen per tab), one tab
+//     with 1000 lines of history (16 KB), `sudo tailnet up` in a second and
+//     `htop` in a third. Before this: htop refused, no memory for its sandbox
+//     (57 KB free, largest 34 KB). With it: three blocks (37 KB) paged out,
+//     htop got its sandbox, then could not get its 12 KB frame (85 KB free in
+//     pieces after it gave up): everything pageable was out, and what is left
+//     is stacks and tailnet. With four such tabs, tailnet itself could not
+//     start before this (its task's sandbox); with it, it starts (17 KB paged
+//     out). With two tabs, or at the plain console, htop starts either way.
+//     History paged out and back was intact (348 lines, scrolled back to).
 //   - Pico and Pico W standard images have no `tabs`. Their only movable block
 //     is the full-screen app's frame (6 KB at 80x24), so on them the pager
 //     discards that frame and nothing is ever written. What actually runs out
@@ -63,6 +73,21 @@
 // first swap file showed what a write into the middle of a big file costs.
 // Never on a microSD card: a card is removable and readable on any computer,
 // and the card's FAT is read-only here, so a file per block cannot be made.
+//
+// WEAR, measured on that Pico 2 W with `iostat -t`: 16 erases for 64 KB paged
+// out (16 blocks), 12 for 37 KB (with one page-in and its delete): 1.0 to 1.3
+// sector erases per 4 KB of page file, metadata included. core/autoswap.h
+// budgets 2.
+//
+// SPEED: what a tab costs to write into did not measurably change (`time cat`
+// of 1000 lines into a tab on the Pico 2 W: 0.324 s before, 0.331 to 0.337 s
+// after; to /dev/null 0.089 and 0.095 s), and nothing here runs until an
+// allocation has already failed every cheaper rung.
+//
+// DEEP CALLERS. A package's call that starts a task had 1.6 KB of stack left
+// when memory ran short (measured), less than littlefs's write path needs, so
+// such a caller asks `tabs`' multiplexer to do the page-out on its own stack
+// and waits for it (shell/swappage.cpp).
 //
 // THE PROTOCOL (rheap.h, PAGING): pick, begin (the block stays usable),
 // write, commit only if untouched. A page-in is the owner's call, from task

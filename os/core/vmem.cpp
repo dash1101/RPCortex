@@ -10,17 +10,32 @@ static void set(Vm *vm, uint32_t p, bool on) {
 
 bool vm_init(Vm *vm, const VmBackend *be, uint32_t bytes, uint8_t *map, VmFrame *frames) {
     memset(vm, 0, sizeof(*vm));
-    if (!be || !be->read || !be->write || !map || !frames) return false;
+    if (!be || !be->read || !be->write || !map) return false;
     vm->be = *be;
     vm->pages = bytes / VM_PAGE;
     if (!vm->pages) return false;
     vm->map = map;
     memset(map, 0, (vm->pages + 7) / 8);
-    vm->frames = frames;
-    for (uint32_t i = 0; i < VM_FRAMES; i++) { frames[i].page = -1; frames[i].dirty = false; frames[i].used = 0; }
+    vm_attach_frames(vm, frames);
     vm->st.pages_total = vm->pages;
     vm->ok = true;
     return true;
+}
+
+void vm_attach_frames(Vm *vm, VmFrame *frames) {
+    vm->frames = frames;
+    for (uint32_t i = 0; frames && i < VM_FRAMES; i++) {
+        frames[i].page = -1; frames[i].dirty = false; frames[i].used = 0;
+    }
+}
+
+VmFrame *vm_detach_frames(Vm *vm) {
+    // Only with no block in use: then every frame is empty (a freed block's
+    // pages are dropped from the cache), and nothing can be lost.
+    if (vm->st.blocks) return nullptr;
+    VmFrame *f = vm->frames;
+    vm->frames = nullptr;
+    return f;
 }
 
 static VmBlock *block(Vm *vm, int h) {
@@ -54,7 +69,7 @@ int vm_alloc(Vm *vm, uint32_t bytes, int owner) {
 
 static void drop_frames(Vm *vm, const VmBlock &b) {
     // A freed block's cached pages are not written back: nobody can read them again.
-    for (uint32_t i = 0; i < VM_FRAMES; i++) {
+    for (uint32_t i = 0; vm->frames && i < VM_FRAMES; i++) {
         VmFrame &f = vm->frames[i];
         if (f.page >= (int32_t)b.first && f.page < (int32_t)(b.first + b.pages)) {
             f.page = -1; f.dirty = false;
@@ -118,7 +133,7 @@ static VmFrame *frame_for(Vm *vm, uint32_t page, bool whole_write) {
 
 static int32_t move(Vm *vm, int h, uint32_t off, uint8_t *in, const uint8_t *out, uint32_t n) {
     VmBlock *b = block(vm, h);
-    if (!b) return -1;
+    if (!b || !vm->frames) return -1;
     if (off > b->bytes || n > b->bytes - off) return -1;
     uint32_t done = 0;
     while (done < n) {
@@ -147,7 +162,7 @@ int32_t vm_write(Vm *vm, int h, uint32_t off, const void *buf, uint32_t n) {
 bool vm_flush(Vm *vm) {
     if (!vm->ok) return false;
     bool ok = true;
-    for (uint32_t i = 0; i < VM_FRAMES; i++) ok &= writeback(vm, vm->frames[i]);
+    for (uint32_t i = 0; vm->frames && i < VM_FRAMES; i++) ok &= writeback(vm, vm->frames[i]);
     return ok;
 }
 

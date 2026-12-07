@@ -242,6 +242,20 @@ static void test_with_vmem(void) {
     ok(vm_read(&vm, h, 0, all, sizeof(all)) == (int32_t)sizeof(all) && !memcmp(all, shadow, sizeof(all)),
        "the whole block is intact, the changes made before it went included");
     ok(swapcard_event(&g_sc) == SWAPCARD_EV_BACK, "and the swap said it came back");
+
+    // The cache's RAM goes while nothing is in the swap, and only then.
+    ok(vm_detach_frames(&vm) == nullptr && vm.frames == frames, "not while a block is in use");
+    ok(vm_free(&vm, h), "the block goes");
+    ok(vm_detach_frames(&vm) == frames && !vm.frames, "then the cache can be given back");
+    h = vm_alloc(&vm, 2048, 7);
+    ok(h >= 0, "a block can still be taken with no cache");
+    ok(vm_read(&vm, h, 0, r, 16) == -1 && vm_write(&vm, h, 0, r, 16) == -1, "but not used until one is back");
+    ok(vm_flush(&vm), "and there is nothing to write back");
+    vm_attach_frames(&vm, frames);
+    fill(w, 2048, 9);
+    ok(vm_write(&vm, h, 0, w, 2048) == 2048 && vm_read(&vm, h, 0, all, 2048) == 2048 && !memcmp(all, w, 2048),
+       "with a cache attached again it works, and no stale page from before is served");
+    vm_free(&vm, h);
     pull();
 }
 

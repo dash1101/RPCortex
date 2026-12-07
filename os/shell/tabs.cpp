@@ -1399,10 +1399,12 @@ static int cmd_tabs(int argc, char **argv) {
     }
     widgets_update(m);
     m->full = true;
+    swap_helper(true);             // page-outs for callers short of stack (swap.h)
 
     for (;;) {
         bool busy = false;
         uint32_t now = task_now_ms();
+        swap_helper_tick();        // at the top: no lock held here
 
         // Asked to stop (the login closing under it, or `kill`): close the tabs
         // and go, without waiting for anyone to answer anything.
@@ -1467,6 +1469,7 @@ static int cmd_tabs(int argc, char **argv) {
     }
 
     // Back to the terminal as it was.
+    swap_helper(false);
     mux_register(m, false);
     if (m->console) out_console_divert(nullptr, nullptr);
     txs(m, "\033[?1000l\033[?1002l\033[?1006l\033[0m\033[?25h\033[?1049l");

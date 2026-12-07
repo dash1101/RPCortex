@@ -33,6 +33,7 @@ static RpcLock  g_pg_lock;           // one page-out or page-in at a time
 static AsBudget g_budget;            // flash wear (core/autoswap.h)
 static AsWhy    g_why = AS_OK;       // why the last page-out that was wanted did not happen
 static uint32_t g_why_ms;            // and when (0: never)
+static uint32_t g_why_stack;         // the stack there was, when that was why
 static uint32_t g_logged_ms, g_warned_ms;
 static uint32_t g_logged_outs;
 
@@ -142,11 +143,76 @@ void swappage_boot(void) {
     storage_set_sink_hook(sink_note);
 }
 
+// --- a page-out done by somebody with the stack for it ----------------------------------
+//
+// Memory runs short deep inside things: a package's call to start a task, at
+// the bottom of the shell, the sandbox and the package's own frames, had 1.6 KB
+// of stack left on a Pico 2 W (measured), and a littlefs write needs more than
+// that. So a caller without AS_STACK_NEED asks a helper instead and waits for
+// it: the multiplexer of `tabs` (the only owner of pageable memory, so there is
+// one exactly when there is something to page), which serves a request at the
+// top of its loop, on its 8 KB stack, holding nothing. The caller holds no lock
+// either (rule 2), so the wait cannot be part of a cycle; it is bounded anyway.
+#define HELPERS_MAX 4
+static volatile int      g_helpers;            // multiplexers running
+static volatile int      g_helper_pid[HELPERS_MAX];
+static volatile uint32_t g_req, g_served;      // request and answer numbers
+static volatile bool     g_req_gave;           // what the last one gave back
+#define HELP_WAIT_MS 3000u
+
+static bool page_out_here(void);
+
+void swap_helper(bool on) {
+    int me = task_self();
+    lock_hw_enter();
+    for (int i = 0; i < HELPERS_MAX; i++) {
+        if (on && !g_helper_pid[i]) { g_helper_pid[i] = me; g_helpers++; break; }
+        if (!on && g_helper_pid[i] == me) { g_helper_pid[i] = 0; g_helpers--; break; }
+    }
+    lock_hw_exit();
+}
+
+static bool am_helper(void) {
+    int me = task_self();
+    for (int i = 0; i < HELPERS_MAX; i++) if (g_helper_pid[i] == me) return true;
+    return false;
+}
+
+void swap_helper_tick(void) {
+    uint32_t r = g_req;
+    if (r == g_served) return;
+    bool gave = page_out_here();
+    g_req_gave = gave;
+    __atomic_store_n(&g_served, r, __ATOMIC_RELEASE);
+}
+
+static bool page_out_by_helper(void) {
+    if (!g_helpers || am_helper()) return false;     // never wait for itself
+    lock_hw_enter();
+    uint32_t r = ++g_req;
+    lock_hw_exit();
+    uint32_t t0 = task_now_ms();
+    while ((int32_t)(__atomic_load_n(&g_served, __ATOMIC_ACQUIRE) - r) < 0) {
+        if ((uint32_t)(task_now_ms() - t0) >= HELP_WAIT_MS || !g_helpers) return false;
+        task_sleep_ms(2);
+    }
+    return g_req_gave;
+}
+
 bool swap_make_room_step(void) {
     Pager *pg = pager();
     if (!pg) return false;
     // Rule 2 first, before this pager's own lock (which would count).
     if (task_crit_active()) { why_note(AS_LOCKED); return false; }
+    // Too deep for a littlefs write here: a helper with the stack does it, if
+    // there is one (a discard needs no stack, and the helper does those too).
+    if (task_stack_left() < AS_STACK_NEED && g_helpers) return page_out_by_helper();
+    return page_out_here();
+}
+
+static bool page_out_here(void) {
+    Pager *pg = pager();
+    if (!pg) return false;
     LockGuard _l(&g_pg_lock);
     bool disc = false;
     uint32_t bytes = 0;
@@ -163,7 +229,7 @@ bool swap_make_room_step(void) {
     g.fs_free = 0xFFFFFFFFu;                    // the cheap rules first
     g.bytes = bytes;
     AsWhy w = as_may_page_out(&g);
-    if (w != AS_OK) { why_note(w); return false; }
+    if (w != AS_OK) { if (w == AS_STACK) g_why_stack = g.stack_left; why_note(w); return false; }
 
     // Then room and wear, which pick what may be written: the coldest block
     // that fits under both, not necessarily the coldest.
@@ -237,6 +303,9 @@ void swappage_status(void) {
     if (g_why_ms && g_why != AS_OK)
         out_multi("  Last      could not page out %u s ago: %s",
                   (unsigned)((task_now_ms() - g_why_ms) / 1000), as_why_str(g_why));
+    if (g_why_ms && g_why == AS_STACK)
+        out_multi("            (%u bytes of stack left there; a page-out needs %u)",
+                  (unsigned)g_why_stack, (unsigned)AS_STACK_NEED);
     if (g_budget.ready)
         out_multi("  Flash     up to %u KB an hour (%u KB ready now); %u KB written since boot",
                   (unsigned)(g_budget.rate / 1024), (unsigned)(g_budget.tokens / 1024),

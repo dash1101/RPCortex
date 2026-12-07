@@ -82,9 +82,16 @@ uint32_t as_warn_level(uint32_t fs_total);
 //                       / (AS_LIFE_HOURS * AS_ERASES_PER_BLOCK)
 //
 // AS_ERASES_PER_BLOCK is how many sectors are erased per 4 KB of page file,
-// metadata commits and the page-in's delete included, measured on a board
-// (see core/pager.h). The bucket holds an hour's rate, at least AS_BURST_MIN,
-// so the first shortage after a quiet spell is served at once.
+// metadata commits and the page-in's delete included: 1.0 to 1.3 measured on a
+// Pico 2 W (core/pager.h), budgeted at 2. The bucket holds an hour's rate, at
+// least AS_BURST_MIN, so the first shortage after a quiet spell is served at
+// once.
+//
+// AS_STACK_NEED: littlefs's commit path adds up to about 1.3 KB in the
+// -fstack-usage figures (lfs_dir_traverse 208, orphaningcommit 152,
+// relocatingcommit and compact 128 each, the file and block-device layers,
+// flash_safe_execute), plus the pager's own frames and an exception frame.
+// 3 KB is that with room to spare.
 #define AS_ENDURANCE         100000u
 #define AS_LIFE_HOURS        87600u    // ten years
 #define AS_ERASES_PER_BLOCK  2u
