@@ -46,6 +46,7 @@ Summary: Packages built for each kind of Pico from one source, twice as fast or 
 
 - The RP2350 kept no task's floating-point registers s16-s31 across a task switch or a move to the other core, though the firmware already parks values there in code that waits (the HTTP client keeps a 64-bit constant in one across a download). Each task's are kept now, and only for a task that has used the FPU.
 - `net` with the radio off (after `wifi off`) restarted the board: it entered the Wi-Fi driver's lock after the driver was gone. Nothing takes that lock with the radio off now.
+- A request whose host name did not resolve (`wget`, `curl`, `pkg update`, `update check`, a package's fetch) failed with "could not connect - no error reported; handshake NOT DONE, sent 0, received 0" and a hint about the server's certificate, or about low memory under 50 KB free. It now says the name did not resolve and how (no DNS server set, no answer in time, no address for it), and each failed lookup leaves a line in `logdump`.
 
 ### Security
 

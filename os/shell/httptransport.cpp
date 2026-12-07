@@ -37,6 +37,7 @@
 #include "logring.h"
 #include "stockca.h"
 #include "apps.h"
+#include "httpdetail.h"
 
 #include <string.h>
 #include <stdio.h>
@@ -154,7 +155,15 @@ struct TcpConn {
     // Why the server's certificate was refused (MBEDTLS_X509_BADCERT_*), from
     // the handshake's verify callback; 0 when it verified or was never checked.
     volatile uint32_t verify_flags;
+    // For a name that did not resolve (last_err HTTP_ERR_DNS): how, and which.
+    int  dns_why;
+    char host[64];
 };
+
+// httpdetail.h names the certificate refusals without including mbedTLS.
+static_assert(HTTP_CERT_REVOKED == MBEDTLS_X509_BADCERT_REVOKED, "HTTP_CERT_REVOKED drifted");
+static_assert(HTTP_CERT_CN_MISMATCH == MBEDTLS_X509_BADCERT_CN_MISMATCH, "HTTP_CERT_CN_MISMATCH drifted");
+static_assert(HTTP_CERT_NOT_TRUSTED == MBEDTLS_X509_BADCERT_NOT_TRUSTED, "HTTP_CERT_NOT_TRUSTED drifted");
 
 static uint16_t rx_available(const TcpConn *c) {
     return c->rx ? c->rx->tot_len : 0;
@@ -226,6 +235,7 @@ static err_t on_sent(void *arg, struct altcp_pcb *, u16_t len) {
 // stack, and a fetch that timed out or was interrupted left lwIP holding its
 // address, to be written into long after the frame had gone.
 bool net_resolve(const char *host, ip_addr_t *out);        // net.cpp
+bool net_resolve_why(const char *host, ip_addr_t *out, int *why);
 
 static bool resolve(const char *host, ip_addr_t *out) {
     return net_resolve(host, out);
@@ -536,11 +546,17 @@ static int lw_open_once(void *ctx, const char *host, uint16_t port, bool tls, bo
         c->tls = tls;
         c->free_at_open = heap_free();
         c->gen = net_radio_gen();
+        snprintf(c->host, sizeof(c->host), "%s", host);
     }
 
     ip_addr_t addr;
     bb_note_phase("http: resolving");
-    if (!resolve(host, &addr)) { conn_release(c); return -1; }     // takes the network itself
+    // Said as DNS, not left as a connection that "closed; handshake NOT DONE".
+    if (!net_resolve_why(host, &addr, &c->dns_why)) {               // takes the network itself
+        c->last_err = HTTP_ERR_DNS;
+        conn_release(c);
+        return -1;
+    }
 
     err_t e = ERR_MEM;
     {
@@ -723,7 +739,7 @@ static int lw_send(void *ctx, const uint8_t *data, uint32_t len) {
             // notices, with nothing to show for it.
             if (intr_check()) return -1;
             if (absolute_time_diff_us(get_absolute_time(), send_deadline) < 0) {
-                c->last_err = -100;      // "the send window never opened"
+                c->last_err = HTTP_ERR_SEND_WINDOW;
                 return -1;
             }
             task_sleep_ms(2);
@@ -743,7 +759,7 @@ static int lw_recv(void *ctx, uint8_t *buf, uint32_t cap) {
         if (c->closed) return 0;                 // clean end of body
         if (c->gen != net_radio_gen()) { c->failed = true; return -1; }   // the radio went down
         if (absolute_time_diff_us(get_absolute_time(), deadline) < 0) {
-            c->last_err = -101;                  // "nothing arrived in time"
+            c->last_err = HTTP_ERR_READ_TIMEOUT;
             return -1;
         }
         if (intr_check()) return -1;
@@ -828,11 +844,6 @@ static void lw_close(void *ctx) {
     conn_release((TcpConn *)ctx);
 }
 
-// How much free heap a TLS handshake wants. A measured threshold with a margin,
-// not a calculated one: on a Pico 2 W with everything loaded, 41 KB free failed
-// and 47 KB free worked.
-#define TLS_HEAP_NEEDED (50u * 1024u)
-
 // The connection is big (a 2 KB ring), so it does not live on a task stack.
 // One at a time is the right limit here: a shell running two downloads at once
 // is not a thing worth the second buffer.
@@ -847,71 +858,23 @@ void http_radio_down(void) {
     c->failed = true;
 }
 
-// What the last transfer did, for an error message worth reading.
+// What the last transfer did, for an error message worth reading. The wording is
+// core/httpdetail.cpp's, where every case is tested on a host.
 void http_net_last_detail(char *out, unsigned cap) {
-    const char *why = "";
-    switch (g_conn.last_err) {
-        case 0:    why = "no error reported"; break;
-        case -100: why = "the send window never opened"; break;
-        case -101: why = "nothing arrived within the read timeout"; break;
-        case -13:  why = "the peer reset the connection"; break;   // ERR_RST
-        case -14:  why = "the connection closed"; break;           // ERR_CLSD
-        case -11:  why = "the peer aborted"; break;                // ERR_ABRT
-        case -1:   why = "out of memory in the network stack"; break;
-        default:   why = "lwIP error"; break;
-    }
-    if (g_conn.tls && (g_conn.verify_flags & MBEDTLS_X509_BADCERT_NOT_TRUSTED) && !g_ca_oom && g_ca_found) {
-        // Both causes look the same from here: the check ran out of memory, or the
-        // chain was not really signed by that root (forged or broken). Neither is
-        // claimed; the free memory is given so the first can be judged.
-        snprintf(out, cap, "refused the server: its chain names a root the board has, but the "
-                 "signature did not check out. Either the check ran short of memory (%u KB free) "
-                 "or the certificate was not signed by that root. Nothing was sent",
-                 (unsigned)(heap_free() / 1024));
-        return;
-    }
-    if (g_conn.tls && (g_conn.verify_flags & MBEDTLS_X509_BADCERT_NOT_TRUSTED) && g_ca_oom) {
-        snprintf(out, cap, "refused the server: the board trusts its root but had too little memory to read it "
-                 "(%u KB free, heap fragmented or too small). Nothing was sent. Try again with less running",
-                 (unsigned)(heap_free() / 1024));
-        return;
-    }
-    if (g_conn.tls && g_conn.verify_flags) {
-        uint32_t f = g_conn.verify_flags;
-        const char *what =
-            (f & MBEDTLS_X509_BADCERT_CN_MISMATCH) ? "its certificate is for another name (someone else's server, or a misconfigured one)" :
-            (f & MBEDTLS_X509_BADCERT_NOT_TRUSTED) ? "its certificate does not lead to a root this board trusts" :
-            (f & MBEDTLS_X509_BADCERT_REVOKED)     ? "its certificate is revoked" :
-                                                     "its certificate did not verify";
-        snprintf(out, cap, "refused the server: %s (flags 0x%lx). Nothing was sent. A root can be added in /os/ca.pem (sudo); see 'pkg certs'",
-                 what, (unsigned long)f);
-        return;
-    }
-    snprintf(out, cap, "%s; handshake %s, sent %lu, received %lu",
-             why, g_conn.handshook ? "ok" : "NOT DONE",
-             (unsigned long)g_conn.sent, (unsigned long)g_conn.got);
-
-    // A TLS handshake that dies before anything is exchanged, with no network
-    // error behind it, is nearly always the heap: it takes about 45 KB for the
-    // session, the certificate chain and the key exchange, and mbedtls reports a
-    // failed allocation only as "the handshake did not finish". Measured on a
-    // Pico 2 W: 41 KB free failed, 47 KB free worked. Say so, with the number,
-    // rather than leave "no error reported" as the whole explanation.
-    // A handshake that ended with no network error, no memory shortage and no
-    // reason from the certificate check: in practice a server this board
-    // would not trust, refused before the check could say more. Nothing was sent.
-    if (g_conn.tls && !g_conn.handshook && g_conn.last_err == 0 && g_conn.free_at_open >= TLS_HEAP_NEEDED) {
-        size_t n = strlen(out);
-        if (n + 1 < cap)
-            snprintf(out + n, cap - n, " - the server's certificate may not be one this board trusts ('pkg certs')");
-    }
-    if (g_conn.tls && !g_conn.handshook && g_conn.free_at_open < TLS_HEAP_NEEDED) {
-        size_t n = strlen(out);
-        if (n + 1 < cap)
-            snprintf(out + n, cap - n,
-                     " - low on memory (%u KB free, TLS needs about %u KB): 'unload' a package or 'reboot'",
-                     (unsigned)(g_conn.free_at_open / 1024), (unsigned)(TLS_HEAP_NEEDED / 1024));
-    }
+    HttpFacts f = {};
+    f.host         = g_conn.host[0] ? g_conn.host : nullptr;
+    f.last_err     = g_conn.last_err;
+    f.dns_why      = g_conn.dns_why;
+    f.tls          = g_conn.tls;
+    f.handshook    = g_conn.handshook;
+    f.verify_flags = g_conn.verify_flags;
+    f.ca_found     = g_ca_found;
+    f.ca_oom       = g_ca_oom;
+    f.free_at_open = g_conn.free_at_open;
+    f.free_now     = heap_free();
+    f.sent         = g_conn.sent;
+    f.got          = g_conn.got;
+    http_detail_text(&f, out, cap);
 }
 
 bool http_net_transport_get(HttpTransport *t) {

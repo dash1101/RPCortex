@@ -34,6 +34,7 @@
 #include "lock.h"
 #include "blackbox.h"
 #include "joinguard.h"
+#include "httpdetail.h"
 #include "netown.h"
 #include "radio.h"
 #include "scanlist.h"
@@ -1668,8 +1669,14 @@ static bool dns_wait(volatile bool &flag, uint32_t ms) {
     return true;
 }
 
-bool net_resolve(const char *host, ip_addr_t *out) {
-    if (!host || !out) return false;
+// Why it failed goes in *why (HttpDnsWhy) and, apart from a busy table, in the
+// log: a lookup that fails is otherwise silent, and an HTTPS request that could
+// not resolve its host was reported as a failed TLS handshake.
+bool net_resolve_why(const char *host, ip_addr_t *out, int *why) {
+    int dummy;
+    if (!why) why = &dummy;
+    *why = HTTP_DNS_OK;
+    if (!host || !out) { *why = HTTP_DNS_REFUSED; return false; }
     // Already a dotted quad: no lookup, no record. Answered before ownership is
     // taken, because nothing here touches the radio.
     if (ip4addr_aton(host, ip_2_ip4(out))) { IP_SET_TYPE(out, IPADDR_TYPE_V4); return true; }
@@ -1684,7 +1691,7 @@ bool net_resolve(const char *host, ip_addr_t *out) {
     DnsWait *w = nullptr;
     {
         NetOwn own;
-        if (!own.ok) return false;
+        if (!own.ok) { *why = HTTP_DNS_REFUSED; return false; }
         {
             NetLock lk;
             for (int i = 0; i < DNS_WAITS; i++) {
@@ -1697,6 +1704,7 @@ bool net_resolve(const char *host, ip_addr_t *out) {
             }
         }
         if (!w) {
+            *why = HTTP_DNS_BUSY;
             out_err("Too many name lookups are still outstanding. Try again shortly.");
             return false;
         }
@@ -1712,10 +1720,12 @@ bool net_resolve(const char *host, ip_addr_t *out) {
             w->state = DNS_FREE;
             return true;
         }
-        // Refused outright: again, no callback to wait for.
+        // Refused outright: again, no callback to wait for. ERR_VAL is lwIP
+        // saying it has no server to ask (dns.c, dns_gethostbyname_addrtype).
         if (e != ERR_INPROGRESS) {
-            NetLock lk;
-            w->state = DNS_FREE;
+            { NetLock lk; w->state = DNS_FREE; }
+            *why = e == ERR_VAL ? HTTP_DNS_NO_SERVER : HTTP_DNS_REFUSED;
+            log_addf(LOG_K_WARN, "dns: %s: %s (lwIP %d)", host, http_dns_why_text(*why), (int)e);
             return false;
         }
     }
@@ -1726,22 +1736,34 @@ bool net_resolve(const char *host, ip_addr_t *out) {
     // debugged. Giving up here costs nothing anyway: the record is abandoned
     // rather than freed, so lwIP finishes its own retries in its own time and
     // the answer lands in a cache the next attempt reads.
+    uint32_t t0 = task_now_ms();
     dns_wait(w->done, 6000);
 
     // Re-read under the lock: the callback can land between the wait giving up
     // and this line, and an answer that arrived is still an answer.
     NetOwn own;
-    if (!own.ok) return false;     // the record stays WAITING: one slot, until a reboot
+    if (!own.ok) { *why = HTTP_DNS_REFUSED; return false; }   // the record stays WAITING: one slot, until a reboot
     bool ok = false;
-    NetLock lk;
-    if (w->done) {
-        ok = w->ok;
-        if (ok) *out = w->addr;
-        w->state = DNS_FREE;
-    } else {
-        w->state = DNS_ABANDONED;      // released by the callback, whenever it comes
+    {
+        NetLock lk;
+        if (w->done) {
+            ok = w->ok;
+            if (ok) *out = w->addr;
+            w->state = DNS_FREE;
+            if (!ok) *why = HTTP_DNS_NO_ANSWER;
+        } else {
+            w->state = DNS_ABANDONED;      // released by the callback, whenever it comes
+            *why = HTTP_DNS_TIMEOUT;
+        }
     }
+    if (!ok)
+        log_addf(LOG_K_WARN, "dns: %s: %s (after %lu ms)", host, http_dns_why_text(*why),
+                 (unsigned long)(task_now_ms() - t0));
     return ok;
+}
+
+bool net_resolve(const char *host, ip_addr_t *out) {
+    return net_resolve_why(host, out, nullptr);
 }
 
 void bridge_start(void);       // bridge.cpp: the console's input door

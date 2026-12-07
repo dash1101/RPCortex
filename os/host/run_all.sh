@@ -47,6 +47,7 @@ declare -A SRC=(
     [fatapp_test]="$CORE/fatapp.cpp"
     [preempt_test]="$CORE/preempt.cpp"
     [joinguard_test]="$CORE/joinguard.cpp"
+    [httpdetail_test]="$CORE/httpdetail.cpp"
     [mpu_test]="$CORE/mpu.cpp"
     # The package source is INCLUDED by the test rather than linked: its scanners
     # are static, and they are the part that fails without saying so.

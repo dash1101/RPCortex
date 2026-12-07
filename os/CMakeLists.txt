@@ -584,7 +584,8 @@ set(RPC_WIFI_SOURCES
     ${OS_ROOT}/shell/nettcp.cpp
     ${OS_ROOT}/shell/httptransport.cpp
     ${OS_ROOT}/core/scanlist.cpp
-    ${OS_ROOT}/core/joinguard.cpp)
+    ${OS_ROOT}/core/joinguard.cpp
+    ${OS_ROOT}/core/httpdetail.cpp)
 set(RPC_BLUETOOTH_SOURCES
     ${OS_ROOT}/shell/bt.cpp
     ${OS_ROOT}/core/btname.cpp
