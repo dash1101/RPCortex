@@ -28,7 +28,10 @@ extern "C" {
 // RP2350 keeps each task's floating-point registers across a task switch, and
 // the loader reads the target from the header. A package built for armv8m is
 // therefore stamped 1.34 or later, and older firmware refuses it as too new
-// instead of running code it was never checked against.
+// instead of running code it was never checked against. That holds only while
+// no firmware that lacks the target check and the per-task FPU registers ever
+// carries this minor or a later one: a branch that bumps the minor for some
+// other reason and is released first takes 1.34, and this one moves up past it.
 #define RPC_API_MAJOR 1
 #define RPC_API_MINOR 34
 

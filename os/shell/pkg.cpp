@@ -571,7 +571,9 @@ struct InstallClaim {
 // the slice this board runs best is kept. It is copied out beside the downloads
 // (so a crash leaves it to the same sweep), checked against the hash the file
 // carries for it, and installed as though it had been given on its own; the
-// rest of the file is never written anywhere.
+// rest of the file is never written anywhere. Run on a Pico 2 (the armv8m
+// slice); choosing armv6m on an RP2040 and the wasm slice on an ESP32-S3 are
+// host-tested only (fatapp_test), DEVICE-UNCONFIRMED.
 static bool install_fat(const char *file, bool quiet, bool consume) {
     bool dir = false; uint32_t size = 0;
     uint8_t head[FATAPP_HEAD_MAX];

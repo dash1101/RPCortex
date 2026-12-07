@@ -196,7 +196,9 @@ static int fetch_install_once(const char *name, bool last_try) {
     //
     // A package lists a build per target and this board downloads one: its
     // own processor's, else the portable armv6m one, else WebAssembly
-    // (repo_pick_build). Only that build is ever stored here.
+    // (repo_pick_build). Only that build is ever stored here. Host-tested
+    // (repoindex_test, on the format 3 index); downloading an armv8m build by
+    // name on a board is DEVICE-UNCONFIRMED until the repository publishes one.
     RepoBuild b;
     if (!repo_pick_build(&e, MY_ARCH, arch_runs_here(e.arch), &b)) {
         out_err("%s is built for %s; this board is %s.", e.name, e.arch, MY_ARCH);

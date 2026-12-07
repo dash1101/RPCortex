@@ -246,7 +246,9 @@ void loader_set_veneer_mode(LoaderVeneerMode m) { g_veneer_mode = m; }
 
 // An armv8m build runs Thumb-2, divide and FPU instructions an RP2040 does not
 // have; loaded there it would fault on the first one, with nothing pointing at
-// the cause. ARMv8-M runs every armv6m build.
+// the cause. ARMv8-M runs every armv6m build. The refusal is proven on the host
+// (realapp_test, every armv8m build in the tree); on an RP2040 board it is
+// DEVICE-UNCONFIRMED.
 #if defined(__ARM_ARCH_6M__) || PICO_RP2040
 static bool g_armv8m = false;
 #else
