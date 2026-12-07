@@ -349,7 +349,11 @@ static void peer_value(TnNetmap *m, TnJson *j, const char *key, TnjType t, const
         if (!strcmp(key, "ID") || !strcmp(key, "NodeID")) c.id = to_u64(v);
         else if (!strcmp(key, "Key")) { if (tn_parse_key(v, "nodekey:", c.key)) m->patch_fields |= PF_KEY; }
         else if (!strcmp(key, "DiscoKey")) { if (tn_parse_key(v, "discokey:", c.disco)) { c.has_disco = true; m->patch_fields |= PF_DISCO; } }
-        else if (!strcmp(key, "Name")) copy_str(c.name, sizeof c.name, v);
+        else if (!strcmp(key, "Name")) {
+            size_t k = 0;
+            while (v[k] && v[k] != '.' && k < sizeof c.name - 1) { c.name[k] = v[k]; k++; }
+            c.name[k] = 0;
+        }
         else if (!strcmp(key, "HomeDERP") || !strcmp(key, "DERPRegion")) { c.derp = (uint16_t)to_int(v); m->patch_fields |= PF_DERP; }
         else if (!strcmp(key, "DERP") && !c.derp) {
             // The legacy form, "127.3.3.40:<region>".

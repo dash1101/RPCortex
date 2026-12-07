@@ -19,4 +19,5 @@ int net_pkg_tun_read(void *, unsigned, uint32_t) { return -1; }
 int net_pkg_tun_write(const void *, unsigned) { return -1; }
 int net_pkg_tun_close(void) { return -1; }
 void netpkg_radio_down(void) {}
+void netpkg_show(void) {}
 extern "C" void netpkg_task_ended(int) {}

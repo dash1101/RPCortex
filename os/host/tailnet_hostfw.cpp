@@ -49,6 +49,8 @@ uint32_t fw_millis(void) {
     return (uint32_t)(ts.tv_sec * 1000 + ts.tv_nsec / 1000000);
 }
 
+uint32_t fw_heap_free(void) { return 200000; }
+
 void fw_random_bytes(void *buf, unsigned len) {
     FILE *f = fopen("/dev/urandom", "rb");
     if (!f || fread(buf, 1, len, f) != len) abort();

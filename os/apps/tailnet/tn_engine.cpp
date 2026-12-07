@@ -174,9 +174,23 @@ static void replay_mark(TnKeypair *kp, uint64_t n) {
 
 static int peer_index(TnEngine *e, const TnPeer *p) { return (int)(p - e->nm->peers); }
 
+static TnPath *path_find(TnEngine *e, const TnPeer *p) {
+    for (auto &t : e->paths) if (t.id && t.id == p->id) return &t;
+    return nullptr;
+}
+
 static TnPath *path_of(TnEngine *e, const TnPeer *p) {
-    TnPath *t = &e->paths[peer_index(e, p)];
-    if (t->id != p->id) { memset(t, 0, sizeof *t); t->id = p->id; }
+    TnPath *t = path_find(e, p);
+    if (!t) {
+        t = &e->paths[0];
+        for (auto &x : e->paths) {
+            if (!x.id) { t = &x; break; }
+            if (after(t->last_use, x.last_use)) t = &x;
+        }
+        memset(t, 0, sizeof *t);
+        t->id = p->id;
+    }
+    t->last_use = now();
     if (p->has_disco && (!t->kvalid || memcmp(t->disco_pub, p->disco, 32))) {
         memcpy(t->disco_pub, p->disco, 32);
         t->kvalid = tn_box_beforenm(t->disco_k, p->disco, e->disco_priv) == 0;
@@ -205,14 +219,16 @@ static TnDerp *derp_for(TnEngine *e, uint16_t region, bool connect) {
 }
 
 // Send bytes to a peer: directly when a path is confirmed, through its home relay otherwise.
-static void send_to_peer(TnEngine *e, TnPeer *p, const uint8_t *pkt, uint32_t n, bool via_derp_only = false) {
+// pkt has TND_HEADROOM writable bytes before it (the relay frame is built there).
+static void send_to_peer(TnEngine *e, TnPeer *p, uint8_t *pkt, uint32_t n, bool via_derp_only = false) {
     TnPath *t = path_of(e, p);
     if (!via_derp_only && after(t->best_until, now())) {
         FwAddr a{t->best.ip, t->best.port, 0};
         if (fw_udp_send(e->udp, &a, pkt, n) >= 0) { e->tx_direct++; return; }
     }
     TnDerp *d = derp_for(e, p->derp, true);
-    if (d && tnd_ready(d)) { if (tnd_send(d, p->key, pkt, n) == 0) e->tx_derp++; }
+    if (d && tnd_ready(d) && tnd_send(d, p->key, pkt, n) == 0) { e->tx_derp++; return; }
+    e->drop_nopath++;
 }
 
 // --- DISCO -----------------------------------------------------------------------------
@@ -245,7 +261,8 @@ static bool ep_from16(const uint8_t *p, TnEp *ep) {
 // A ping to `ep`, or through the relay when ep is null.
 static void disco_ping(TnEngine *e, TnPeer *p, TnPath *t, const TnEp *ep) {
     if (!t->kvalid) return;
-    uint8_t msg[2 + 12 + 32], out[160];
+    uint8_t msg[2 + 12 + 32], raw[TND_HEADROOM + 160];
+    uint8_t *out = raw + TND_HEADROOM;
     msg[0] = 1; msg[1] = 0;
     fw_random_bytes(msg + 2, 12);
     memcpy(msg + 14, e->node_pub, 32);
@@ -269,7 +286,8 @@ static void disco_call_me_maybe(TnEngine *e, TnPeer *p, TnPath *t) {
     char eps[4][24];
     int types[4];
     int n = tne_endpoints(e, eps, types, 4);
-    uint8_t msg[2 + 18 * 4], out[200];
+    uint8_t msg[2 + 18 * 4], raw[TND_HEADROOM + 200];
+    uint8_t *out = raw + TND_HEADROOM;
     msg[0] = 3; msg[1] = 0;
     int k = 0;
     for (int i = 0; i < n; i++) {
@@ -312,7 +330,8 @@ static void disco_receive(TnEngine *e, const uint8_t *pkt, uint32_t n, const TnE
     if (mn < 2) return;
     uint8_t type = msg[0];
     if (type == 1 && mn >= 14) {                          // Ping: answer with where it came from
-        uint8_t pong[2 + 12 + 18], out[120];
+        uint8_t pong[2 + 12 + 18], raw[TND_HEADROOM + 120];
+        uint8_t *out = raw + TND_HEADROOM;
         pong[0] = 2; pong[1] = 0;
         memcpy(pong + 2, msg + 2, 12);
         TnEp src = from ? *from : TnEp{0x7f030328u, (uint16_t)(derp_slot >= 0 ? e->derp[derp_slot].region : 0)};  // 127.3.3.40:region
@@ -359,7 +378,7 @@ static void handle_initiation(TnEngine *e, uint8_t *m, uint32_t n, const TnEp *f
     if (n != 148) return;
     uint8_t mc[16];
     mac1(mc, e->mac1_key, m, 116);
-    if (!tn_ct_eq(mc, m + 116, 16)) return;
+    if (!tn_ct_eq(mc, m + 116, 16)) { e->drop_hs++; return; }
     uint8_t ck[32], h[32], k[32], dh[32], spub[32], ts[12];
     memcpy(ck, g_ci, 32);
     hash2(h, g_hi0, 32, e->node_pub, 32);
@@ -371,18 +390,19 @@ static void handle_initiation(TnEngine *e, uint8_t *m, uint32_t n, const TnEp *f
     if (tn_aead_open(spub, k, kZero12, m + 40, 48, h, 32) < 0) return;
     hash2(h, h, 32, m + 40, 48);
     TnPeer *p = tnm_peer_by_key(e->nm, spub);
-    if (!p) return;                                       // not in the map: not ours to talk to
+    if (!p) { e->drop_hs++; return; }                     // not in the map: not ours to talk to
     if (tn_x25519(dh, e->node_priv, spub) < 0) return;
     tn_hkdf(ck, k, nullptr, ck, dh, 32);
     if (tn_aead_open(ts, k, kZero12, m + 88, 28, h, 32) < 0) return;
     hash2(h, h, 32, m + 88, 28);
     TnSess *s = sess_get(e, spub);
-    if (memcmp(ts, s->last_ts, 12) <= 0) return;          // a replayed initiation
+    if (memcmp(ts, s->last_ts, 12) <= 0) { e->drop_hs++; return; }   // a replayed initiation
     memcpy(s->last_ts, ts, 12);
 
     // The response.
-    uint8_t r[92], er[32], erpub[32], t[32];
-    memset(r, 0, sizeof r);
+    uint8_t rraw[TND_HEADROOM + 92], er[32], erpub[32], t[32];
+    uint8_t *r = rraw + TND_HEADROOM;
+    memset(r, 0, 92);
     r[0] = 2;
     uint32_t local = new_index(e);
     put_le32(r + 4, local);
@@ -410,9 +430,9 @@ static void handle_initiation(TnEngine *e, uint8_t *m, uint32_t n, const TnEp *f
     e->hs_done++;
     if (from) {
         FwAddr a{from->ip, from->port, 0};
-        fw_udp_send(e->udp, &a, r, sizeof r);
+        fw_udp_send(e->udp, &a, r, 92);
     } else if (slot >= 0) {
-        tnd_send(&e->derp[slot], dsrc, r, sizeof r);
+        tnd_send(&e->derp[slot], dsrc, r, 92);
     }
 }
 
@@ -538,14 +558,14 @@ static void handle_data(TnEngine *e, uint8_t *m, uint32_t n, const TnEp *from, i
         if (x.next.valid && x.next.local == idx) { s = &x; kp = &x.next; break; }
         if (x.prev.valid && x.prev.local == idx) { s = &x; kp = &x.prev; break; }
     }
-    if (!kp) return;
-    if (after(now(), kp->created + 180000)) return;       // REJECT_AFTER_TIME
+    if (!kp) { e->drop_nokey++; return; }
+    if (after(now(), kp->created + 180000)) { e->drop_nokey++; return; }   // REJECT_AFTER_TIME
     uint64_t ctr = 0;
     for (int i = 7; i >= 0; i--) ctr = ctr << 8 | m[8 + i];
-    if (!replay_check(kp, ctr)) return;
+    if (!replay_check(kp, ctr)) { e->drop_replay++; return; }
     uint8_t nonce[12];
     tn_nonce_le(nonce, ctr);
-    if (tn_aead_open(m + 16, kp->recv, nonce, m + 16, n - 16, nullptr, 0) < 0) return;
+    if (tn_aead_open(m + 16, kp->recv, nonce, m + 16, n - 16, nullptr, 0) < 0) { e->drop_decrypt++; return; }
     replay_mark(kp, ctr);
     if (kp == &s->next) {                                  // the initiator has the new keys: switch
         s->prev = s->cur;
@@ -575,11 +595,16 @@ static void handle_data(TnEngine *e, uint8_t *m, uint32_t n, const TnEp *from, i
 
 static void wg_receive(TnEngine *e, uint8_t *m, uint32_t n, const TnEp *from, int slot, const uint8_t *dsrc) {
     if (n < 4 || m[1] || m[2] || m[3]) return;
+    uint32_t t0 = now();
     switch (m[0]) {
     case 1: handle_initiation(e, m, n, from, slot, dsrc); break;
     case 2: handle_response(e, m, n); break;
     case 4: handle_data(e, m, n, from, slot); break;
     default: break;                                        // 3: a cookie reply, not answered
+    }
+    if (m[0] == 1 || m[0] == 2) {
+        uint32_t took = now() - t0;
+        if (took > e->hs_ms_max) e->hs_ms_max = took;
     }
 }
 
@@ -594,10 +619,11 @@ static void start_handshake(TnEngine *e, TnPeer *p, TnSess *s) {
         return;
     }
     bool fresh = !s->hs.active;
-    uint8_t msg[148];
+    uint8_t mraw[TND_HEADROOM + 148];
+    uint8_t *msg = mraw + TND_HEADROOM;
     if (tne_wg_initiation(e, s, p->key, msg) < 0) return;
     if (fresh) s->hs.started = now();
-    send_to_peer(e, p, msg, sizeof msg);
+    send_to_peer(e, p, msg, 148);
     TnPath *t = path_of(e, p);
     t->active_until = now() + 45000;
     discover(e, p, t);
@@ -605,7 +631,8 @@ static void start_handshake(TnEngine *e, TnPeer *p, TnSess *s) {
 
 static void wg_send_data(TnEngine *e, TnPeer *p, TnSess *s, const uint8_t *pt, uint32_t n) {
     TnKeypair &kp = s->cur;
-    static uint8_t buf[16 + TN_MTU + 16 + 16];
+    static uint8_t raw[TND_HEADROOM + 16 + TN_MTU + 16 + 16];
+    uint8_t *buf = raw + TND_HEADROOM;
     uint32_t padded = (n + 15) & ~15u;
     if (padded > TN_MTU) padded = n;
     buf[0] = 4; buf[1] = buf[2] = buf[3] = 0;
@@ -655,6 +682,7 @@ static void send_ip(TnEngine *e, uint8_t *pkt, uint32_t n) {
     }
     // No keys yet: keep the packet (the newest two) and shake hands.
     TnPending *q = &e->pending[0];
+    if (q->used) e->drop_pending++;                      // the older one waiting is given up
     for (auto &x : e->pending) if (!x.used) { q = &x; break; }
     q->used = true;
     q->peer = peer_index(e, p);
@@ -851,8 +879,8 @@ int tne_ping(TnEngine *e, uint32_t ip) {
 }
 
 const char *tne_path_name(TnEngine *e, const TnPeer *p, char *buf, int cap) {
-    TnPath *t = &e->paths[peer_index(e, p)];
-    if (t->id == p->id && after(t->best_until, now())) {
+    TnPath *t = path_find(e, p);
+    if (t && after(t->best_until, now())) {
         char ip[16];
         tn_fmt_ip(t->best.ip, ip);
         snprintf(buf, (size_t)cap, "direct %s:%u", ip, (unsigned)t->best.port);

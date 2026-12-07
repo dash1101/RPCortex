@@ -32,7 +32,10 @@ struct TnCtl {
     uint64_t tx_n, rx_n;
     uint8_t  rbuf[4096 + 3];       // one record as it arrives, decrypted where it lies
     uint32_t rlen;
-    uint8_t  tbuf[4096];           // plaintext waiting to be sealed and sent
+    // What this node sends is small (a register or map request is under 1 KB), so
+    // its records are too: 3 bytes of header, up to TNC_TX_PLAIN of plaintext and
+    // the 16-byte tag. What arrives can be a full 4096-byte record (rbuf).
+    uint8_t  tbuf[1536];           // plaintext waiting to be sealed and sent
     uint32_t tlen;
     uint8_t  ep_state;             // the early payload: 0 header, 1 skipping it, 2 done
     uint8_t  ep_hdr[9];
@@ -42,8 +45,9 @@ struct TnCtl {
     uint32_t reg_stream, map_stream, upd_stream;
     int      reg_status;
     bool     reg_done;
-    char     reg_body[1536];
+    char     reg_snip[64];         // the start of the register answer, for an error message
     uint32_t reg_len;
+    char     reg_err[96];          // its "Error", when it has one
     int      map_status;
     uint8_t  mf_hdr[4];
     uint32_t mf_hlen, mf_left;

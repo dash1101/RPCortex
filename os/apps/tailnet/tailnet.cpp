@@ -17,7 +17,7 @@
 #include <stdio.h>
 #include <string.h>
 
-RPC_APP_VER_FLAGS("tailnet", "0.1", RPC_APP_F_ON_DEMAND);
+RPC_APP_VER_FLAGS("tailnet", "0.2", RPC_APP_F_ON_DEMAND | RPC_APP_F_NO_HEAP);
 
 #define DEFAULT_SERVER "https://controlplane.tailscale.com"
 
@@ -51,9 +51,11 @@ static int start_daemon() {
     g_node.stop = false;
     g_node.phase = TNP_STARTING;
     g_running = true;
-    // 8 KB: the deepest path is a map message parsed inside an HTTP/2 frame
-    // inside a Noise record, about 3 KB, and an X25519 under it.
-    int pid = fw_task_spawn("tailnet", daemon_task, nullptr, 8192);
+    // The default stack: 3 KB of the package's own plus the 8 KB every package
+    // stack carries for the firmware's side of its calls. Measured on a Pico 2 W
+    // (`mpu`, "Package stack") on tailscale.com, TLS relay included: 4976 bytes at
+    // the deepest, against the 16 KB that asking for 8 KB here used to cost.
+    int pid = fw_task_spawn("tailnet", daemon_task, nullptr, 0);
     if (pid < 0) { g_running = false; say("[!] tailnet: could not start its task"); return 1; }
     g_pid = pid;
     return 0;
@@ -188,7 +190,7 @@ static const char *phase_name(uint8_t p) {
     }
 }
 
-static int cmd_status() {
+static int cmd_status(bool verbose) {
     TnNode *n = &g_node;
     if (!g_running) { say("tailnet: down"); return 0; }
     char ip[16];
@@ -214,6 +216,22 @@ static int cmd_status() {
                   p.online ? "" : ", offline");
     }
     if (n->nm.dropped_peers) fw_printf("  (%lu peers did not fit)\n", (unsigned long)n->nm.dropped_peers);
+    if (!verbose) return 0;
+    TnEngine *e = &n->eng;
+    fw_printf("  memory   %lu KB free before it started, %lu with the tunnel up, %lu with the relay, %lu now\n",
+              (unsigned long)(n->heap_before / 1024), (unsigned long)(n->heap_up / 1024),
+              (unsigned long)(n->heap_relay / 1024), (unsigned long)(fw_heap_free() / 1024));
+    fw_printf("  static   %lu bytes of state (node %lu)\n", (unsigned long)sizeof(g_node), (unsigned long)sizeof(g_node));
+    fw_printf("  shakes   %lu done, %lu given up, slowest message %lu ms\n", (unsigned long)e->hs_done,
+              (unsigned long)e->hs_failed, (unsigned long)e->hs_ms_max);
+    fw_printf("  dropped  no keys %lu, replay %lu, decrypt %lu, handshake %lu, waiting %lu, no path %lu\n",
+              (unsigned long)e->drop_nokey, (unsigned long)e->drop_replay, (unsigned long)e->drop_decrypt,
+              (unsigned long)e->drop_hs, (unsigned long)e->drop_pending, (unsigned long)e->drop_nopath);
+    fw_printf("  loop     longest turn %lu ms (%s, %lu s ago)\n", (unsigned long)n->loop_max_ms,
+              n->loop_max_what[0] ? n->loop_max_what : "-", (unsigned long)((fw_millis() - n->loop_max_at) / 1000));
+    fw_printf("  map      %lu messages, %lu keep-alives, %lu endpoint updates; relay %lu in, %lu out\n",
+              (unsigned long)n->nm.messages, (unsigned long)n->nm.keepalives, (unsigned long)n->updates_sent,
+              (unsigned long)e->derp[0].rx_packets, (unsigned long)e->derp[0].tx_packets);
     return 0;
 }
 
@@ -245,7 +263,7 @@ static int cmd_ping(const char *target) {
 
 // How fast this board does the cryptography, for DESIGN.md's figures.
 static int cmd_bench() {
-    static uint8_t buf[1400 + 16];
+    uint8_t buf[1400 + 16];          // on the command's stack: nothing static for a bench
     uint8_t k[32], pub[32], out[32], nonce[12];
     tn_keygen(k);
     uint32_t t0 = fw_millis();
@@ -283,7 +301,7 @@ static int tailnet_cmd(int argc, char **argv) {
     }
     if (!strcmp(sub, "down")) return cmd_down(false);
     if (!strcmp(sub, "logout")) return cmd_down(true);
-    if (!strcmp(sub, "status")) return cmd_status();
+    if (!strcmp(sub, "status")) return cmd_status(argc > 2 && !strcmp(argv[2], "-v"));
     if (!strcmp(sub, "ip")) {
         if (!g_running || !g_node.nm.self_addr) { say("[!] tailnet: not up"); return 1; }
         char ip[16];
@@ -295,7 +313,7 @@ static int tailnet_cmd(int argc, char **argv) {
     if (!strcmp(sub, "bench")) return cmd_bench();
     say("usage: tailnet up [--authkey <key>] [--login-server <url>] [--hostname <name>]");
     say("       tailnet run ...      (the same as up, and stays: for 'sudo service add tailnet run')");
-    say("       tailnet status | ip | ping <ip|name> | down | logout");
+    say("       tailnet status [-v] | ip | ping <ip|name> | bench | down | logout");
     return 1;
 }
 

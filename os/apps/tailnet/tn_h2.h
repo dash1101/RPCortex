@@ -18,7 +18,10 @@
 
 #include <stdint.h>
 
-#define TNH2_CBUF 2048       // largest control frame or header block kept
+// The largest control frame or header block kept. Go's server answers with a few
+// dozen bytes of headers, its SETTINGS are under 40 and a PING is 8; a GOAWAY's
+// debug text past this is dropped (only its first 8 bytes are read).
+#define TNH2_CBUF 512
 
 struct TnH2Events {
     // :status of a response (0 when it could not be read).

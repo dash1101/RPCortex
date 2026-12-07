@@ -12,6 +12,11 @@
 #include "tn_derp.h"
 
 #define TN_MAX_SESS 8
+// Path state (disco key, pings, the direct address) for the peers actually being
+// talked to, least recently used given up first: a tailnet lists many peers and
+// the device talks to a few. An evicted peer falls back to its relay and finds
+// its direct path again.
+#define TN_MAX_PATHS 8
 #define TN_MTU      1280
 
 struct TnKeypair {
@@ -46,7 +51,8 @@ struct TnSess {
 struct TnPing { uint8_t tx[12]; TnEp ep; uint32_t at; bool via_derp; };
 
 struct TnPath {
-    uint64_t id;               // the netmap peer this belongs to (a reused slot resets it)
+    uint64_t id;               // the netmap peer this belongs to; 0 for a free entry
+    uint32_t last_use;
     uint8_t  disco_pub[32];
     uint8_t  disco_k[32];      // NaCl box key with that peer
     bool     kvalid;
@@ -85,8 +91,8 @@ struct TnEngine {
     uint16_t  home;
     uint32_t  derp_retry_at[2];
     TnSess    sess[TN_MAX_SESS];
-    TnPath    paths[TN_MAX_PEERS];
-    TnPending pending[2];
+    TnPath    paths[TN_MAX_PATHS];
+    TnPending pending[1];      // the packet waiting for a handshake (the newest wins)
     TnFlow    flows[16];
     uint64_t  tai_base;                // TAI64 seconds at tai_ms0
     uint32_t  tai_ms0;
@@ -100,6 +106,13 @@ struct TnEngine {
     // counters for `tailnet status`
     uint32_t  rx_wg, tx_wg, rx_direct, tx_direct, rx_derp, tx_derp, dropped_filter, dropped_noroute;
     uint32_t  hs_done, hs_failed;
+    // What was dropped, and why: `tailnet status -v`.
+    uint32_t  drop_nokey;              // data for no current keys (expired, or from before a restart)
+    uint32_t  drop_replay, drop_decrypt;
+    uint32_t  drop_hs;                 // handshakes refused: bad MAC, unknown peer, replayed
+    uint32_t  drop_pending;            // waiting for a handshake, replaced by a newer packet
+    uint32_t  drop_nopath;             // no direct path and no relay to send through
+    uint32_t  hs_ms_max;               // the longest a handshake message took to handle
     char      last_err[80];
     char      last_refused[48];        // the last packet the filter dropped, for `status`
 };

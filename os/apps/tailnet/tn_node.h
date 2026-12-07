@@ -29,6 +29,11 @@ struct TnNode {
     char      status[128];
     bool      tun_open;
     bool      plain_derp;          // the relay is plain HTTP (a test Headscale)
+    // For `tailnet status -v`: free memory as the node came up, and the longest
+    // turn of its loop (a turn that long is a pause in every packet's path).
+    uint32_t  heap_before, heap_up, heap_relay;
+    uint32_t  loop_max_ms, loop_max_at;
+    char      loop_max_what[16];
 };
 
 // Read the state file. 0, or -1 when there is none (never registered).

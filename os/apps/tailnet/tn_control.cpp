@@ -15,7 +15,7 @@
 #include <string.h>
 
 #define REC_MAX   4096
-#define PLAIN_MAX (REC_MAX - 3 - 16)
+#define PLAIN_MAX ((uint32_t)sizeof(((TnCtl *)0)->tbuf) - 3 - 16)
 
 static uint32_t now_ms() { return fw_millis(); }
 
@@ -209,11 +209,14 @@ static void ev_headers(void *ctx, uint32_t stream, int status, bool end) {
 static void ev_data(void *ctx, uint32_t stream, const uint8_t *p, uint32_t n, bool end) {
     TnCtl *c = (TnCtl *)ctx;
     if (stream == c->reg_stream) {
-        uint32_t room = sizeof c->reg_body - 1 - c->reg_len;
+        // Read as it arrives (the map's reader is free until the map starts);
+        // only the first bytes are kept, for a refusal's message.
+        uint32_t room = sizeof c->reg_snip - 1 - (c->reg_len < sizeof c->reg_snip ? c->reg_len : sizeof c->reg_snip - 1);
         uint32_t k = n < room ? n : room;
-        if (k) memcpy(c->reg_body + c->reg_len, p, k);
-        c->reg_len += k;
-        c->reg_body[c->reg_len] = 0;
+        if (k) memcpy(c->reg_snip + c->reg_len, p, k);
+        c->reg_len += n;
+        c->reg_snip[c->reg_len < sizeof c->reg_snip ? c->reg_len : sizeof c->reg_snip - 1] = 0;
+        if (n) tnj_feed(&c->nm->js, (const char *)p, (int)n);
         if (end) c->reg_done = true;
         return;
     }
@@ -256,6 +259,10 @@ static void ev_goaway(void *ctx, uint32_t last, uint32_t code) {
 }
 
 // --- JSON building ----------------------------------------------------------------
+
+// The one request body being built: register, the map request and an endpoint
+// update are each built and sent before the next, all on the node's task.
+static char g_body[1024];
 
 struct Jb { char *p; uint32_t n, cap; bool over; };
 
@@ -328,33 +335,37 @@ static int wait_register(TnCtl *c, uint32_t timeout_ms) {
     return 0;
 }
 
-static int read_register_answer(TnCtl *c) {
-    // A small JSON object; read it with the streaming reader into flags.
-    struct Ctx { TnCtl *c; } x{c};
-    TnJson j;
-    j.on_value = [](TnJson *jj, const char *key, TnjType t, const char *v, int) {
-        TnCtl *cc = ((Ctx *)jj->ctx)->c;
-        if (jj->depth != 1 || !key) return;
-        if (!strcmp(key, "MachineAuthorized")) cc->authorized = t == TNJ_TRUE;
-        else if (!strcmp(key, "NodeKeyExpired")) cc->key_expired = t == TNJ_TRUE;
-        else if (!strcmp(key, "AuthURL")) snprintf(cc->auth_url, sizeof cc->auth_url, "%s", v);
-        else if (!strcmp(key, "Error") && v[0]) snprintf(cc->err, sizeof cc->err, "%s", v);
-    };
-    j.on_container = nullptr;
-    j.ctx = &x;
-    tnj_init(&j);
+static void reg_value(TnJson *j, const char *key, TnjType t, const char *v, int) {
+    TnCtl *c = (TnCtl *)j->ctx;
+    if (j->depth != 1 || !key) return;
+    if (!strcmp(key, "MachineAuthorized")) c->authorized = t == TNJ_TRUE;
+    else if (!strcmp(key, "NodeKeyExpired")) c->key_expired = t == TNJ_TRUE;
+    else if (!strcmp(key, "AuthURL")) snprintf(c->auth_url, sizeof c->auth_url, "%s", v);
+    else if (!strcmp(key, "Error") && v[0]) snprintf(c->reg_err, sizeof c->reg_err, "%s", v);
+}
+
+static void reg_begin(TnCtl *c) {
     c->authorized = c->key_expired = false;
     c->auth_url[0] = 0;
-    c->err[0] = 0;
-    tnj_feed(&j, c->reg_body, (int)c->reg_len);
+    c->reg_err[0] = 0;
+    c->reg_snip[0] = 0;
+    c->reg_len = 0;
+    TnJson *j = &c->nm->js;
+    j->on_value = reg_value;
+    j->on_container = nullptr;
+    j->ctx = c;
+    tnj_init(j);
+}
+
+static int read_register_answer(TnCtl *c) {
     if (c->reg_status != 200) {
-        char s[96];
-        snprintf(s, sizeof s, "register refused (HTTP %d): %.60s", c->reg_status, c->reg_body);
+        char s[100];
+        snprintf(s, sizeof s, "register refused (HTTP %d): %.60s", c->reg_status, c->reg_snip);
         seterr(c, s);
         return -1;
     }
-    if (!tnj_done(&j)) { seterr(c, "the register answer was not JSON"); return -1; }
-    if (c->err[0]) return -1;
+    if (!tnj_done(&c->nm->js)) { seterr(c, "the register answer was not JSON"); return -1; }
+    if (c->reg_err[0]) { seterr(c, c->reg_err); return -1; }
     if (c->authorized && !c->key_expired) return 0;
     if (c->auth_url[0]) return 1;
     seterr(c, c->key_expired ? "the node key has expired: run 'tailnet up' with a new auth key"
@@ -443,8 +454,8 @@ int tnc_connect(TnCtl *c, const char *auth_key, const char *followup) {
     if (have > 51 && records(c, buf + 51, have - 51) < 0) { tnc_close(c); return -1; }
 
     // Register.
-    static char body[1024];
-    Jb b{body, 0, sizeof body, false};
+    char *body = g_body;
+    Jb b{body, 0, sizeof g_body, false};
     char num[16];
     snprintf(num, sizeof num, "%d", TN_CAPVER);
     jb_raw(&b, "{\"Version\":");
@@ -464,9 +475,10 @@ int tnc_connect(TnCtl *c, const char *auth_key, const char *followup) {
     char hex[65], lb[80];
     tn_hex(c->node_pub, 32, hex);
     snprintf(lb, sizeof lb, "nodekey:%s", hex);
+    reg_begin(c);
     c->reg_stream = tnh2_request(&c->h2, "POST", "/machine/register", "application/json",
                                  (const uint8_t *)body, b.n, "ts-lb", lb);
-    tn_wipe(body, sizeof body);                     // it held the auth key
+    tn_wipe(body, sizeof g_body);                   // it held the auth key
     if (!c->reg_stream || flush(c) < 0) { seterr(c, "send failed"); tnc_close(c); return -1; }
     // An interactive login waits for a person: give it minutes, not seconds.
     if (wait_register(c, followup && followup[0] ? 600000 : 30000) < 0) { tnc_close(c); return -1; }
@@ -476,8 +488,8 @@ int tnc_connect(TnCtl *c, const char *auth_key, const char *followup) {
 }
 
 int tnc_start_map(TnCtl *c) {
-    static char body[768];
-    Jb b{body, 0, sizeof body, false};
+    char *body = g_body;
+    Jb b{body, 0, sizeof g_body, false};
     char num[16];
     snprintf(num, sizeof num, "%d", TN_CAPVER);
     jb_raw(&b, "{\"Version\":");
@@ -502,8 +514,8 @@ int tnc_start_map(TnCtl *c) {
 
 int tnc_update(TnCtl *c, const char *const *eps, const int *types, int n) {
     if (c->fd <= 0) return -1;
-    static char body[1024];
-    Jb b{body, 0, sizeof body, false};
+    char *body = g_body;
+    Jb b{body, 0, sizeof g_body, false};
     char num[16];
     snprintf(num, sizeof num, "%d", TN_CAPVER);
     jb_raw(&b, "{\"Version\":");

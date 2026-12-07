@@ -64,6 +64,8 @@ declare -A SRC=(
     [sysmon_test]=""
     # The tailnet package: its cryptography against RFC 8439, 7748 and 7693 and
     # against vectors from independent implementations (gen_tailnet_vectors.py).
+    # The tunnel interface's packet ring (shell/netpkg.cpp), against a queue.
+    [pktring_test]="$CORE/pktring.cpp"
     [tailnet_crypto_test]="../apps/tailnet/tn_crypto.cpp ../apps/tailnet/x25519.cpp"
     # Its parsers, fed in pieces: the JSON reader, HPACK (RFC 7541's examples) and
     # HTTP/2 framing, the network map and its deltas, the packet filter.

@@ -131,6 +131,16 @@ static void tai_start(TnNode *n) {
     tnn_save(n);
 }
 
+// The longest a part of the loop has taken, and which part: every packet waits
+// behind it.
+static void took(TnNode *n, const char *what, uint32_t since) {
+    uint32_t d = now() - since;
+    if (d <= n->loop_max_ms) return;
+    n->loop_max_ms = d;
+    n->loop_max_at = now();
+    snprintf(n->loop_max_what, sizeof n->loop_max_what, "%s", what);
+}
+
 static void set_status(TnNode *n, const char *s) { snprintf(n->status, sizeof n->status, "%s", s); }
 
 static void open_control(TnNode *n) {
@@ -185,6 +195,9 @@ void tnn_run(TnNode *n) {
     n->retry_at = now();
     tai_start(n);
 
+    n->heap_before = fw_heap_free();
+    n->heap_up = n->heap_relay = 0;
+    n->loop_max_ms = 0;
     // The UDP port: Tailscale's own, or the next ones up when it is taken.
     e->udp = -1;
     for (unsigned p = 41641; p < 41650 && e->udp < 0; p++) {
@@ -200,6 +213,7 @@ void tnn_run(TnNode *n) {
         bool busy = false;
         uint32_t t = now();
         if (n->ctl.fd <= 0 && after(t, n->retry_at) && n->phase != TNP_LOGIN) open_control(n);
+        t = now();
         if (n->ctl.fd > 0) {
             int r = tnc_poll(&n->ctl, 0);
             if (r < 0) {
@@ -213,6 +227,8 @@ void tnn_run(TnNode *n) {
                 busy = true;
             }
         }
+        took(n, "control", t);
+        t = now();
         for (int i = 0; i < 2; i++) {
             if (e->derp[i].fd > 0 && tnd_poll(&e->derp[i], 0) < 0) {
                 snprintf(e->last_err, sizeof e->last_err, "relay %u: %s", e->derp[i].region, e->derp[i].err);
@@ -235,6 +251,8 @@ void tnn_run(TnNode *n) {
             }
             if (!n->tun_open && n->nm.self_addr && fw_tun_open(n->nm.self_addr, 10, TN_MTU) == 0) n->tun_open = true;
         }
+        took(n, "relay", t);
+        t = now();
         for (int k = 0; k < 8 && e->udp >= 0; k++) {
             FwAddr from;
             int r = fw_udp_recv(e->udp, pkt, sizeof pkt, &from, 0);
@@ -244,6 +262,8 @@ void tnn_run(TnNode *n) {
             tne_udp_packet(e, pkt, (uint32_t)r, &ep);
             busy = true;
         }
+        took(n, "udp", t);
+        t = now();
         for (int k = 0; k < 8 && n->tun_open; k++) {
             int r = fw_tun_read(pkt, sizeof pkt, 0);
             if (r == -1) { fw_tun_close(); n->tun_open = false; break; }
@@ -251,8 +271,13 @@ void tnn_run(TnNode *n) {
             tne_tun_packet(e, pkt, (uint32_t)r);
             busy = true;
         }
+        took(n, "tunnel", t);
+        t = now();
         if (n->ping_req) { tne_ping(e, n->ping_req); n->ping_req = 0; }
         tne_tick(e);
+        took(n, "timers", t);
+        if (!n->heap_up && n->tun_open) n->heap_up = fw_heap_free();
+        if (!n->heap_relay && tnd_ready(&e->derp[0])) n->heap_relay = fw_heap_free();
         if (e->endpoints_dirty && n->ctl.fd > 0 && n->phase == TNP_RUNNING) {
             char eps[4][24];
             const char *ptrs[4];
@@ -263,7 +288,10 @@ void tnn_run(TnNode *n) {
             if (tnc_update(&n->ctl, ptrs, types, ne) == 0) { e->endpoints_dirty = false; n->updates_sent++; }
         }
         if (tne_tai_secs(e) + 600 > n->tai_saved) { n->tai_saved = tne_tai_secs(e) + 3600; tnn_save(n); }
-        if (!busy) fw_task_sleep_ms(3);
+        // 1 ms: a packet waits at most this long to be noticed. Each idle turn is
+        // a handful of calls that answer from a flag (netpkg.cpp), so this is
+        // cheap; at 3 ms a ping across the LAN measured 3 ms at best.
+        if (!busy) fw_task_sleep_ms(1);
     }
     tnc_close(&n->ctl);
     tnd_close(&e->derp[0]);

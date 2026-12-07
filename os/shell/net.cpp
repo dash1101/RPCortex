@@ -1307,6 +1307,8 @@ void net_apply_dns(void) {
     if (sec[0] && ip4addr_aton(sec, ip_2_ip4(&a))) { IP_SET_TYPE(&a, IPADDR_TYPE_V4); dns_setserver(1, &a); }
 }
 
+void netpkg_show(void);         // netpkg.cpp: what packages have open
+
 static void net_show(void) {
     bool stat = strcmp(reg_get("Net.Static", "false"), "true") == 0;
     out_info("Network configuration");
@@ -1343,6 +1345,7 @@ static void net_show(void) {
                   reg_get("Net.IP", "(unset)"), reg_get("Net.Mask", "255.255.255.0"),
                   reg_get("Net.Gateway", "(unset)"));
     }
+    netpkg_show();
 }
 
 static int cmd_net(int argc, char **argv) {

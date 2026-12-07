@@ -121,6 +121,7 @@ add_executable(rpcortex_v2
     ${OS_ROOT}/core/idle.cpp
     ${OS_ROOT}/core/residency.cpp
     ${OS_ROOT}/core/pkgcache.cpp
+    ${OS_ROOT}/core/pktring.cpp
     ${OS_ROOT}/core/sbxladder.cpp
     ${OS_ROOT}/core/clockcfg.cpp
     ${OS_ROOT}/core/secret.cpp

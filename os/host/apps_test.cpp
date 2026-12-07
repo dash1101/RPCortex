@@ -128,6 +128,7 @@ static void check_argv(void) {
 // request is read from bits 8-15 of its flags, in kilobytes, and nothing else in
 // the flags may move it: the on-demand bit beside it is a different question.
 uint32_t apps_arena_request(uint32_t flags);
+uint32_t apps_arena_default(uint32_t flags);
 static void check_heap_request(void) {
     ck(apps_arena_request(0) == 0, "no request: the default arena");
     ck(apps_arena_request(RPC_APP_F_ON_DEMAND) == 0, "the on-demand bit is not a heap request");
@@ -135,6 +136,10 @@ static void check_heap_request(void) {
     ck(apps_arena_request(RPC_APP_F_ON_DEMAND | RPC_APP_HEAP_KB(255)) == 255u * 1024u,
        "the largest request, beside another flag");
     ck(apps_arena_request(RPC_APP_HEAP_KB(256)) == 0, "a request too large to encode is no request");
+    ck(apps_arena_default(0) == 12288 && apps_arena_default(RPC_APP_F_ON_DEMAND) == 12288,
+       "a package that says nothing gets the 12 KB default heap");
+    ck(apps_arena_default(RPC_APP_F_NO_HEAP | RPC_APP_F_ON_DEMAND) == 256,
+       "one that never allocates (RPC_APP_F_NO_HEAP) gets a token block");
 }
 
 int main(void) {

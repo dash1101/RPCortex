@@ -26,8 +26,9 @@ static int send_frame(TnDerp *d, uint8_t type, const uint8_t *a, uint32_t an,
                       const uint8_t *b, uint32_t bn) {
     uint8_t h[5] = { type, (uint8_t)((an + bn) >> 24), (uint8_t)((an + bn) >> 16),
                      (uint8_t)((an + bn) >> 8), (uint8_t)(an + bn) };
-    // One write when it fits, so a packet is one TCP segment rather than three.
-    static uint8_t one[TN_DERP_FRAME + 5 + 32];      // the daemon's task only
+    // One write when it fits, so the frame is one TCP segment rather than three.
+    // Only the handshake's small frames come here; packets go through tnd_send.
+    uint8_t one[160];
     if (5 + an + bn <= sizeof one) {
         memcpy(one, h, 5);
         if (an) memcpy(one + 5, a, an);
@@ -71,9 +72,14 @@ int tnd_open(TnDerp *d, const char *host, unsigned port, bool tls, uint16_t regi
     return 0;
 }
 
-int tnd_send(TnDerp *d, const uint8_t dst[32], const uint8_t *p, uint32_t n) {
+int tnd_send(TnDerp *d, const uint8_t dst[32], uint8_t *p, uint32_t n) {
     if (!tnd_ready(d)) return -1;
-    if (send_frame(d, F_SEND, dst, 32, p, n) < 0) { tnd_close(d); return -1; }
+    uint8_t *f = p - 37;
+    uint32_t len = 32 + n;
+    f[0] = F_SEND;
+    f[1] = (uint8_t)(len >> 24); f[2] = (uint8_t)(len >> 16); f[3] = (uint8_t)(len >> 8); f[4] = (uint8_t)len;
+    memmove(f + 5, dst, 32);
+    if (send_all(d, f, 5 + len) < 0) { tnd_close(d); return -1; }
     d->tx_packets++;
     return 0;
 }

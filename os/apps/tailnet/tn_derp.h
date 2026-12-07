@@ -38,7 +38,11 @@ struct TnDerp {
 int  tnd_open(TnDerp *d, const char *host, unsigned port, bool tls, uint16_t region, bool home);
 // Read and act on what has arrived. 0, or -1 when the connection is gone.
 int  tnd_poll(TnDerp *d, uint32_t timeout_ms);
-int  tnd_send(TnDerp *d, const uint8_t dst[32], const uint8_t *p, uint32_t n);
+// Send a packet to dst. `p` must have TND_HEADROOM writable bytes before it: the
+// frame's header and the destination key are written there, so the frame goes
+// out in one write without a copy (and without a buffer here to copy into).
+#define TND_HEADROOM 40
+int  tnd_send(TnDerp *d, const uint8_t dst[32], uint8_t *p, uint32_t n);
 bool tnd_ready(const TnDerp *d);
 void tnd_close(TnDerp *d);
 

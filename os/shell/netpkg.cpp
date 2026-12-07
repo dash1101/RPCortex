@@ -29,6 +29,7 @@
 #include "netown.h"
 #include "netlock.h"
 #include "logring.h"
+#include "pktring.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -423,26 +424,26 @@ int net_pkg_udp_close(int h) {
 
 // --- the tunnel interface -------------------------------------------------------------------
 
-#define TUN_QUEUE 8
+// What lwIP sends out through the tunnel waits here, each packet at its own length
+// (core/pktring.h), in a block from the heap while the interface is up. 6 KB holds
+// four full 1280-byte segments or a hundred acknowledgements; the eight MTU-sized
+// slots it replaces took 10 KB and spent a full slot on every 40-byte ACK.
+#define TUN_RING_BYTES 6144
 
 static struct netif g_tun;
 static bool     g_tun_up;
 static int      g_tun_owner;
 static uint32_t g_tun_rgen;
 static uint16_t g_tun_mtu;
-// The ring lwIP's output copies into: TUN_QUEUE packets of up to the MTU, from
-// the heap while the interface is up (10 KB at the 1280 the tailnet package
-// uses) and given back when it goes.
-static uint8_t *g_tun_ring;
-static uint16_t g_tun_len[TUN_QUEUE];
-static volatile uint8_t g_tun_head, g_tun_count;
-static uint32_t g_tun_dropped;
+static uint8_t *g_tun_mem;
+static PktRing  g_tun_ring;
+static uint32_t g_tun_dropped;          // queue full: lwIP's packet thrown away
+uint32_t netpkg_tun_dropped(void) { return g_tun_dropped; }
 
 static err_t tun_output(struct netif *, struct pbuf *p, const ip4_addr_t *) {
-    if (!g_tun_ring || g_tun_count == TUN_QUEUE || p->tot_len > g_tun_mtu) { g_tun_dropped++; return ERR_OK; }
-    uint8_t i = (uint8_t)((g_tun_head + g_tun_count) % TUN_QUEUE);
-    g_tun_len[i] = (uint16_t)pbuf_copy_partial(p, g_tun_ring + (uint32_t)i * g_tun_mtu, p->tot_len, 0);
-    g_tun_count++;
+    uint8_t *dst = p->tot_len <= g_tun_mtu ? pktring_reserve(&g_tun_ring, p->tot_len) : nullptr;
+    if (!dst) { g_tun_dropped++; return ERR_OK; }
+    pktring_commit(&g_tun_ring, pbuf_copy_partial(p, dst, p->tot_len, 0));
     return ERR_OK;
 }
 
@@ -460,28 +461,29 @@ static void tun_teardown(bool touch_lwip) {
     if (!g_tun_up) return;
     if (touch_lwip) netif_remove(&g_tun);
     g_tun_up = false;
-    g_tun_count = 0;
-    free(g_tun_ring);
-    g_tun_ring = nullptr;
+    pktring_init(&g_tun_ring, nullptr, 0);
+    free(g_tun_mem);
+    g_tun_mem = nullptr;
 }
 
 int net_pkg_tun_open(uint32_t ip, unsigned prefix, unsigned mtu) {
     if (!ip || prefix == 0 || prefix > 32 || mtu < 576 || mtu > 1500 || !net_is_connected() || network_locked()) return -1;
-    uint8_t *ring = (uint8_t *)malloc((size_t)TUN_QUEUE * mtu);
+    uint8_t *ring = (uint8_t *)malloc(TUN_RING_BYTES);
     if (!ring) return -1;
     Own own;
     if (!own.ok) { free(ring); return -1; }
     LwipLock lk;
     if (g_tun_up) { free(ring); return -1; }                // one per device
     g_tun_mtu = (uint16_t)mtu;
-    g_tun_ring = ring;
-    g_tun_head = g_tun_count = 0;
+    g_tun_mem = ring;
+    pktring_init(&g_tun_ring, ring, TUN_RING_BYTES);
     ip4_addr_t a, m, gw;
     ip4_addr_set_u32(&a, lwip_htonl(ip));
     ip4_addr_set_u32(&m, lwip_htonl(0xffffffffu << (32 - prefix)));
     ip4_addr_set_zero(&gw);
     if (!netif_add(&g_tun, &a, &m, &gw, nullptr, tun_init, ip_input)) {
-        free(ring); g_tun_ring = nullptr;
+        free(ring); g_tun_mem = nullptr;
+        pktring_init(&g_tun_ring, nullptr, 0);
         return -1;
     }
     netif_set_up(&g_tun);
@@ -499,7 +501,7 @@ int net_pkg_tun_read(void *buf, unsigned cap, uint32_t timeout_ms) {
     absolute_time_t deadline = make_timeout_time_ms(timeout_ms);
     for (;;) {
         if (!g_tun_up || g_tun_rgen != net_radio_gen()) return -1;
-        if (!g_tun_count) {
+        if (!g_tun_ring.count) {
             if (!timeout_ms || past(deadline) || intr_check()) return -2;
             task_sleep_ms(2);
             continue;
@@ -507,12 +509,12 @@ int net_pkg_tun_read(void *buf, unsigned cap, uint32_t timeout_ms) {
         Own own;
         if (!own.ok) return -1;
         LwipLock lk;
-        if (!g_tun_up || !g_tun_count) continue;
-        uint8_t i = g_tun_head;
-        unsigned n = g_tun_len[i] < cap ? g_tun_len[i] : cap;
-        memcpy(buf, g_tun_ring + (uint32_t)i * g_tun_mtu, n);
-        g_tun_head = (uint8_t)((g_tun_head + 1) % TUN_QUEUE);
-        g_tun_count--;
+        if (!g_tun_up || !g_tun_ring.count) continue;
+        uint32_t len = 0;
+        const uint8_t *p = pktring_peek(&g_tun_ring, &len);
+        unsigned n = len < cap ? len : cap;
+        memcpy(buf, p, n);
+        pktring_pop(&g_tun_ring);
         return (int)n;
     }
 }
@@ -538,6 +540,26 @@ int net_pkg_tun_close(void) {
     if (!g_tun_up) return -1;
     tun_teardown(true);
     return 0;
+}
+
+// --- what `net` shows ------------------------------------------------------------------------
+
+// A line for each kind of thing packages have open, and what each had to drop:
+// the first place to look when a tunnel loses packets.
+void netpkg_show(void) {
+    int tls = 0, udp = 0;
+    uint32_t udrop = 0;
+    for (auto &s : g_tls) tls += s.used;
+    for (auto &s : g_udp) if (s.used) { udp++; udrop += s.dropped; }
+    if (!tls && !udp && !g_tun_up && !g_tun_dropped) return;
+    out_blank();
+    out_multi("  Packages  %d TLS connection%s, %d UDP socket%s (%lu datagram%s dropped, queue full)",
+              tls, tls == 1 ? "" : "s", udp, udp == 1 ? "" : "s", (unsigned long)udrop, udrop == 1 ? "" : "s");
+    if (g_tun_up) {
+        out_multi("  Tunnel    %s, %lu packet%s waiting, %lu dropped (queue full)",
+                  ip4addr_ntoa(netif_ip4_addr(&g_tun)), (unsigned long)g_tun_ring.count,
+                  g_tun_ring.count == 1 ? "" : "s", (unsigned long)g_tun_dropped);
+    }
 }
 
 // --- the radio going, a task ending --------------------------------------------------------

@@ -254,7 +254,7 @@ static void test_netmap() {
         ck(np == 2, "map: two peers");
         uint32_t a1 = 0x64400001, a2 = 0x64400002;
         TnPeer *l = tnm_peer_by_ip(&m, a1), *ph = tnm_peer_by_ip(&m, a2);
-        ck(l && !strcmp(l->name, "laptop.tailnet.example."), "map: a peer by its address");
+        ck(l && !strcmp(l->name, "laptop"), "map: a peer by its address, named by its first label");
         ck(l && l->has_disco && l->disco[0] == 0x33 && l->key[31] == 0x22, "map: its node and disco keys");
         ck(l && l->neps == 2 && l->eps[0].port == 41641 && l->eps[1].ip == 0x0a000009, "map: IPv4 endpoints kept, IPv6 passed over");
         ck(l && l->derp == 1 && l->online, "map: home relay from HomeDERP, online");

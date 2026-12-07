@@ -42,14 +42,14 @@ struct TnPeer {
     TnEp     eps[TN_MAX_EPS];
     uint8_t  neps;
     uint16_t derp;             // home region
-    char     name[40];
+    char     name[24];         // the first label of its name: "laptop" of "laptop.tailnet.ts.net."
 };
 
 struct TnRegion {
     uint16_t id;
     uint16_t derp_port;        // 0: 443
     int32_t  stun_port;        // 0: 3478, -1: none
-    char     host[48];
+    char     host[40];
     uint32_t ipv4;             // 0 when not given (resolve host)
     bool     stun_only;
     bool     avoid;

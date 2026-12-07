@@ -13,7 +13,7 @@ set(LFS    ${OS}/../littlefs)
 
 set(RPC_CORE
     path repoindex fatapp tui tuikey tuilist iostat rps cmdline interrupt advice stagesink featset
-    svcpolicy powerpolicy framebuf task latency lock logring crashlog idle residency pkgcache sbxladder clockcfg
+    svcpolicy powerpolicy framebuf task latency lock logring crashlog idle residency pkgcache pktring sbxladder clockcfg
     secret protect blackbox phasetrace joblist detach perms sudo lineedit fmt pkgindex wasmcheck
     textcore history sha256 sha512 ed25519 relsig imagecheck b64 linkreq
     registry users ident persist out banner vmem arena mpu ptrcheck governor

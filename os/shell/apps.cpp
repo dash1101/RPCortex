@@ -766,6 +766,15 @@ void app_leave(const TaskAppMem *saved, bool had_saved) {
 #define ARENA_SPARE      (24u * 1024u)
 #define ARENA_KEEP_BLOCK (8u * 1024u)
 
+// The heap a package's sandbox gets when it does not ask for more: the 12 KB
+// default, or a token block for a package that says it never allocates
+// (RPC_APP_F_NO_HEAP). A block of some size rather than none, so the sandbox
+// keeps its shape and fw_malloc answers null instead of finding no arena.
+#define PKG_ARENA_TOKEN 256u
+uint32_t apps_arena_default(uint32_t flags) {
+    return (flags & RPC_APP_F_NO_HEAP) ? PKG_ARENA_TOKEN : PKG_ARENA_BYTES;
+}
+
 uint32_t apps_arena_request(uint32_t flags) {
     uint32_t kb = (flags >> 8) & 0xffu;
     return kb * 1024u;
@@ -828,6 +837,11 @@ static bool sbx_try(void *c) {
     *x->pooled = false;
     if (x->large > PKG_ARENA_BYTES && sandbox_alloc_large(x->sa, x->m, x->stack_bytes, x->large))
         return true;
+    // A package that never allocates: its own small block, never pooled (the
+    // pool's blocks are the default size, and lending one would hand the 12 KB
+    // straight back).
+    uint32_t arena = apps_arena_default(x->app->header.flags);
+    if (arena != PKG_ARENA_BYTES) return sandbox_alloc(x->sa, x->m, x->stack_bytes, arena);
     return sandbox_acquire(x->sa, x->m, x->pooled, x->stack_bytes);
 }
 static uint32_t sbx_reclaim(void *) {

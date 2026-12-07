@@ -63,6 +63,14 @@ typedef struct {
 // share state in memory with nothing running. Costs its RAM for the whole
 // uptime, so only when that is really needed.
 #define RPC_APP_F_RESIDENT  0x2u
+// The package never calls fw_malloc (firmware after v2.0.884; older firmware
+// ignores the bit). On an RP2350 every package command, and every task a package
+// starts, gets a sandbox heap of its own, 12 KB by default, for as long as it runs;
+// with this bit it gets a token one instead and fw_malloc returns null. For a
+// package that keeps its state in static data and runs a task for hours (the
+// tailnet node), that is 12 KB given back for as long as the task lives.
+#define RPC_APP_F_NO_HEAP   0x4u
+
 // A driver (API 1.36): the package puts a kind of device at the OS's service (a
 // display, a sensor), and `driver` lists it under its class, which is the four
 // bits RPC_APP_DRIVER_CLASS sets. It registers a command with its own name that
