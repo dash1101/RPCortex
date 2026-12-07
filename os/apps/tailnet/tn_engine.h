@@ -50,6 +50,17 @@ struct TnSess {
     bool        ss_ok;
 };
 
+// A handshake or disco message that arrived while an X25519 was letting data
+// through, handled once it returns (tn_engine.cpp, defer).
+struct TnDeferred {
+    bool     used, disco, has_from;
+    uint16_t n;
+    TnEp     from;
+    int      slot;
+    uint8_t  dsrc[32];
+    uint8_t  m[320];
+};
+
 struct TnPing { uint8_t tx[12]; TnEp ep; uint32_t at; bool via_derp; };
 
 struct TnPath {
@@ -123,7 +134,9 @@ struct TnEngine {
     void    (*service_cb)(void *);
     void     *service_ctx;
     bool      servicing;
-    uint32_t  drop_busy;               // a handshake or disco message arriving meanwhile
+    TnDeferred deferred;
+    uint32_t  deferred_ran;            // handled after the X25519 that was running
+    uint32_t  drop_busy;               // a second one arriving meanwhile: dropped
     uint32_t  last_service, gap_max, gap_at;   // the longest the data path was not served
     char      last_err[80];
     char      last_refused[48];        // the last packet the filter dropped, for `status`

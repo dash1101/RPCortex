@@ -228,8 +228,9 @@ static int cmd_status(bool verbose) {
               (unsigned long)e->drop_nokey, (unsigned long)e->drop_replay, (unsigned long)e->drop_decrypt,
               (unsigned long)e->drop_hs, (unsigned long)e->drop_pending, (unsigned long)e->drop_nopath,
               (unsigned long)e->drop_busy);
-    fw_printf("  served   the longest the data path waited during a handshake: %lu ms (%lu s ago)\n",
-              (unsigned long)e->gap_max, (unsigned long)(e->gap_at ? (fw_millis() - e->gap_at) / 1000 : 0));
+    fw_printf("  served   the longest the data path waited during a handshake: %lu ms (%lu s ago); %lu put off till after one\n",
+              (unsigned long)e->gap_max, (unsigned long)(e->gap_at ? (fw_millis() - e->gap_at) / 1000 : 0),
+              (unsigned long)e->deferred_ran);
     fw_printf("  loop     longest turn %lu ms (%s, %lu s ago)\n", (unsigned long)n->loop_max_ms,
               n->loop_max_what[0] ? n->loop_max_what : "-", (unsigned long)((fw_millis() - n->loop_max_at) / 1000));
     for (int i = 0; i < 6 && i < n->nslow; i++) {

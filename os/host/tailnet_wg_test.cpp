@@ -223,18 +223,53 @@ int main() {
                 tne_udp_packet(&g_e[1], s_init, 148, &from);       // a handshake meanwhile
             }
         }, nullptr);
-        uint32_t hs1 = g_e[1].hs_done, busy0 = g_e[1].drop_busy;
+        uint32_t hs1 = g_e[1].hs_done, busy0 = g_e[1].drop_busy, ran0 = g_e[1].deferred_ran;
         g_sender = 1;
         TnEp from{kAddr[0], 41641};
         tne_udp_packet(&g_e[1], init2, 148, &from);
         tne_set_service(&g_e[1], nullptr, nullptr);
         ck(served_calls >= 3, "the handshake's X25519s offered the data path several turns");
         ck(served_data == 1, "a data packet queued behind the handshake was delivered during it");
-        ck(g_e[1].drop_busy == busy0 + 1, "a handshake message arriving then was put off, not handled inside");
-        ck(g_e[1].hs_done == hs1 + 1, "and the handshake itself completed");
+        ck(g_e[1].drop_busy == busy0, "a handshake message arriving then was not dropped");
+        ck(g_e[1].deferred_ran == ran0 + 1 && g_e[1].hs_done == hs1 + 1,
+           "it was handled once the first finished, in the same call (a replay of it here, so refused)");
         g_wire.clear();
-        sa->hs.active = false;           // the response it would have sent is not delivered here
+        sa->hs.active = false;           // the responses it would have sent are not delivered here
         n0 += (size_t)served_data;
+    }
+
+    // The same when the X25519 running is B's own spare ephemeral key (tne_tick,
+    // with the tunnel quiet): an initiation arriving in the middle of it is
+    // answered in that tick, not five seconds later when A sends it again.
+    {
+        g_ms += 1000;
+        uint8_t init3[148];
+        TnSess *sa = nullptr;
+        for (auto &x : g_e[0].sess) if (x.used) sa = &x;
+        tne_wg_initiation(&g_e[0], sa, pub[1], init3);
+        static uint8_t s_init3[148];
+        memcpy(s_init3, init3, 148);
+        static int calls;
+        calls = 0;
+        tne_set_service(&g_e[1], [](void *) {
+            if (++calls == 1) {
+                TnEp from{kAddr[0], 41641};
+                tne_udp_packet(&g_e[1], s_init3, 148, &from);
+            }
+        }, nullptr);
+        g_e[1].spare_ok = false;
+        g_e[1].last_packet = g_ms - 1000;
+        uint32_t hs1 = g_e[1].hs_done;
+        size_t w = g_wire.size();
+        g_sender = 1;
+        tne_tick(&g_e[1]);
+        tne_set_service(&g_e[1], nullptr, nullptr);
+        bool answered = false;
+        for (size_t k = w; k < g_wire.size(); k++) if (g_wire[k].p.size() == 92) answered = true;
+        ck(calls >= 1, "the spare key's X25519 offered the data path a turn");
+        ck(g_e[1].hs_done == hs1 + 1 && answered, "an initiation arriving during it was answered in the same tick");
+        g_wire.clear();
+        sa->hs.active = false;
     }
 
     // After REJECT_AFTER_TIME with no traffic, old keys are not used.

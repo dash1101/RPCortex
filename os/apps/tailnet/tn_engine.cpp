@@ -251,9 +251,45 @@ static void send_to_peer(TnEngine *e, TnPeer *p, uint8_t *pkt, uint32_t n, bool 
         FwAddr a{t->best.ip, t->best.port, 0};
         if (fw_udp_send(e->udp, &a, pkt, n) >= 0) { e->tx_direct++; return; }
     }
-    TnDerp *d = derp_for(e, p->derp, true);
+    // No new relay connection from inside the service hook: opening one is a TLS
+    // handshake of up to ten seconds.
+    TnDerp *d = derp_for(e, p->derp, !e->servicing);
     if (d && tnd_ready(d) && tnd_send(d, p->key, pkt, n) == 0) { e->tx_derp++; return; }
     e->drop_nopath++;
+}
+
+// --- messages put off while an X25519 lets traffic through --------------------------------
+//
+// A handshake or disco message that arrives during the service hook is kept (one;
+// a second is dropped and counted as busy) and handled as soon as the X25519 that
+// was running has finished: dropping it made the peer wait five seconds to send
+// it again, which with no keys yet (a start, keys past 180 s) was an outage.
+static void defer(TnEngine *e, const uint8_t *m, uint32_t n, const TnEp *from, int slot,
+                  const uint8_t *dsrc, bool disco) {
+    TnDeferred &d = e->deferred;
+    if (d.used || n > sizeof d.m) { e->drop_busy++; return; }
+    d.used = true;
+    d.disco = disco;
+    d.n = (uint16_t)n;
+    memcpy(d.m, m, n);
+    d.has_from = from != nullptr;
+    if (from) d.from = *from;
+    d.slot = slot;
+    if (dsrc) memcpy(d.dsrc, dsrc, 32);
+}
+
+static void disco_receive(TnEngine *e, const uint8_t *pkt, uint32_t n, const TnEp *from,
+                          int derp_slot, const uint8_t *derp_src);
+static void wg_receive(TnEngine *e, uint8_t *m, uint32_t n, const TnEp *from, int slot, const uint8_t *dsrc);
+
+static void run_deferred(TnEngine *e) {
+    for (int k = 0; k < 4 && e->deferred.used && !e->servicing; k++) {
+        TnDeferred d = e->deferred;
+        e->deferred.used = false;
+        e->deferred_ran++;
+        if (d.disco) disco_receive(e, d.m, d.n, d.has_from ? &d.from : nullptr, d.slot, d.dsrc);
+        else wg_receive(e, d.m, d.n, d.has_from ? &d.from : nullptr, d.slot, d.dsrc);
+    }
 }
 
 // --- DISCO -----------------------------------------------------------------------------
@@ -344,7 +380,7 @@ static void discover(TnEngine *e, TnPeer *p, TnPath *t) {
 static void disco_receive(TnEngine *e, const uint8_t *pkt, uint32_t n, const TnEp *from,
                           int derp_slot, const uint8_t *derp_src) {
     if (n < 62 + 16 + 2) return;
-    if (e->servicing) { e->drop_busy++; return; }          // may need an X25519 (a new peer's key)
+    if (e->servicing) { defer(e, pkt, n, from, derp_slot, derp_src, true); return; }   // may need an X25519
     TnPeer *p = tnm_peer_by_disco(e->nm, pkt + 6);
     if (!p) return;
     TnPath *t = path_of(e, p);
@@ -623,7 +659,7 @@ static void wg_receive(TnEngine *e, uint8_t *m, uint32_t n, const TnEp *from, in
     // While a handshake's X25519 lets traffic through (service_hook), only data
     // is handled: another handshake would need an X25519 of its own. The peer
     // sends it again in five seconds.
-    if (e->servicing && m[0] != 4) { e->drop_busy++; return; }
+    if (e->servicing && m[0] != 4) { defer(e, m, n, from, slot, dsrc, false); return; }
     uint32_t t0 = now();
     // A handshake message is copied off the receive buffer first: the traffic let
     // through during its X25519 is read into that same buffer.
@@ -887,7 +923,11 @@ void tne_netmap_changed(TnEngine *e, uint32_t what) {
     if (what & TN_CHG_SELF) e->self_ip = e->nm->self_addr;
 }
 
-void tne_tun_packet(TnEngine *e, uint8_t *pkt, uint32_t n) { e->last_packet = now(); send_ip(e, pkt, n); }
+void tne_tun_packet(TnEngine *e, uint8_t *pkt, uint32_t n) {
+    e->last_packet = now();
+    send_ip(e, pkt, n);
+    run_deferred(e);
+}
 
 void tne_udp_packet(TnEngine *e, uint8_t *pkt, uint32_t n, const TnEp *from) {
     e->last_packet = now();
@@ -900,14 +940,16 @@ void tne_udp_packet(TnEngine *e, uint8_t *pkt, uint32_t n, const TnEp *from) {
         }
         return;
     }
-    if (n >= 6 && !memcmp(pkt, kDiscoMagic, 6)) { disco_receive(e, pkt, n, from, -1, nullptr); return; }
-    wg_receive(e, pkt, n, from, -1, nullptr);
+    if (n >= 6 && !memcmp(pkt, kDiscoMagic, 6)) disco_receive(e, pkt, n, from, -1, nullptr);
+    else wg_receive(e, pkt, n, from, -1, nullptr);
+    run_deferred(e);
 }
 
 void tne_derp_packet(TnEngine *e, int slot, const uint8_t src[32], uint8_t *pkt, uint32_t n) {
     e->last_packet = now();
-    if (n >= 6 && !memcmp(pkt, kDiscoMagic, 6)) { disco_receive(e, pkt, n, nullptr, slot, src); return; }
-    wg_receive(e, pkt, n, nullptr, slot, src);
+    if (n >= 6 && !memcmp(pkt, kDiscoMagic, 6)) disco_receive(e, pkt, n, nullptr, slot, src);
+    else wg_receive(e, pkt, n, nullptr, slot, src);
+    run_deferred(e);
 }
 
 int tne_ping(TnEngine *e, uint32_t ip) {
@@ -956,6 +998,7 @@ void tne_tick(TnEngine *e) {
         tn_keygen(e->spare_e);
         tn_x25519_base(e->spare_pub, e->spare_e);
         e->spare_ok = true;
+        run_deferred(e);                 // a handshake that arrived during it
     }
     // Relays: the home one always, the other only while used.
     if (e->derp[0].fd <= 0 && e->home && after(t, e->derp_retry_at[0])) {
