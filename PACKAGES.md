@@ -19,9 +19,34 @@ firmware**. Every OS service it uses is declared `extern` in `rpc_app.h`, and wh
 the package is loaded the loader patches each call site from a table of exported
 symbols (`os/api.cpp`). That table is the ABI.
 
-Because nothing is linked, one `.app` runs on every board the OS supports: they
-are all built for Cortex-M0+ (ARMv6-M), which the RP2350's ARMv8-M Baseline is a
-superset of.
+Every package is built twice from the same source, once per processor:
+
+| Target | Processor | Runs on | What it gains |
+|---|---|---|---|
+| `armv6m` | Cortex-M0+ | every Pico (RP2040 and RP2350) | the portable build |
+| `armv8m` | Cortex-M33 | Pico 2, Pico 2 W (RP2350) | Thumb-2, hardware divide, the long multiplies and DSP instructions, and the single-precision FPU, inline instead of a call into the firmware for each |
+
+The RP2350 runs either; it runs its own faster. On a sandboxed RP2350 package
+every integer division, 64-bit multiply and float operation in an armv6m build
+is a supervisor call into a firmware helper; in the armv8m build it is an
+instruction. Measured on a Pico 2 at 150 MHz:
+
+| | armv6m | armv8m |
+|---|---|---|
+| `bench` (RPCMark) | 686,393 | 1,401,049 |
+| `nativebench` mandel 48 (floats) | 1036 ms | 5 ms |
+| `nativebench` sieve, crc32 | 8 ms, 4 ms | 7 ms, 3 ms |
+| `tailnet bench` X25519 | 105 ms | 32 ms |
+| `tailnet bench` ChaCha20-Poly1305 | 972 KB/s | 2641 KB/s |
+| `tailnet bench` BLAKE2s | 1196 KB/s | 1359 KB/s |
+| `wasm run wasmbench.wasm`: fib, mandel | 96 ms, 1270 ms | 89 ms, 199 ms |
+
+The armv8m builds are about 3% smaller (code of every package in the tree:
+414,502 bytes against 401,412). The repository lists both and a
+board downloads only the one it runs best, so nothing it cannot use is ever
+stored on it. For handing a package to somebody directly there is a **fat
+package**: one `.app` holding every build, of which the installer keeps only the
+slice the board uses (below).
 
 ## The smallest one
 
@@ -56,15 +81,55 @@ extern "C" int app_main(int arg) {
 
 ## Building
 
-1. Put the source in `os/apps/<name>/`. One `.cpp` or several.
-2. Add `rpc_add_app(<name>)` to `os/CMakeLists.txt` beside the others.
-3. `./build.sh pico2_w` (or any board). The result is `os/build_<board>/apps/<name>.app`;
-   `make app_<name>` in the build directory rebuilds just that one.
+**Anywhere, with one command.** An app is a directory of `.cpp` files written
+against `os/include/rpc_app.h`. With `arm-none-eabi-gcc` on the PATH and a
+checkout of this repository:
 
-Packages are compiled with `-mcpu=cortex-m0plus -Os -std=c++17 -fno-exceptions
--fno-rtti -fno-use-cxa-atexit`. Several source files are compiled separately and
-partially linked (`ld -r`) into one object, so the files stay separate units and
-the loader still sees one package.
+```
+tools/pkgbuild.py path/to/myapp
+```
+
+```
+myapp, built in 1.0 s:
+  armv6m     7676 bytes  (4054 of code)  myapp/build/armv6m/myapp.app
+  armv8m     8376 bytes  (4542 of code)  myapp/build/armv8m/myapp.app
+  fat       16164 bytes  myapp/build/myapp.app   <- install this one on any board
+```
+
+The two targets build at the same time. Each is checked the way the package
+index checks it (below) and fails the build if it reaches past the ABI. Beside
+each build is a `.dbg`, the same object with its symbol names, for `objdump` and
+`addr2line`. Settings that belong to the app go in `pkgbuild.json` in its
+directory: `name`, `targets` (to leave one out: `["armv6m"]`), `pic`, `gc`,
+`c_sources`, `fast`, `flags`, and `wasm`, a WebAssembly build of the same app to
+carry in the fat file as a third slice (`--wasm x.wasm` on the command line does
+the same), for the boards that run no native code. `tools/pkgbuild.py --help`
+lists the options.
+
+**In this tree**, the firmware's own packages are built by the same tool:
+
+1. Put the source in `os/apps/<name>/`. One `.cpp` or several.
+2. Add `rpc_add_app(<name>)` to `os/CMakeLists.txt` beside the others
+   (`TARGETS armv6m` leaves the armv8m build out).
+3. `./build.sh pico2_w` (or any board). The results are in `os/build_<board>/apps/`:
+   `<name>.app` (armv6m), `armv8m/<name>.app` and `fat/<name>.app`. `make
+   app_<name>` in the build directory rebuilds just that one.
+
+Packages are compiled with `-Os -std=c++17 -fno-exceptions -fno-rtti
+-fno-use-cxa-atexit -fno-jump-tables` and the target's processor flags
+(`TARGETS` in `tools/pkgbuild.py`, the one place they are written down). The
+armv8m build uses the FPU with `-mfloat-abi=softfp`: the arithmetic is done by
+the FPU, but every call passes floats in core registers, as the firmware's own
+code and its helper functions do, so nothing in the ABI changes meaning. Several
+source files are compiled separately and partially linked (`ld -r`) into one
+object, so the files stay separate units and the loader still sees one package.
+
+**Fat packages.** A fat `.app` (`tools/fatapp.py`, which documents the format)
+starts with `RPCF` and a table of slices: each one a complete thin build, byte
+for byte the file the repository publishes for that target, with its SHA-256. A
+board takes its own processor's slice, else armv6m on an RP2350, else
+WebAssembly; it checks the slice against its hash and keeps nothing else.
+`tools/fatapp.py info x.app` lists the slices, `extract` takes one out.
 
 Two checks run on every build and fail it early rather than on a device:
 
@@ -86,13 +151,28 @@ rpc exec greet
 ```
 
 `rpc install` sends the file to `/tmp`, checks the sha256 of what landed, runs
-`pkg install` on the device and removes the copy. `tools/putfile.py` does only
-the sending, for a device to install from by hand (`pkg install greet.app`).
+`pkg install` on the device and removes the copy. Given a fat package it sends
+only the slice the board runs, so that works with older firmware too.
+`tools/putfile.py` does only the sending, for a device to install from by hand
+(`pkg install greet.app`, which takes a fat package as well).
+
+A build for the wrong processor is refused, not run: an armv8m build on an
+RP2040 is refused by the loader from its header ("built for another processor"),
+and firmware from before API 1.34 refuses any armv8m build as too new. Firmware
+from before fat packages refuses a fat file as "not an ELF file".
 
 A package published to a repository is installed by name instead (`pkg install
 greet` on the device, or `rpc install greet`, which downloads it on the PC so the
 device needs no network); `pkg update`, `pkg upgrade`, `pkg remove` and `pkg list`
 do what they say.
+
+In the repository's index (format 3) a package is one entry: its `url`,
+`sha256` and `size` are the armv6m build (the one older firmware installs), and
+a `builds` string lists the others, `"armv8m:<sha256>:<size>"`, each found at
+`<directory of url>/<target>/<file name>`. A plain string on purpose: firmware
+before format 3 reads every key and value inside an entry as the entry's own,
+nested ones included, so a nested `url` would replace the real one there.
+`RPCortex-repo/repo-v2/make_index.py` writes it.
 
 ## The ABI
 
@@ -106,6 +186,9 @@ do what they say.
   built for it.
 - A **major** bump removes or changes a call, and refuses every package from the
   previous major.
+- 1.34 added no call: it is the firmware that runs armv8m builds (the target in
+  the header, the FPU registers kept per task). An armv8m build is therefore
+  always 1.34 or later, and older firmware refuses it as too new.
 
 New calls are only ever added at the **end** of the export table. A package
 installed into a flash slot has each call's table position written into it, so
@@ -248,8 +331,18 @@ touched through `fw_*` calls. A package that faults costs the command it was
 running, not the device. `UNPRIV-DESIGN.md` has the reasoning.
 
 On **RP2040** boards (Pico, Pico W) the memory protection unit is too coarse for
-that layout, so packages run privileged with stack guards only. The same `.app`
+that layout, so packages run privileged with stack guards only. The armv6m build
 runs on both; it simply has no fence on an RP2040.
+
+**The FPU.** An armv8m package may use the RP2350's single-precision FPU
+directly, unprivileged. Its registers belong to the task that uses them: the
+scheduler keeps s16-s31 (and whether the task has any floating-point state at
+all, CONTROL.FPCA) per task across every switch and core change, and a package
+call keeps the firmware's own across a call that is abandoned (a fault, a stop
+it ignored). The hardware saves s0-s15 and FPSCR in an exception's frame, which
+the stack guard band already allows for. `selftest`'s armv8m build checks the
+registers across a few thousand yields between three tasks. Double precision
+is not in the FPU: a `double` is still a call into the firmware.
 
 ## Checked when it is built
 
@@ -261,6 +354,12 @@ fails. A package is refused when it:
 - carries a relocation the loader does not apply;
 - contains `cpsid`/`cpsie` (interrupts for the whole board), `msr` (core registers),
   `svc` (the loader builds the supervisor calls a package needs) or `bkpt`;
+- in armv8m code, contains a coprocessor instruction (`mcr`, `mrc`, `mcrr`, `mrrc`,
+  `cdp`, `ldc`, `stc`: the RP2350's GPIO, double-precision and redundancy
+  coprocessors answer unprivileged code, and the memory protection does not cover
+  them), `sg`, `bxns` or `blxns` (the Security Extension), or `vmsr` (the FPU's
+  modes, which are not kept per task);
+- has a header that claims another target than its code is built for;
 - uses a fixed address as an address: a constant loaded or built into a register
   and then read, written or called through, when it points into the peripherals,
   the SIO block, the core's private registers, the flash or its controller, the
@@ -268,7 +367,9 @@ fails. A package is refused when it:
 
 It warns about reads of peripheral registers and flash, `udf`, and `wfi`/`wfe`.
 Float constants and ordinary pointer arithmetic are not mistaken for addresses
-(`tools/test_pkgcheck.py` compiles one package per case, including those).
+(`tools/test_pkgcheck.py` compiles one package per case, including those, for
+both targets). Thumb-2 constants built in two halves (`movw`/`movt`) are
+followed like any other. A fat package is checked slice by slice.
 
 The guidelines that follow from it:
 

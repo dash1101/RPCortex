@@ -8,21 +8,38 @@ good notes is in `RELEASING.md`.
 
 ## Unreleased
 
-Summary: 
+Summary: Packages built for each kind of Pico from one source, twice as fast or more on the Pico 2 and Pico 2 W, and one file that installs on any board.
 
 ### New
 
+- Packages are built for each kind of Pico from one source: armv6m for every Pico, and armv8m for the Pico 2 and Pico 2 W, which uses the RP2350's own instructions (hardware divide, the long multiplies, the FPU) instead of a call into the firmware for each. On a Pico 2: RPCMark (`bench`) 686,000 to 1,401,000; `tailnet`'s X25519 105 ms to 32 ms and ChaCha20-Poly1305 972 to 2641 KB/s; float-heavy code about 200 times faster (nativebench's mandel 1036 ms to 5 ms); the `wasm` runtime's float work 6 times faster. The builds are about 3% smaller. `pkg install <name>` downloads only the build the board runs best, so nothing it cannot use is stored on it. Package API 1.34 (no new calls).
+- Fat packages: one `.app` holding every build of a package, for handing to somebody directly. `pkg install x.app` (and `rpc install x.app`) keeps only the build for the board, checked against the hash the file carries for it.
+- `tools/pkgbuild.py <app directory>` builds a package written anywhere for every target at once and makes the fat file, with the same checks the package index makes. `pkgbuild.json` in the app's directory holds its settings (leave out a target, position-independent, a WebAssembly build to carry along). PACKAGES.md, "Building".
+- `selftest` 1.3: its armv8m build checks that the floating-point registers stay with their task across a few thousand task switches.
 - `top`: memory (used, free, largest block, cached), the packages holding it, flash activity and the busiest tasks, redrawn in place every 2 seconds until Ctrl+C. It needs no package and no full screen, so it runs where `htop` has no room, such as beside `tailnet` on a Pico 2 W. `top -n 1` prints once.
 
 ### Improved
 
+- Rebuilding one package is faster: its files compile side by side (Nova D1 15.8 s to 9.1 s, the wasm runtime 8.6 s to 4.0 s).
+
 ### Fixed
+
+- The RP2350 kept no task's floating-point registers s16-s31 across a task switch or a move to the other core, though the firmware already parks values there in code that waits (the HTTP client keeps a 64-bit constant in one across a download). Each task's are kept now, and only for a task that has used the FPU.
 
 ### Security
 
+- On the Pico 2 and Pico 2 W, a sandboxed package could reach the RP2350's GPIO, double-precision and redundancy coprocessors directly, which no memory protection covers (setting any pin, the radio's included, with one instruction). They are for the firmware only now; packages keep the FPU. `pkgcheck` refuses coprocessor instructions in either build, including the ones `objdump` prints as undefined.
+- `pkgcheck` follows constants Thumb-2 builds in two halves (`movw`/`movt`) and 64-bit stores to fixed addresses, and refuses a package whose header claims another processor than its code is built for.
+
 ### Changed
 
+- The package index has a `builds` field (format 3): an entry's own `url` stays the armv6m build, so firmware before this installs what it always did. An armv8m build needs firmware with package API 1.34, and an RP2040 refuses one from its header.
+
 ### Known issues
+
+- Installing an armv8m build by name from the repository, and a fat package or an armv8m build refused on a Pico or Pico W board, have been run on the computer only so far; fat packages, the armv8m builds (Nova D1 from the flash slot included) and the FPU check have run on a Pico 2.
+- The Pico W image is 2 KB bigger for this, with 8 KB left in its slot.
+- `run x.app` does not take a fat package; install it with `pkg install`.
 
 ## v2.0.884-beta, 2026-12-06
 

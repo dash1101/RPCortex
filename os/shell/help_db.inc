@@ -186,19 +186,20 @@ H("curl", "n", "http https web request api get post",
 H("runurl", "n", "remote install web",
   "runurl <url> [--keep] [-y]\t--keep the file; -y: do not ask", "", "", "wget script")
 // packages
-H("pkg", "p", "package uninstall app software repo upgrade add",
+H("pkg", "p", "package uninstall app software repo upgrade add fat build target armv8m armv6m",
   "pkg update\trefresh the package list\n"
   "pkg search [text]\tlist or search available packages\n"
   "pkg info <name>\tdetails, and whether it verifies\n"
   "pkg install <name>\tinstall from the repository\n"
-  "pkg install <path>\tinstall a file already here\n"
+  "pkg install <path>\tinstall a file already here (.app, .wasm)\n"
   "pkg upgrade\tupdate everything that has a newer version\n"
   "pkg remove <name>\tuninstall\n"
   "pkg list\twhat is installed\n"
   "pkg repo [add | remove]\twhich repositories to use\n"
   "pkg certs [install]\ttrusted roots for HTTPS\n"
   "stock\trestore a package built into the firmware",
-  "", "pkg search\nsudo pkg install greet", "apps stock run")
+  "A package can hold builds for several boards; only the one for this board's processor is installed.",
+  "pkg search\nsudo pkg install greet", "apps stock run")
 H("apps", "p", "resident running memory", "apps [-v]\t-v: what each holds", "", "", "pkg unload freeup")
 H("unload", "p", "free", "unload <package>", "", "", "apps")
 H("run", "p", "execute launch start program",

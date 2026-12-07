@@ -470,6 +470,18 @@ D1's workers do this, on either core), and `link`'s `EXEC`. So:
   through registers, skips constant pools, and resets at branch targets; float
   constants are not addresses. `DELIBERATE` names the one exception (havoc). It is a
   lint, not a proof: tools/test_pkgcheck.py keeps a computed address that gets past.
+- **Every package is built for armv6m and armv8m** (tools/pkgbuild.py, which
+  rpc_add_app calls once per target; its TARGETS table is the only place the
+  per-target flags are written), plus a fat file (tools/fatapp.py). The armv6m
+  build stays at `apps/<name>.app` and must stay byte-identical when the build
+  changes; armv8m is `-mfloat-abi=softfp`, so no call passes a float in an FPU
+  register. The target is in the header's flags (rpc_app.h) and the loader
+  refuses an armv8m build on an RP2040. The index lists builds in a plain
+  `builds` string: never nest an object in an index entry (repoindex.h says why).
+- **The FPU registers are per task on the RP2350.** task_switch.S keeps s16-s31
+  and CONTROL.FPCA with each task, and app_call_unpriv keeps the firmware's
+  across a package call. Anything new that switches stacks or abandons a call
+  keeps them too; selftest's armv8m build checks it on a board.
 - **The package ABI is append-only.** A new `fw_*` call goes at the end of the
   table with an ABI minor bump; changing an existing one breaks every installed
   package (that is a new MAJOR). See PACKAGES.md.
