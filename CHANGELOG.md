@@ -36,7 +36,6 @@ Summary: Packages built for each kind of Pico from one source, twice as fast or 
 - `tailnet status -v` says where the node's memory went as it came up, how many handshakes it did and the slowest, what it dropped and why, and the slowest turns of its loop; `net` lists the UDP sockets, TLS connections and tunnel packages have open and what each had to drop.
 - Packages that never call `fw_malloc` can say so with `RPC_APP_F_NO_HEAP` and get a token sandbox heap instead of 12 KB for every command and task of theirs that is running.
 
-
 - `tailnet` 0.2 holds 115 KB instead of 145 KB on a Pico 2 W on tailscale.com, and leaves a 76 KB free block instead of 34 KB, so it loads again on a board that is in use (it was refused at 97 KB free).
 - `tailnet` keeps packets moving while it does a WireGuard handshake. A rekey used to stop the tunnel for up to half a second every two minutes (worst of 300 pings a second apart: 567 ms); the same 300 pings now, three rekeys among them: none lost, worst 14.1 ms. A handshake message arriving during another's arithmetic waits for it instead of being dropped.
 - A package's UDP sockets and tunnel are read without entering the network stack, and datagrams no longer hold lwIP's receive buffers while they wait.
@@ -63,7 +62,6 @@ Summary: Packages built for each kind of Pico from one source, twice as fast or 
 
 - Switching to an image of the same build on a Pico 2 or Pico 2 W (the usual `features add`) cannot fall back by itself: the boot ROM clears the copy it leaves. A later build keeps the old one, as updates do. docs/FEATURES.md has the two ways to close this.
 - Installing an armv8m build by name from the repository, and a fat package or an armv8m build refused on a Pico or Pico W board, have been run on the computer only so far; fat packages, the armv8m builds (Nova D1 from the flash slot included) and the FPU check have run on a Pico 2.
-- The Pico W image is 2 KB bigger for this, with 8 KB left in its slot.
 - `run x.app` does not take a fat package; install it with `pkg install`.
 - Swap.Auto pages out what nothing points into, which on these boards is the background tabs of `tabs` (and, dropped rather than written, a full-screen app's last frame). Stacks, packages and network buffers cannot be paged without an MMU, so it does not stretch memory without limit: on a Pico 2 W with three `tabs` at 132x40, `tailnet` in one and `htop` in another, htop now gets its sandbox but not its 12 KB screen. On a Pico and Pico W, which have no `tabs`, nothing is written to page files at all, and no swap file is started for a package: Swap.Auto there only drops an idle full-screen app's frame.
 - htop 1.4 needs this firmware (ABI 1.35).

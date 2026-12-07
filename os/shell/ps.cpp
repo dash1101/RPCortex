@@ -17,6 +17,7 @@
 #include "interrupt.h"
 #include "iostat.h"
 #include "apps.h"
+#include "swap.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -263,6 +264,21 @@ static int top_frame(uint32_t window_ms, const uint32_t *before_ms, const int *b
     out_multi("  %sMem%s   %s of %s used  ·  %s free  ·  largest %s%s%s",
               C_CYAN, C_RESET, a, b, c, d, cs, el);
     lines++;
+
+    {
+        // Swap, when there is any: what is in it, what it can hold, and what
+        // Swap.Auto has moved out of RAM. One line, so a board without swap
+        // loses nothing on screen.
+        SwapTotals sw;
+        swap_totals(&sw);
+        if (sw.size_bytes || sw.paged_bytes || sw.page_outs) {
+            kb(a, sizeof a, sw.used_bytes); kb(b, sizeof b, sw.size_bytes);
+            out_multi("  %sSwap%s  %s of %s  \u00b7  %u hits  \u00b7  paged out %u, back in %u%s",
+                      C_CYAN, C_RESET, a, b, (unsigned)sw.hits, (unsigned)sw.page_outs,
+                      (unsigned)sw.page_ins, el);
+            lines++;
+        }
+    }
 
     IoRates r;
     iostat_rates(IO_FLASH, &r);
