@@ -101,6 +101,7 @@ class Slow(devsmoke.Board):
     user = None
     password = None
     stuck = False           # the last command never got back to a prompt
+    last_raw = ""           # what the last command's line brought back, echo included
 
     def type(self, text, gap=0.01):
         for ch in text:
@@ -154,6 +155,7 @@ class Slow(devsmoke.Board):
         self.ser.write(b"\r")
         self.ser.flush()
         text = self.collect(wait, settle, yes=yes)
+        self.last_raw = text                 # echo included, for a failure worth explaining
         m = re.search(re.escape(cmd) + r"\r?\n", text)
         if m:
             text = text[m.end():]
@@ -516,10 +518,16 @@ class Soak:
         ok = len(a) == 3 and a[2].isdigit() and int(a[2]) > 0
         for i in range(8):
             said.append(self.cmd("cp /soak/blob /soak/blob.{}".format(i), 60))
+            raw = self.board.last_raw
             b = self.cmd("wc /soak/blob.{}".format(i), 15).split()[:3]
             if b != a:
                 ok = False
                 said.append("copy {} reads {}, the original {}".format(i, b, a))
+                # Was it the filesystem, or the line as it arrived? The echo
+                # says what the shell received; ls and history what it did.
+                self.log.block("COPY MISSING  blob.{}: the cp line as the console showed it, then ls and history".format(i),
+                               repr(raw[-400:]) + "\n" + self.cmd("ls /soak", 15) + "\n" +
+                               self.cmd("ls /", 15) + "\n" + "\n".join(self.cmd("history", 15).splitlines()[-12:]))
         said.append(self.cmd("rm /soak/blob.0 /soak/blob.1 /soak/blob.2 /soak/blob.3", 30))
         said.append(self.cmd("rm /soak/blob.4 /soak/blob.5 /soak/blob.6 /soak/blob.7 /soak/blob", 30))
         if not ok:

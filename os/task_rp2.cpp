@@ -158,6 +158,7 @@ static uint32_t g_last_stage;      // which escalation has already been reported
 static bool     g_named;           // the stalling task has been recorded once
 // Of the slice in progress on core 0, how long the tick found the core in an
 // interrupt handler (preempt_tick). Written by the tick, read by the feed.
+static bool     g_excused;         // an interrupt-time stall has been logged once
 static volatile uint32_t g_slice_isr_ms;
 static volatile uint32_t g_slice_isr_exc;
 
@@ -174,7 +175,7 @@ void task_watchdog_feed(void) {
     watchdog_update();
 
     uint32_t stall = bb_stall_ms(task_now_ms());
-    if (stall < STALL_WARN_MS) { g_last_stage = 0; g_named = false; return; }
+    if (stall < STALL_WARN_MS) { g_last_stage = 0; g_named = false; g_excused = false; return; }
 
     const TaskInfo *t = task_current();
 
@@ -201,9 +202,11 @@ void task_watchdog_feed(void) {
     if (!t || t->pid == 1) return;
     if (t->pid == task_shell_pid()) return;
     // Nor a task that only had the core while an interrupt handler ran over it.
+    // Its own once-flag, not g_last_stage: a stall that began in an interrupt
+    // and then became the task's own spin must still be asked to stop first.
     if (stall_was_interrupts(stall, g_slice_isr_ms)) {
-        if (g_last_stage < 1) {
-            g_last_stage = 1;
+        if (!g_excused) {
+            g_excused = true;
             log_addf(LOG_K_WARN, "watchdog: %u ms of it in interrupt handler %u (the radio's network work); "
                      "'%s' was not asked to stop", (unsigned)g_slice_isr_ms, (unsigned)g_slice_isr_exc, t->name);
         }

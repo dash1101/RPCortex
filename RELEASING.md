@@ -56,6 +56,28 @@ changes it. Left unset, a beta or rc image follows rolling and a final image fol
 testers keep getting every build and everyone else gets milestones. Changing the channel never
 installs anything; a board on stable that runs a newer beta stays on it until stable passes it.
 
+## Before v2.0 goes stable
+
+v2.0 "Vela II" is the first release on the stable channel: what every board that has not asked
+for betas will be offered, and what people will judge the OS by. `release.py label final` waits
+until every item below holds for the build about to be released. Each item says how it is checked.
+The status column is a snapshot, and says which build it was taken on; anything measured on an
+earlier build counts only as a guide.
+
+| # | What must be true | How it is checked | Status (2026-12-07) |
+|---|---|---|---|
+| 1 | The host suites pass, three runs in a row, nothing skipped but the suites that need outside tools. | `os/host/run_all.sh` | **Met** on build 900: 135 suites pass, one skipped (`tailnet_interop`, which needs Headscale and tailscaled), and every full run from build 888 to 900 passed (nine). `smp_test` failed once with the build machine at a load average of 15; it now runs to its count instead of for a fixed three seconds. |
+| 2 | Every published image builds and fits, with room left: the four standard images and each of `VARIANTS`. The Pico W keeps at least 8 KB of its slot. | `./build.sh` and `./build.sh pico_w --with btclassic --without sd` | **Met** on build 900: Pico W 9 KB left, Pico 2 W 23 KB, Pico 2 28 KB, Pico 11 KB; the Pico W `btc` variant 8 KB. |
+| 3 | `pretest` passes on all four boards running the release build, and no reading is clearly worse than the last report. | `tools/pretest.py --flash --out <dir>` | **Not yet**: the last full run was build 883, on all four boards (boards.json). |
+| 4 | Each board has run at least 8 hours of mixed use with no reset, no hang and no failed HTTPS request after a join; free memory and the largest free block end where they started, give or take what a cached package holds. The W boards run with Wi-Fi drops and SSH sessions. | `tools/soak.py --load` (with `--ssid` and `--ssh` on the W boards), the END line and every STUCK, FAIL, SLOW and RESET in the log | **Not yet**. 3 hours each so far, no reset on any board: Pico (build 888) and Pico 2 (891) passed every action (1,100 and 816); Pico W (895) passed every join-then-HTTPS (51 of 51) and its memory came back to 66 KB free each time, but `cp` left no copy in 29 of 121 file actions with nothing printed (unexplained), and HTTPS and `pkg` failed for want of memory while SSH sessions were open; Pico 2 W 2 hours (900) with `tailnet` up and no SSH load. |
+| 5 | The Pico 2 W runs 72 hours joined to Wi-Fi with no reset and no leak. | `tools/soak.py --hours 72 --ssid <net>` | **Not yet**: the last 72-hour run was build 486, in October, before the new allocator, `tabs`, the package cache and `tailnet`. |
+| 6 | No known bug loses data: files, the registry and its written-behind changes, accounts and saved Wi-Fi survive a power cut and a firmware update. | The open bugs, and a power cut during a soak on one board | **Not yet**. Open: a redirect keeps at most 16 KB of a command's output (2 KB to 7 KB on the RP2040 boards) and drops the rest with a warning; it was 2 KB everywhere until this pass. No power cut was tried in this pass. |
+| 7 | Updating works on the release build: over the air from the previous release on the Pico 2 W and Pico 2 (A/B, rollback, the recovery ladder), `rpc flash` on the RP2040 boards, the signed list checked. | `update install`, `update rollback --now`, `failboot`, `rpc flash` on each board | **Partly**: A/B updates, rollback and the recovery ladder have been seen on the Pico 2 W and Pico 2, and the signed list since v2.0.715, all on earlier builds; not yet repeated on a release candidate. |
+| 8 | The stable list works end to end: a dry run of the final cut writes `releases/stable.json` and the images under `releases/stable/`, and a board on `update channel stable` is offered it. | `release.py label final`, then `release.py cut` (dry run) | **Not yet**: no final has been cut, so `releases/stable.json` does not exist. |
+| 9 | No core is held for more than 2 seconds in the soak, except where a Known issues line says why. | The SLOW lines and `ps -s` in the soak log | **Not yet**. The RP2040 boards and the Pico 2 hold under 0.5 s. The W boards' TLS handshakes run in the radio's interrupt and hold core 0 for 1.6 to 3.7 s on a Pico W and about 3 s on a Pico 2 W (`ps -s`: "of which about 3000 ms in interrupt handler 67"); Known issues says so. |
+| 10 | Every Known issues line in the notes since the last milestone is fixed, written down as accepted for v2.0, or moved to the task list. | CHANGELOG.md | **Not yet**: the Known issues of v2.0.864 and v2.0.884 stand, with this pass's added under Unreleased. |
+| 11 | The documents describe the release build: README's board table, PACKAGES.md's ABI version, `help` for every command, TESTING.md, this file; `releases/boards.json` names the release build as verified for each board. | `help_test`, a read-through, boards.json | **Partly**: `help_test` passes and TESTING.md describes the soak's `--load`; boards.json names build 883 for all four boards. |
+
 ## When a release is cut
 
 - **Every push of `main` to GitHub is a release.** Commit locally as the work happens, and when it
