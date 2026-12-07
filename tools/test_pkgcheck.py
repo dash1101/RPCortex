@@ -96,5 +96,55 @@ class Pkgcheck(unittest.TestCase):
         self.assertEqual([m for m in errors(obj) if "fixed address" in m], [])
 
 
+
+class Model(unittest.TestCase):
+    """The register model on a listing made by hand: the cases a compiler makes only
+    in a large package, where they were found."""
+
+    def scan(self, listing):
+        lines = ["00000000 <app_main>:"] + listing
+        old = pkgcheck.disassemble
+        pkgcheck.disassemble = lambda path, section: lines
+        try:
+            findings = []
+
+            class E:
+                def word(self, sec, at):
+                    return 0x51a0              # what the misread pool "load" would fetch
+
+            pkgcheck.scan_code("x", E(), {"name": ".text"}, {}, findings)
+            return [m for s, _w, m in findings if s == "error"]
+        finally:
+            pkgcheck.disassemble = old
+
+    def test_a_call_forgets_the_scratch_registers(self):
+        self.assertEqual(self.scan([
+            "     100:\tmovs\tr3, #1",
+            "     102:\tbl\t200 <app_main+0x200>",
+            "     106:\tadds\tr3, #145",
+            "     108:\tstr\tr0, [r3, #4]",
+        ]), [])
+
+    def test_an_instruction_taken_for_data_forgets_everything(self):
+        # 0x10 "loads" the word at 0x1a0, so 0x1a0 counts as data; the real load there
+        # must not leave r3 looking like the 1 from before it (tailnet 0.1, 0x195).
+        self.assertEqual(self.scan([
+            "      10:\tldr\tr5, [pc, #396]",
+            "     19c:\tmovs\tr3, #1",
+            "     19e:\tmovs\tr1, r5",
+            "     1a0:\tldr\tr3, [sp, #32]",
+            "     1a2:\tadds\tr3, #145",
+            "     1a4:\tadds\tr3, #255",
+            "     1a6:\tstr\tr0, [r3, #4]",
+        ]), [])
+
+    def test_a_constant_address_is_still_followed(self):
+        e = self.scan([
+            "     100:\tmovs\tr3, #1",
+            "     102:\tlsls\tr3, r3, #30",
+            "     104:\tstr\tr0, [r3, #0]",
+        ])
+        self.assertTrue(any("0x40000000" in m for m in e), e)
+
 if __name__ == "__main__":
     unittest.main()

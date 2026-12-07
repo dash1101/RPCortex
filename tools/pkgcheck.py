@@ -227,6 +227,12 @@ def scan_code(path, elf, sec, relocs, findings):
             continue
         at, op, args = int(m.group(1), 16), m.group(2), m.group(3)
         if at in data or "UNDEFINED" in line:
+            # Forgetting is always safe. A word taken for data can be a real
+            # instruction that happens to sit where a misread pool entry points (no
+            # mapping symbols to tell them apart); skipped, it would leave what it
+            # loads into a register looking like the constant from before it, and
+            # that has refused a correct package (a stack store read as 0x195).
+            known = {}
             continue
         if at in targets:
             known = {}
@@ -312,6 +318,10 @@ def scan_code(path, elf, sec, relocs, findings):
                 elif base == "blx":
                     findings.append(("info", where, "calls through a pointer"))
 
+        # A call may change r0-r3, r12 and lr (the AAPCS's caller-saved registers).
+        if base in ("bl", "blx"):
+            for r in ("r0", "r1", "r2", "r3", "r12", "r14"):
+                known.pop(r, None)
         # Anything else that writes its first register forgets it; a branch out of
         # the straight line forgets everything, since the next instruction may be
         # reached from elsewhere.
