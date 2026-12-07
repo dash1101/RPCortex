@@ -86,9 +86,14 @@ VARIANTS = {
     "pico_w": {"btc-nosd": ["--with", "btclassic", "--without", "sd"],
                "nobt": ["--without", "bluetooth"]},
     # A Wi-Fi-only Pico 2 W: 19 KB more RAM and 138 KB less firmware. And the
-    # display hub and drivers, in no standard image until Nova D1 uses them.
-    "pico2_w": {"nobt": ["--without", "bluetooth"], "drv": ["--with", "drivers"]},
-    "pico2": {"drv": ["--with", "drivers"]},
+    # display hub and drivers, in no standard image until Nova D1 uses them: over
+    # the partition beside everything else (measured at build 931), so in place of
+    # the Bluetooth audio player, which `features add drivers` reaches as the
+    # nearest published trade-off and says so.
+    "pico2_w": {"nobt": ["--without", "bluetooth"], "nobta-drv": ["--with", "drivers", "--without", "btaudio"]},
+    # The Pico 2 has under 1 KB left with them beside everything else, so they come
+    # in place of the add-on drivers (NFC, sub-GHz and the rest).
+    "pico2": {"noperiph-drv": ["--with", "drivers", "--without", "peripherals"]},
     # The display hub and drivers on a Pico, in the room microSD leaves.
     "pico": {"nosd-drv": ["--with", "drivers", "--without", "sd"]},
 }

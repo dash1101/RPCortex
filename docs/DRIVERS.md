@@ -70,7 +70,7 @@ driver scan i2c <sda> <scl> [--id]     what is attached (section 2)
 - **The drivers feature.** The hub, `display`, `driver` and the scan's front end are a
   build feature, `drivers`, in no standard image yet: nothing published uses the hub
   until Nova D1 moves onto it, and its 8 KB did not fit the Pico 2 W beside the
-  multiarch and autoswap work. A release publishes `pico2_w-drv` and `pico2-drv`
+  multiarch and autoswap work. A release publishes `pico2_w-nobta-drv` (in place of the Bluetooth audio player) and `pico2-noperiph-drv` (in place of the add-on drivers)
   (`sudo features add drivers` switches to them) and `pico-nosd-drv` (docs/FEATURES.md). Without it the commands say so and
   the `fw_display_*` calls answer "no display".
 

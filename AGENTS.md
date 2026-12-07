@@ -245,8 +245,8 @@ publishes. README.md, "What each board has", is the table of it.
   add|remove` runs `pkg install|remove`, no new image. The first is `scan` (the `pnp`
   package behind `driver scan`).
 - **`drivers`** (the display hub, `display`, `driver`) is a feature in no standard
-  image yet (nothing published uses the hub until Nova D1 does); releases publish a
-  `drv` image for the RP2350 boards and `nosd-drv` for the Pico; `drivers_off.cpp` keeps the commands and the
+  image yet (nothing published uses the hub until Nova D1 does); releases publish
+  `nobta-drv` (Pico 2 W) and `noperiph-drv` (Pico 2) and `nosd-drv` for the Pico; `drivers_off.cpp` keeps the commands and the
   `fw_display_*` calls. docs/DRIVERS.md is the design.
 - **`RPC_FEATURE_SWITCH=0` on the RP2040 boards:** `features` lists and sizes only;
   the image switching (images lists, the pick, the pending change) is compiled out by

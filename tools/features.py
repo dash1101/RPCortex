@@ -155,9 +155,9 @@ FEATURES = (
     # programs that use them. In no standard image yet: nothing published uses the
     # hub until Nova D1 moves onto it, and with the multiarch and autoswap work the
     # RP2350 slots cannot carry its 8 KB for nothing (the Pico 2 W image was 4.5 KB
-    # over its partition with all three). A release publishes a drv image for each
-    # RP2350 board, which `sudo features add drivers` switches to; the RP2040 boards
-    # have nosd-drv. Without it the calls answer "no display", as on a board with
+    # over its partition with all three). A release publishes pico2_w-nobta-drv and
+    # pico2-noperiph-drv, which `sudo features add drivers` reaches as the nearest
+    # published trade-off; the Pico has nosd-drv. Without it the calls answer "no display", as on a board with
     # none attached.
     Feature("drivers", "drv", "RPC_FEATURE_DRIVERS", "RPC_HAS_DRIVERS", "Drivers",
             "The display hub driver packages attach to (fw_display_*: one display for every "

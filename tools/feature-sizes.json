@@ -3,29 +3,29 @@
   "esp32s3": {
    "modules": {},
    "standard": {
-    "flash": 1477872,
-    "ram": 187123,
+    "flash": 1488400,
+    "ram": 187219,
     "slot": 4128768
    },
    "variants": {
     "nossh": {
-     "flash": 1427248,
-     "ram": 186083,
+     "flash": 1437888,
+     "ram": 186195,
      "slot": 4128768
     },
     "notabs": {
-     "flash": 1452352,
-     "ram": 187091,
+     "flash": 1453616,
+     "ram": 187107,
      "slot": 4128768
     },
     "nowifi": {
-     "flash": 664912,
-     "ram": 128503,
+     "flash": 675264,
+     "ram": 128599,
      "slot": 4128768
     },
     "tun": {
-     "flash": 1478832,
-     "ram": 187795,
+     "flash": 1489328,
+     "ram": 187891,
      "slot": 4128768
     }
    }
@@ -38,43 +38,43 @@
     }
    },
    "standard": {
-    "flash": 385952,
-    "ram": 87836,
+    "flash": 387984,
+    "ram": 87952,
     "slot": 393216
    },
    "variants": {
     "dev": {
      "fits": false,
-     "flash": 419048,
-     "ram": 87836,
+     "flash": 421088,
+     "ram": 87952,
      "slot": 393216
     },
     "drv": {
      "fits": false,
-     "flash": 394392,
-     "ram": 89728,
+     "flash": 396424,
+     "ram": 89844,
      "slot": 393216
     },
     "nosd": {
-     "flash": 372072,
-     "ram": 85572,
+     "flash": 374096,
+     "ram": 85688,
      "slot": 393216
     },
     "nosd-drv": {
-     "flash": 380504,
-     "ram": 87464,
+     "flash": 382528,
+     "ram": 87580,
      "slot": 393216
     },
     "periph": {
      "fits": false,
-     "flash": 400496,
-     "ram": 88124,
+     "flash": 402536,
+     "ram": 88240,
      "slot": 393216
     },
     "tabs": {
      "fits": false,
-     "flash": 404936,
-     "ram": 87864,
+     "flash": 413280,
+     "ram": 88144,
      "slot": 393216
     }
    }
@@ -87,32 +87,37 @@
     }
    },
    "standard": {
-    "flash": 510852,
-    "ram": 96148,
+    "flash": 510692,
+    "ram": 94924,
     "slot": 524288
    },
    "variants": {
     "dev": {
      "fits": false
     },
-    "nodrv": {
-     "flash": 502644,
-     "ram": 94256,
+    "drv": {
+     "flash": 518876,
+     "ram": 96816,
      "slot": 524288
     },
     "noperiph": {
-     "flash": 495620,
-     "ram": 95860,
+     "flash": 495452,
+     "ram": 94632,
      "slot": 524288
     },
     "nosd": {
-     "flash": 497492,
-     "ram": 93876,
+     "flash": 497340,
+     "ram": 92648,
+     "slot": 524288
+    },
+    "nosd-drv": {
+     "flash": 505540,
+     "ram": 94544,
      "slot": 524288
     },
     "notabs": {
-     "flash": 491692,
-     "ram": 96120,
+     "flash": 484980,
+     "ram": 94728,
      "slot": 524288
     }
    }
@@ -125,62 +130,65 @@
     }
    },
    "standard": {
-    "flash": 1039592,
-    "ram": 197476,
+    "flash": 1040664,
+    "ram": 196248,
     "slot": 1048576
    },
    "variants": {
     "dev": {
      "fits": false
     },
+    "drv": {
+     "fits": false
+    },
     "nobt": {
-     "flash": 898160,
-     "ram": 178524,
+     "flash": 898016,
+     "ram": 177296,
      "slot": 1048576
     },
     "nobta": {
-     "flash": 1004448,
-     "ram": 193124,
+     "flash": 1004304,
+     "ram": 191896,
      "slot": 1048576
     },
     "nobtc": {
-     "flash": 989644,
-     "ram": 192548,
-     "slot": 1048576
-    },
-    "nodrv": {
-     "flash": 1032600,
-     "ram": 195584,
+     "flash": 989508,
+     "ram": 191320,
      "slot": 1048576
     },
     "noperiph": {
-     "flash": 1025584,
-     "ram": 197188,
+     "flash": 1025448,
+     "ram": 195960,
      "slot": 1048576
     },
     "nosd": {
-     "flash": 1027352,
-     "ram": 195204,
+     "flash": 1027216,
+     "ram": 193976,
+     "slot": 1048576
+    },
+    "nosd-drv": {
+     "flash": 1035416,
+     "ram": 195868,
      "slot": 1048576
     },
     "nossh": {
-     "flash": 1007712,
-     "ram": 196464,
+     "flash": 1007576,
+     "ram": 195236,
      "slot": 1048576
     },
     "notabs": {
-     "flash": 1022760,
-     "ram": 197448,
+     "flash": 1016064,
+     "ram": 196056,
      "slot": 1048576
     },
     "notun": {
-     "flash": 1035512,
-     "ram": 196972,
+     "flash": 1036592,
+     "ram": 195744,
      "slot": 1048576
     },
     "nowifi": {
-     "flash": 511660,
-     "ram": 96148,
+     "flash": 511516,
+     "ram": 94920,
      "slot": 1048576
     }
    }
@@ -193,84 +201,84 @@
     }
    },
    "standard": {
-    "flash": 844108,
-    "ram": 161968,
+    "flash": 846156,
+    "ram": 162084,
     "slot": 851968
    },
    "variants": {
     "bta": {
      "fits": false,
-     "flash": 896656,
-     "ram": 166920,
+     "flash": 898696,
+     "ram": 167036,
      "slot": 851968
     },
     "btc": {
      "fits": false,
-     "flash": 859392,
-     "ram": 162576,
+     "flash": 861440,
+     "ram": 162692,
      "slot": 851968
     },
     "btc-nosd": {
-     "flash": 845416,
-     "ram": 160296,
+     "flash": 847448,
+     "ram": 160412,
      "slot": 851968
     },
     "dev": {
      "fits": false,
-     "flash": 877204,
-     "ram": 161968,
+     "flash": 879252,
+     "ram": 162084,
      "slot": 851968
     },
     "drv": {
      "fits": false,
-     "flash": 852548,
-     "ram": 163860,
+     "flash": 854588,
+     "ram": 163976,
      "slot": 851968
     },
     "nobt": {
-     "flash": 754560,
-     "ram": 147952,
+     "flash": 756600,
+     "ram": 148068,
      "slot": 851968
     },
     "nosd": {
-     "flash": 830140,
-     "ram": 159700,
+     "flash": 832172,
+     "ram": 159820,
      "slot": 851968
     },
     "nosd-drv": {
-     "flash": 838588,
-     "ram": 161596,
+     "flash": 840612,
+     "ram": 161712,
      "slot": 851968
     },
     "nossh": {
-     "flash": 809092,
-     "ram": 160956,
+     "flash": 811132,
+     "ram": 161072,
      "slot": 851968
     },
     "nowifi": {
-     "flash": 382640,
-     "ram": 87836,
+     "flash": 384672,
+     "ram": 87952,
      "slot": 851968
     },
     "periph": {
      "fits": false,
-     "flash": 858636,
-     "ram": 162256,
+     "flash": 860676,
+     "ram": 162372,
      "slot": 851968
     },
     "tabs": {
      "fits": false,
-     "flash": 862612,
-     "ram": 161996,
+     "flash": 870964,
+     "ram": 162272,
      "slot": 851968
     },
     "tun": {
-     "flash": 848396,
-     "ram": 162472,
+     "flash": 850436,
+     "ram": 162588,
      "slot": 851968
     }
    }
   }
  },
- "measured_at": "build 924 (42b1c167)"
+ "measured_at": "build 931 (4ae6f8d4)"
 }

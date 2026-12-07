@@ -229,7 +229,8 @@ built at release time; `release.py` checks):
 | pico_w | `nobt` | 14 KB more heap on a 96 KB-heap board, for packages and TLS | -87 KB flash |
 | pico2_w | `nobt` | a Wi-Fi-only board with 19 KB more RAM | -138 KB flash |
 | pico | `nosd-drv` | the display hub and drivers on a Pico | drivers +8 KB, microSD -14 KB |
-| pico2_w, pico2 | `drv` | the display hub and drivers, in no standard image yet | +8 KB |
+| pico2_w | `nobta-drv` | the display hub and drivers, in no standard image yet | +8 KB, Bluetooth audio -34 KB |
+| pico2 | `noperiph-drv` | the same on a Pico 2 | +8 KB, add-on drivers -15 KB |
 
 Each is a few seconds of `features add` for a person, and a few megabytes and about
 30 seconds for a release. Measured in a dry run of `release.py cut`: the images committed
@@ -245,12 +246,12 @@ it):
 |---|---|---|---|
 | Pico | 6.1 KB | 5.1 KB | the size table and the `features` list; the `display`/`driver` stand-ins and their seven ABI entries |
 | Pico W | 4.5 KB | 5.7 KB | the same, less the image downloads it could never do (`RPC_OTA_IMAGES=0`, about 3 KB) |
-| Pico 2 | 16.2 KB | 9.3 KB | image switching (images lists, the pick, the change pending for the reboot) and the size table, about 7 KB |
-| Pico 2 W | 11.7 KB | 3.7 KB | the same, about 8 KB |
+| Pico 2 | 16.2 KB | 8.8 KB | image switching (images lists, the pick, the change pending for the reboot) and the size table, about 7 KB |
+| Pico 2 W | 11.7 KB | 3.2 KB | the same, about 8.5 KB |
 
 The `drivers` feature (the display hub, `display`, `driver`, 8 KB) is in no standard
 image: nothing published uses the hub until Nova D1 moves onto it, and with it the Pico 2 W
-image was 4.5 KB over its partition. A release publishes it as the `drv` images.
+image was 4.5 KB over its partition. A release publishes it as `pico2_w-nobta-drv` and `pico2-noperiph-drv`: beside everything else it is over the Pico 2 W's partition and leaves the Pico 2 under 1 KB.
 
 The 8 KB the RP2040 boards should keep free is not reachable by this work alone: without it
 the Pico has 6.1 KB and the Pico W 4.5 KB. Getting there takes moving something of about

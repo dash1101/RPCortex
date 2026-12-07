@@ -97,7 +97,7 @@ Pico W since December 2026.
 | Bluetooth audio: `btaudio` to a speaker | | build it in, without microSD | | yes |
 | Add-on drivers: NFC, iButton, sub-GHz, LoRa | build it in | build it in | yes | yes |
 | `tabs`: several shells in one terminal | build it in, without microSD | build it in, without microSD | yes | yes |
-| Drivers: one display for every program, `driver`, `driver scan` | the `nosd-drv` image | build it in, without microSD | the `drv` image | the `drv` image |
+| Drivers: one display for every program, `driver`, `driver scan` | the `nosd-drv` image | build it in, without microSD | the `noperiph-drv` image | the `nobta-drv` image |
 | Swap: memory in a file on flash or a card (`swap`) | yes | yes | yes | yes |
 | Packages sandboxed by the memory protection unit | | | yes | yes |
 | Packages run from flash (large ones, Nova D1) | | | yes | yes |
