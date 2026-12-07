@@ -76,6 +76,15 @@ bool featset_parse(const FeatTable *t, const char *tag, FeatMask *out);
 // then holds nothing, otherwise what the choice adds beyond `want`.
 int featset_pick(const FeatMask *cands, int n, FeatMask want, FeatMask forbid, FeatMask *extra);
 
+// When nothing published holds all of `want`: the image that holds `core` (the
+// feature asked for and what it needs) and nothing in `forbid`, dropping the fewest
+// of the other features in `want`, then adding the fewest beyond it. This is how a
+// slot too small for everything reaches a published trade-off: Bluetooth Classic on
+// a Pico W comes without microSD (btc-nosd). -1 when none will do; otherwise
+// `*dropped` is what it leaves out of `want` and `*extra` what it adds.
+int featset_pick_nearest(const FeatMask *cands, int n, FeatMask want, FeatMask core,
+                         FeatMask forbid, FeatMask *dropped, FeatMask *extra);
+
 // Bits set in a mask.
 int featset_count(FeatMask m);
 

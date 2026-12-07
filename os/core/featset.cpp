@@ -180,3 +180,19 @@ int featset_pick(const FeatMask *cands, int n, FeatMask want, FeatMask forbid, F
     if (best >= 0 && extra) *extra = (FeatMask)(cands[best] & ~want);
     return best;
 }
+
+int featset_pick_nearest(const FeatMask *cands, int n, FeatMask want, FeatMask core,
+                         FeatMask forbid, FeatMask *dropped, FeatMask *extra) {
+    int best = -1, best_drop = 99, best_extra = 99;
+    for (int i = 0; i < n; i++) {
+        FeatMask c = cands[i];
+        if ((c & core) != core || (c & forbid)) continue;
+        int d = featset_count((FeatMask)(want & ~c)), x = featset_count((FeatMask)(c & ~want));
+        if (d < best_drop || (d == best_drop && x < best_extra)) { best = i; best_drop = d; best_extra = x; }
+    }
+    if (best >= 0) {
+        if (dropped) *dropped = (FeatMask)(want & ~cands[best]);
+        if (extra) *extra = (FeatMask)(cands[best] & ~want);
+    }
+    return best;
+}

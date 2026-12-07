@@ -98,7 +98,8 @@ static void hex_of(const uint8_t *d, char *out) {
     out[64] = 0;
 }
 
-static bool download(const char *url, const char *dest, char *hex, uint64_t *bytes) {
+static bool download(const char *url, const char *dest, char *hex, uint64_t *bytes,
+                     bool quiet_404 = false) {
     HttpTransport t;
     HttpVia via = http_route(&t);
     if (!via) { http_no_route(); return false; }
@@ -123,7 +124,9 @@ static bool download(const char *url, const char *dest, char *hex, uint64_t *byt
     g_last_status = r.status;
     if (!good) {
         storage_remove(dest);
-        http_report_failure(&r);
+        // A 404 the caller expects (a release from before per-board lists) is
+        // not news; the caller says what it does instead.
+        if (!(quiet_404 && r.status == 404)) http_report_failure(&r);
         return false;
     }
     uint8_t digest[32];
@@ -312,7 +315,7 @@ bool update_images(UpdateImageFn cb, void *ctx, bool unsigned_ok) {
     char hex[65]; uint64_t n = 0;
     g_last_status = 0;
     out_info("Reading what the release offers a %s (%s channel)...", MY_BOARD, update_channel());
-    bool own = url[0] && download(url, MANIFEST_PATH, hex, &n);
+    bool own = url[0] && download(url, MANIFEST_PATH, hex, &n, /*quiet_404*/true);
     if (!own) {
         // No list of its own: a release from before them, or a network failure. A
         // 404 is the first; anything else has already been said.

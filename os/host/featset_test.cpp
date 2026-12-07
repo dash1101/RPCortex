@@ -189,6 +189,36 @@ static void arithmetic(void) {
     ck(featset_pick(cands, 4, want, (FeatMask)((1u << sd) | (1u << btc)), &extra) == -1,
        "and nothing when Classic is not wanted either");
     ck(featset_count(0x0f) == 4 && featset_count(0) == 0, "count");
+
+    // Nothing holds all of what is wanted: the nearest that holds what was asked for.
+    // Classic on a Pico W keeps microSD in the wanted set; only btc-nosd has Classic.
+    {
+        FeatMask w = featset_add(&t, std, btc);
+        FeatMask core = featset_add(&t, 0, btc);
+        FeatMask dropped = 0, x = 0;
+        ck(featset_pick(cands, 4, w, 0, &x) == -1, "tier one: nothing has Classic with microSD");
+        int k2 = featset_pick_nearest(cands, 4, w, core, 0, &dropped, &x);
+        ck(k2 == 1 && dropped == (FeatMask)(1u << sd) && x == 0,
+           "tier two: btc-nosd, which drops microSD and adds nothing");
+        // Nothing with tabs at all: none.
+        ck(featset_pick_nearest(cands, 3, featset_add(&t, std, tabs), featset_add(&t, 0, tabs), 0,
+                                &dropped, &x) == -1, "tier two: nothing holds tabs, none");
+        // Never one holding what was removed.
+        ck(featset_pick_nearest(cands, 4, w, core, (FeatMask)(1u << btc), &dropped, &x) == -1,
+           "tier two: never one holding what is forbidden");
+    }
+    // A Pico: the drivers come without microSD (nosd-drv).
+    {
+        FeatTable tp{pico::rows, (int)(sizeof(pico::rows) / sizeof(pico::rows[0]))};
+        int drv = featset_find(&tp, "drivers"), psd = featset_find(&tp, "sd");
+        FeatMask pstd = featset_std(&tp), nosd_drv = 0;
+        ck(drv >= 0 && featset_parse(&tp, "nosd-drv", &nosd_drv), "pico: nosd-drv reads");
+        FeatMask pc[] = {pstd, nosd_drv};
+        FeatMask dropped = 0, x = 0;
+        int k3 = featset_pick_nearest(pc, 2, featset_add(&tp, pstd, drv), featset_add(&tp, 0, drv), 0,
+                                      &dropped, &x);
+        ck(k3 == 1 && dropped == (FeatMask)(1u << psd), "pico add drivers: nosd-drv, dropping microSD");
+    }
     ck(!featset_tag(&t, featset_remove(&t, std, wifi), tag, 4), "a name too long for the buffer is refused");
 }
 

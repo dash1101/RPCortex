@@ -106,6 +106,10 @@ int main(void) {
     for (const char *l : {"driver install oled", "driver remove oled", "driver use display oled",
                           "driver frobnicate"})
         ck(lv(LEVEL_USER, FORMS_DRIVER, l) == LEVEL_SYSTEM, l);
+    // What the boot runs for a driver, the pins a scan probes, and the image the next
+    // reboot writes over the firmware: each needs sudo to set by hand.
+    for (const char *k : {"Driver.Display", "Driver.Sensor", "Board.I2C", "Update.Pending"})
+        ck(perms_reg_key_system(k), k);
     // --- network: the switch for every network -----------------------------------------
     for (const char *l : {"network", "network status"})
         ck(lv(LEVEL_ADMIN, FORMS_NETWORK, l) == LEVEL_ADMIN, l);
