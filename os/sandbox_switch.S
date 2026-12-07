@@ -84,8 +84,6 @@ isr_svcall:
 app_call_unpriv:
     push    {r3, r4-r11, lr}
     ldr     r4, [sp, #44]           // where to park the firmware stack
-    mov     r5, sp
-    str     r5, [r4]
     ldr     r6, [sp, #40]           // the exit gate
     ldr     r7, [sp, #48]           // the gate that drops privilege
     mov     r8, r0                  // fn, before r0 becomes an argument
@@ -93,6 +91,25 @@ app_call_unpriv:
     ldr     r10, [sp, #56]          // pic_base, read NOW: the stacked arguments
                                     // are on the firmware stack and vanish the
                                     // moment SP moves to the package's below
+
+    // THE FIRMWARE'S FLOATING-POINT REGISTERS, when it has any (CONTROL.FPCA).
+    //
+    // s16-s31 are callee-saved, and a package that returns puts back what it
+    // used. One that is ABANDONED does not: a fault, a stop it ignored, or the
+    // stall alarm sends it out through app_call_unpriv_abandon from wherever it
+    // was, with its own values still in them. So they are kept here, below
+    // r4-r11, and both ways out restore them. The word above them is CONTROL as
+    // it was, which says whether they were pushed (r11 rides along to keep the
+    // stack eight-byte aligned). The stacked arguments are all read above,
+    // because this moves SP away from them.
+    mrs     r5, control
+    tst     r5, #4                  // FPCA
+    beq     1f
+    vpush   {s16-s31}
+1:
+    push    {r5, r11}
+    mov     r5, sp
+    str     r5, [r4]                // the parked stack pointer is below all of it
 
     // RELEASE THE LIMIT, MOVE, THEN ARM IT AGAIN.
     //
@@ -151,7 +168,7 @@ app_call_unpriv_tail:
     msr     msplim, r5              // released before SP moves; see above
     mov     sp, r0                  // back onto the firmware's stack
     mov     r0, r4
-    pop     {r3, r4-r11, pc}
+    b       .Lback
 
 // --- unwinding out of a package that is not going to return ------------------
 //
@@ -177,6 +194,15 @@ app_call_unpriv_abandon:
     movs    r2, #0
     msr     msplim, r2              // released before SP moves; see above
     mov     sp, r1                  // straight onto the firmware's stack
+    // Both ways out, standing on the firmware's stack: the floating-point
+    // registers the entry kept, if it kept them, then the frame it pushed. Only
+    // r2 and r3 are touched; r0 (and r1) are the call's result.
+.Lback:
+    pop     {r2, r3}                // CONTROL at entry, and the alignment word
+    tst     r2, #4
+    beq     2f
+    vpop    {s16-s31}
+2:
     pop     {r3, r4-r11, pc}
     .size   app_call_unpriv, . - app_call_unpriv
 

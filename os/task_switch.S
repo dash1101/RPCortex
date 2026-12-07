@@ -59,7 +59,24 @@ task_ctx_switch:
     mov     r11, r7
     pop     {r4-r7, pc}             // the last word becomes PC
 #else
-    push    {r4-r11, lr}            // frame, low->high: r4-r11, LR
+    // THE FLOATING-POINT REGISTERS ARE PART OF A TASK, and s16-s31 are
+    // callee-saved like r4-r11. The firmware already keeps values there across
+    // calls that yield (GCC parks 64-bit constants in d8 in http_fetch), and a
+    // task can resume on the OTHER core, whose registers it never wrote. A
+    // package built for armv8m uses the FPU outright. So they travel with the
+    // task, but only when CONTROL.FPCA says it has live floating-point state;
+    // the word below them records that, and the incoming side restores FPCA
+    // with it, so a task that never touched the FPU keeps taking the short
+    // exception frame.
+    //
+    // Frame, low->high: CONTROL, [s16-s31 when FPCA], r4-r11, LR.
+    push    {r4-r11, lr}
+    mrs     r3, control
+    tst     r3, #4                  // FPCA
+    beq     2f
+    vpush   {s16-s31}
+2:
+    push    {r3}
     mov     r3, sp
     str     r3, [r0]
     cbz     r2, 1f
@@ -84,6 +101,18 @@ task_ctx_switch:
     movs    r3, #0
     msr     msplim, r3
     mov     sp, r1
+    pop     {r3}                    // the incoming task's CONTROL
+    tst     r3, #4
+    beq     3f
+    vpop    {s16-s31}               // sets FPCA: it had floating-point state
+    pop     {r4-r11, pc}
+3:
+    // It had none. FPCA may still be set by the task this core ran before, so
+    // clear it: from here its exceptions push the eight-word frame again.
+    mrs     r3, control
+    bic     r3, r3, #4
+    msr     control, r3
+    isb
     pop     {r4-r11, pc}
 #endif
     .size   task_ctx_switch, . - task_ctx_switch

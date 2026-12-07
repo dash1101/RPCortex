@@ -16,8 +16,10 @@
 
 #include "rpc_app.h"
 #include <stdio.h>
+#include <string.h>
+#include <stdint.h>
 
-RPC_APP_VER_FLAGS("selftest", "1.2", RPC_APP_F_ON_DEMAND);
+RPC_APP_VER_FLAGS("selftest", "1.3", RPC_APP_F_ON_DEMAND);
 
 static int g_pass, g_fail, g_skip;
 static char g_line[160];
@@ -164,6 +166,63 @@ static void check_tasks(void) {
     report("tasks", pid > 0 && g_task_ran);
 }
 
+// THE FLOATING-POINT REGISTERS ACROSS A TASK SWITCH (the armv8m build only).
+//
+// s16-s31 are callee-saved, so a value a task keeps there must still be there
+// after a call that yields, whoever ran in between. This task and two it starts
+// each fill them with a pattern of their own, yield to one another a few
+// thousand times, and read them back after every yield. Firmware from before
+// API 1.34 did not keep them per task and handed each the others' values; this
+// is the check that it does now. The armv6m build has no FPU code to check with.
+#if defined(__ARM_ARCH_8M_MAIN__)
+#define FP_ROUNDS 3000
+static volatile int g_fp_bad[3], g_fp_done[3];
+
+static void fp_fill(const uint32_t *v) {
+    __asm volatile("vldmia %0, {s16-s31}" :: "r"(v)
+                   : "s16", "s17", "s18", "s19", "s20", "s21", "s22", "s23", "s24", "s25", "s26",
+                     "s27", "s28", "s29", "s30", "s31", "memory");
+}
+static void fp_read(uint32_t *v) {
+    __asm volatile("vstmia %0, {s16-s31}" :: "r"(v) : "memory");
+}
+static int fp_rounds(int who) {
+    uint32_t want[16], got[16];
+    for (int i = 0; i < 16; i++) want[i] = 0x40000000u + ((uint32_t)who << 12) + (uint32_t)i;
+    fp_fill(want);
+    int bad = 0;
+    for (int r = 0; r < FP_ROUNDS && !fw_task_should_stop(); r++) {
+        fw_task_yield();
+        fp_read(got);
+        if (memcmp(got, want, sizeof(got)) != 0) { bad++; fp_fill(want); }
+    }
+    return bad;
+}
+static int fp_task(void *arg) {
+    int who = (int)(intptr_t)arg;
+    g_fp_bad[who] = fp_rounds(who);
+    g_fp_done[who] = 1;
+    return 0;
+}
+static void check_fpu(void) {
+    for (int i = 0; i < 3; i++) { g_fp_bad[i] = 0; g_fp_done[i] = 0; }
+    int a = fw_task_spawn("selftest-fp1", fp_task, (void *)(intptr_t)1, 2048);
+    int b = fw_task_spawn("selftest-fp2", fp_task, (void *)(intptr_t)2, 2048);
+    g_fp_bad[0] = fp_rounds(0);
+    for (int i = 0; i < 300 && !(g_fp_done[1] && g_fp_done[2]); i++) fw_task_sleep_ms(10);
+    int bad = g_fp_bad[0] + g_fp_bad[1] + g_fp_bad[2];
+    int done = g_fp_done[1] && g_fp_done[2];
+    snprintf(g_line, sizeof(g_line), "3 tasks x %d yields, s16-s31 wrong after %d of them%s",
+             FP_ROUNDS, bad, done ? "" : " (a task did not finish)");
+    report("fpu regs", a > 0 && b > 0 && done && bad == 0);
+}
+#else
+static void check_fpu(void) {
+    snprintf(g_line, sizeof(g_line), "the armv8m build of selftest checks this");
+    report("fpu regs", -1);
+}
+#endif
+
 static void check_shell(void) {
     static char out[512];
     int rc = fw_shell_run("echo selftest-echo", out, sizeof(out));
@@ -264,6 +323,7 @@ static int cmd_selftest(int argc, char **argv) {
     check_sha();
     check_timers();
     check_tasks();
+    check_fpu();
     check_shell();
     check_registry();
     check_random();

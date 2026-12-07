@@ -26,17 +26,24 @@
 #include "out.h"
 #include <stdio.h>
 
-// The frame task_ctx_switch pops: nine words, of which only the last matters.
+// The frame task_ctx_switch pops: nine words on ARMv6-M, ten on ARMv8-M, of
+// which only the last (and on ARMv8-M the first) matter.
 //
-// The eight below it land in r4-r11 (in a different order on ARMv6-M, which is
-// exactly why their VALUES are don't-care — a task starts with garbage in its
-// callee-saved registers, and the first thing any compiled function does is
-// establish its own). The ninth is popped into PC, so it is the entry point.
+// The eight below the last land in r4-r11 (in a different order on ARMv6-M,
+// which is exactly why their VALUES are don't-care — a task starts with garbage
+// in its callee-saved registers, and the first thing any compiled function does
+// is establish its own). The last is popped into PC, so it is the entry point.
+// On ARMv8-M the first is the CONTROL word task_switch.S saves: zero, so a new
+// task starts with no floating-point state (FPCA clear, no s16-s31 to pop).
 //
-// Sizing: sp starts at top-36 and the pop of nine words leaves it at `top`,
+// Sizing: sp starts at top - 4 * CTX_WORDS and the pop leaves it at `top`,
 // which is 8-byte aligned as AAPCS requires at a function boundary. It is
 // transiently unaligned during the pop itself, which is allowed.
+#if defined(__ARM_ARCH_6M__) || defined(PICO_RP2040) && PICO_RP2040
 #define CTX_WORDS 9
+#else
+#define CTX_WORDS 10
+#endif
 
 void *task_ctx_init(void *stack_top, TaskEntry entry) {
     uint32_t *sp = (uint32_t *)stack_top - CTX_WORDS;
