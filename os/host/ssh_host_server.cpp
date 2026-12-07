@@ -63,13 +63,13 @@ static bool op_user_ok(void *, const char *u) { return strcmp(u, "tester") == 0;
 static bool op_password(void *, const char *u, const char *pw) {
     return strcmp(u, "tester") == 0 && strcmp(pw, "secret") == 0;
 }
-static bool op_pubkey(void *, const char *, const uint8_t *blob, uint32_t n) {
+static int op_pubkey(void *, const char *, const uint8_t *blob, uint32_t n) {
     FILE *f = fopen(g_authkeys, "rb");
     if (!f) return false;
     static char text[16384];
     size_t len = fread(text, 1, sizeof(text), f);
     fclose(f);
-    return ssh_authkeys_match(text, (uint32_t)len, blob, n);
+    return ssh_authkeys_check(text, (uint32_t)len, blob, n);
 }
 static void op_auth_log(void *, const char *u, const char *m, bool ok) {
     fprintf(stderr, "auth %s %s %s\n", u, m, ok ? "accepted" : "refused");

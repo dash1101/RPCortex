@@ -444,9 +444,9 @@ struct Srv {
 static bool sv_user_ok(void *, const char *u) { return !strcmp(u, "alice"); }
 static bool sv_password(void *ctx, const char *, const char *pw) { return !strcmp(pw, ((Srv *)ctx)->pw); }
 static SshHostKey g_userkey;
-static bool sv_pubkey(void *, const char *, const uint8_t *blob, uint32_t n) {
+static int sv_pubkey(void *, const char *, const uint8_t *blob, uint32_t n) {
     uint8_t b[160]; uint32_t bn = ssh_hostkey_blob(&g_userkey, b, sizeof(b));
-    return bn == n && !memcmp(b, blob, n);
+    return bn == n && !memcmp(b, blob, n) ? SSH_KEY_LISTED : SSH_KEY_NOT_LISTED;
 }
 static void sv_start(void *ctx) { Srv *v = (Srv *)ctx; v->started = true; snprintf(v->exec, sizeof(v->exec), "%s", v->s.exec); }
 static void sv_data(void *ctx, const uint8_t *, uint32_t n) { Srv *v = (Srv *)ctx; v->got += n; ssh_srv_consumed(&v->s, n); }
@@ -573,12 +573,16 @@ static void session_tests() {
 // The server's half of an ssh-ed25519 login, message by message, on a
 // connection forced past the key exchange as the fuzzer does it: nothing is
 // encrypted, so what the server queued can be read back as it is.
-static bool ed_pubkey(void *, const char *, const uint8_t *blob, uint32_t n) {
+static int ed_pubkey(void *, const char *, const uint8_t *blob, uint32_t n) {
     uint8_t b[64]; uint32_t bn = unhex(kED_UA_BLOB, b, sizeof(b));
-    return n == bn && !memcmp(blob, b, n);
+    return n == bn && !memcmp(blob, b, n) ? SSH_KEY_LISTED : SSH_KEY_NOT_LISTED;
 }
 static const SshServerOps kEdOps = { sv_user_ok, sv_password, ed_pubkey, nullptr, nullptr, nullptr,
                                      nullptr, nullptr, nullptr, nullptr };
+// The account's key file could not be read for want of memory.
+static int nomem_pubkey(void *, const char *, const uint8_t *, uint32_t) { return SSH_KEY_UNCHECKED; }
+static const SshServerOps kNoMemOps = { sv_user_ok, sv_password, nomem_pubkey, nullptr, nullptr, nullptr,
+                                        nullptr, nullptr, nullptr, nullptr };
 
 static void ed_server(SshServer *s) {
     static SshHostKey hk;
@@ -677,6 +681,26 @@ static void ed25519_login_tests() {
     k = queued(&s.c, types, 8, nullptr, nullptr);
     ck(k == 1 && types[0] == SSH_MSG_USERAUTH_FAILURE && s.fails == 1,
        "an Ed25519 key under the ECDSA name is refused");
+    ssh_srv_free(&s);
+
+    // The key could not be looked up (no memory for the account's key file):
+    // the connection closes saying why, and nothing counts against the client.
+    // It used to be refused like an unknown key, and the client said
+    // "Permission denied" with the right key in hand.
+    ed_server(&s);
+    s.ops = &kNoMemOps;
+    ed_request(&s, "ssh-ed25519", blob, bn, sig, sn);
+    k = queued(&s.c, types, 8, &last, &ln);
+    bool says = false;
+    if (k == 1 && last) {
+        SshR r; sshr_init(&r, last, ln);
+        sshr_u32(&r);
+        char why[128];
+        says = sshr_cstr(&r, why, sizeof(why)) && strstr(why, "memory") != nullptr;
+    }
+    ck(k == 1 && types[0] == SSH_MSG_DISCONNECT && says,
+       "a key that could not be checked closes the connection, saying memory");
+    ck(!s.authed && s.fails == 0 && s.penalty_ms == 0, "...and is not counted as a refusal");
     ssh_srv_free(&s);
 }
 

@@ -17,6 +17,13 @@
 // type than its first word.
 bool ssh_authkeys_match(const char *text, uint32_t len, const uint8_t *blob, uint32_t n);
 
+// The same, saying when it could not look: SSH_KEY_UNCHECKED when there was no
+// memory to decode a line with. A key that could not be checked is not a key
+// that is not listed: refusing it told a client with the right key "Permission
+// denied" (seen on a Pico W short of memory with one session already open).
+enum { SSH_KEY_UNCHECKED = -1, SSH_KEY_NOT_LISTED = 0, SSH_KEY_LISTED = 1 };
+int ssh_authkeys_check(const char *text, uint32_t len, const uint8_t *blob, uint32_t n);
+
 // "<type> <base64> <comment>". Returns the length, or 0 if it does not fit.
 uint32_t ssh_pubkey_line(const uint8_t *blob, uint32_t n, const char *comment,
                          char *out, uint32_t cap);

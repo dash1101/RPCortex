@@ -104,8 +104,15 @@ static void on_userauth(SshServer *s, SshR *r) {
             ((!strcmp(type, "ecdsa-sha2-nistp256") && !strcmp(alg, "ecdsa-sha2-nistp256")) ||
              (!strcmp(type, "ssh-rsa") && (!strcmp(alg, "rsa-sha2-256") || !strcmp(alg, "rsa-sha2-512"))) ||
              (!strcmp(type, "ssh-ed25519") && !strcmp(alg, "ssh-ed25519")));
-        bool listed = alg_ok && user_valid && s->ops->pubkey && s->ops->pubkey(s->ctx, user, blob, bn);
-        if (!listed) { refused(s, user, "publickey", false); return; }
+        int found = (alg_ok && user_valid && s->ops->pubkey) ? s->ops->pubkey(s->ctx, user, blob, bn)
+                                                            : SSH_KEY_NOT_LISTED;
+        if (found == SSH_KEY_UNCHECKED) {
+            // Not a refusal and not counted: the key may well be the right one.
+            ssh_disconnect(&s->c, SSH_DISC_BY_APPLICATION,
+                           "the device is short of memory and could not check the key; try again");
+            return;
+        }
+        if (found != SSH_KEY_LISTED) { refused(s, user, "publickey", false); return; }
         if (!has_sig) {
             // RFC 4252 section 7: "this key would do", before the client signs.
             SshW *w = ssh_begin(&s->c, SSH_MSG_USERAUTH_PK_OK);

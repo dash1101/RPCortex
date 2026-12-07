@@ -235,16 +235,26 @@ static bool op_password(void *, const char *user, const char *pw) {
 // /home/<user>/.ssh/authorized_keys, read fresh each time so a key added or
 // removed takes effect at the next login. The name has already been checked
 // to contain no '/' (sshserver.cpp), so the path cannot leave /home.
-static bool op_pubkey(void *, const char *user, const uint8_t *blob, uint32_t n) {
+static int op_pubkey(void *, const char *user, const uint8_t *blob, uint32_t n) {
     char path[TASK_USER_MAX + 32];
     snprintf(path, sizeof(path), "/home/%s/.ssh/authorized_keys", user);
-    const uint32_t cap = 8192;
+    // Sized to the file, not a fixed 8 KB: on a Pico W with a session open the
+    // 8 KB block was often not there, and the right key was refused for it.
+    bool is_dir = false; uint32_t size = 0;
+    if (!storage_stat(path, &is_dir, &size) || is_dir || size == 0) return SSH_KEY_NOT_LISTED;
+    const uint32_t cap = size < 8192 ? size : 8192;
     char *text = (char *)malloc(cap);
-    if (!text) return false;
+    if (!text) {
+        log_addf(LOG_K_WARN, "ssh: no memory to read %s's keys (%lu bytes); the login was not refused, "
+                 "the connection was closed", user, (unsigned long)cap);
+        return SSH_KEY_UNCHECKED;
+    }
     uint32_t len = storage_read_file(path, (uint8_t *)text, cap);
-    bool ok = len && ssh_authkeys_match(text, len, blob, n);
+    int found = len ? ssh_authkeys_check(text, len, blob, n) : SSH_KEY_NOT_LISTED;
     free(text);
-    return ok;
+    if (found == SSH_KEY_UNCHECKED)
+        log_addf(LOG_K_WARN, "ssh: no memory to check %s's keys; the connection was closed", user);
+    return found;
 }
 
 static void note_failure(uint32_t now) {

@@ -16,6 +16,7 @@
 #define RPC_SSHSERVER_H
 
 #include "sshtrans.h"
+#include "sshkeys.h"     // SSH_KEY_*, what the pubkey op answers
 
 // Attempts before the connection is dropped. "none" does not count; every
 // refused password, key or signature does. OpenSSH's MaxAuthTries is the same.
@@ -36,8 +37,10 @@ struct SshServerOps {
     // account that does not exist and for one with no password.
     bool (*user_ok)(void *ctx, const char *user);
     bool (*password)(void *ctx, const char *user, const char *pw);
-    // Is this public key blob listed for the user?
-    bool (*pubkey)(void *ctx, const char *user, const uint8_t *blob, uint32_t n);
+    // Is this public key blob listed for the user? SSH_KEY_LISTED, SSH_KEY_NOT_LISTED,
+    // or SSH_KEY_UNCHECKED when it could not be looked up (no memory): the
+    // connection is then closed saying so, rather than the key refused.
+    int (*pubkey)(void *ctx, const char *user, const uint8_t *blob, uint32_t n);
     // Every attempt that counted, for the log.
     void (*auth_log)(void *ctx, const char *user, const char *method, bool ok);
     void (*on_start)(void *ctx);                    // a shell or a command was asked for

@@ -109,11 +109,11 @@ static bool user_ok(void *, const char *u) { return !strcmp(u, "alice"); }
 static bool password(void *, const char *, const char *pw) { return !strcmp(pw, "pw"); }
 // alice's keys: the device-made ECDSA one, and the Ed25519 one the signed
 // login seed uses, so a request with either reaches the signature check.
-static bool pubkey(void *, const char *, const uint8_t *b, uint32_t n) {
+static int pubkey(void *, const char *, const uint8_t *b, uint32_t n) {
     uint8_t blob[160]; uint32_t bn = ssh_hostkey_blob(&g_uk, blob, sizeof(blob));
-    if (n == bn && !memcmp(b, blob, n)) return true;
+    if (n == bn && !memcmp(b, blob, n)) return SSH_KEY_LISTED;
     bn = unhex(kED_UA_BLOB, blob, sizeof(blob));
-    return n == bn && !memcmp(b, blob, n);
+    return n == bn && !memcmp(b, blob, n) ? SSH_KEY_LISTED : SSH_KEY_NOT_LISTED;
 }
 static uint32_t g_delivered;
 static bool     g_bad_delivery;

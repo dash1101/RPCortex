@@ -52,8 +52,12 @@ static uint32_t decode_key(const char *type, uint32_t tn, const char *b64, uint3
 }
 
 bool ssh_authkeys_match(const char *text, uint32_t len, const uint8_t *blob, uint32_t n) {
+    return ssh_authkeys_check(text, len, blob, n) == SSH_KEY_LISTED;
+}
+
+int ssh_authkeys_check(const char *text, uint32_t len, const uint8_t *blob, uint32_t n) {
     uint8_t *buf = (uint8_t *)malloc(BLOB_MAX);
-    if (!buf) return false;
+    if (!buf) return SSH_KEY_UNCHECKED;
     bool found = false;
     uint32_t at = 0;
     const char *l; uint32_t ln;
@@ -68,7 +72,7 @@ bool ssh_authkeys_match(const char *text, uint32_t len, const uint8_t *blob, uin
         found = kn == n && memcmp(buf, blob, n) == 0;
     }
     free(buf);
-    return found;
+    return found ? SSH_KEY_LISTED : SSH_KEY_NOT_LISTED;
 }
 
 uint32_t ssh_pubkey_line(const uint8_t *blob, uint32_t n, const char *comment,
