@@ -19,7 +19,7 @@
 #include <string.h>
 #include <stdint.h>
 
-RPC_APP_VER_FLAGS("selftest", "1.3", RPC_APP_F_ON_DEMAND);
+RPC_APP_VER_FLAGS("selftest", "1.4", RPC_APP_F_ON_DEMAND);
 
 static int g_pass, g_fail, g_skip;
 static char g_line[160];

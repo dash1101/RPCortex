@@ -26,7 +26,7 @@ Summary: Packages built for each kind of Pico from one source, twice as fast or 
 - Swap in `meminfo` (a line of its own), `fetch` (a Swap line: in use, room, hits) and htop 1.4 (a Swp meter). Packages read the same figures with `fw_swap_stats` (ABI 1.35).
 - **The display.** A program draws a frame and shows it, and whichever display driver is attached puts it on its panel, so a program written once works with any screen (package API 1.36, PACKAGES.md "The display"). `display` says which driver is attached and what it is showing; `display console on` shows the console's last lines on the screen whenever no program is using it, so a board with a screen and no program for it still says something useful. Only the console is shown, never an SSH or Bluetooth session, and not link mode's traffic.
 - **oled**, the first display driver, a package: SSD1306, SSD1309 and SH1106 panels over I2C (`oled start`, `oled test` to find out which one you have). It sends exactly the bytes Nova D1's screen code sends, which a host test checks byte for byte.
-- `selftest` checks the display calls end to end with a pretend driver (selftest 1.2).
+- `selftest` checks the display calls end to end with a pretend driver (selftest 1.4).
 
 ### Improved
 
