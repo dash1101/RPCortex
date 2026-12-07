@@ -163,8 +163,14 @@ class Slow(devsmoke.Board):
         return "\n".join(ln for ln in lines if ln.strip()).strip()
 
     def unstick(self):
-        """Ctrl+C, then Enter, until a prompt comes back. True when one did."""
+        """Get back to a prompt from whatever holds the console, recorded first by
+        the caller. Escape then y (a full-screen app's quit, and its "Leave?"),
+        Ctrl+X twice (the editor, unsaved), Ctrl+C, Enter. Each is harmless at a
+        prompt: Ctrl+C there abandons the line. True when a prompt came back."""
         for _ in range(3):
+            self.keys(b"\x1b", 1.2)           # alone: an Escape only counts after a pause
+            self.keys(b"y", 0.5)
+            self.keys(b"\x18\x18", 0.5)
             self.keys(CTRL_C, 0.5)
             self.ser.write(b"\r")
             self.ser.flush()

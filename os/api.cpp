@@ -2684,6 +2684,13 @@ extern "C" int fw_tui_poll(FwTuiEvent *out) {
             tui_resize(*slot, e.x, e.y);
         }
     }
+    // Ctrl+C read as a key is also this task's Ctrl+C. Over SSH and in a tab the
+    // reader raises the interrupt itself and the app never sees the byte; at the
+    // console the byte came through here and stopped nothing, so an app that
+    // waits on fw_task_should_stop (tuidemo, every rpc_tui.h dialog) could not
+    // be left with Ctrl+C there. Found by the soak: tuidemo held the console.
+    // The key is still passed on, for apps that take 3 as "quit" themselves.
+    if (e.kind == TUI_EV_KEY && e.key == 3) intr_raise();
     out->kind  = e.kind;
     out->key   = e.key;
     out->mouse = e.mouse;
