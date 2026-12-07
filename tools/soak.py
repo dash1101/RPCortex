@@ -546,8 +546,13 @@ class Soak:
             b.type("edit /soak/note.txt\r")
             time.sleep(2)
             b.type("soak line {}\r".format(int(time.time())), gap=0.02)
-            b.keys(b"\x13", 1.0)           # Ctrl+S
+            b.ser.reset_input_buffer()
+            b.keys(b"\x13", 1.5)           # Ctrl+S
+            shown = devsmoke.ANSI.sub(b"", b.ser.read(65536)).decode("utf-8", "replace")
+            if "saved" not in shown:
+                self.log.block("FAIL  edit: Ctrl+S did not say it saved; the screen said:", shown[-300:])
             b.keys(b"\x18", 1.0)           # Ctrl+X
+            b.keys(b"\x18", 1.0)           # again, should a failed save have left it unsaved
         else:
             b.type(app + "\r")
             time.sleep(random.uniform(3, 8))
