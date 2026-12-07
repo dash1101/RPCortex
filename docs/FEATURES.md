@@ -213,7 +213,7 @@ built at release time; `release.py` checks):
 | pico_w | `btc-nosd` (published) | Bluetooth Classic scans beside SSH | Classic +15 KB, microSD -14 KB |
 | pico_w | `nobt` | 14 KB more heap on a 96 KB-heap board, for packages and TLS | -87 KB flash |
 | pico2_w | `nobt` | a Wi-Fi-only board with 19 KB more RAM | -138 KB flash |
-| pico | `drv-nosd` | the display hub and drivers on a Pico | drivers +13 KB, microSD -14 KB |
+| pico | `nosd-drv` | the display hub and drivers on a Pico | drivers +13 KB, microSD -14 KB |
 
 Each is a few seconds of `features add` for a person, and a few megabytes and about
 30 seconds for a release.

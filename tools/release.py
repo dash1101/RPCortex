@@ -81,7 +81,14 @@ BOARDS = ("pico2_w", "pico_w", "pico2", "pico")
 VARIANTS = {
     # Bluetooth Classic beside SSH. Without the microSD driver since 2.0.863: with
     # it the image is 6 KB over the Pico W's 832 KB slot.
-    "pico_w": {"btc-nosd": ["--with", "btclassic", "--without", "sd"]},
+    # Without Bluetooth: 14 KB more heap on a board with 96 KB of it, for packages
+    # and TLS (docs/FEATURES.md, "The variant matrix").
+    "pico_w": {"btc-nosd": ["--with", "btclassic", "--without", "sd"],
+               "nobt": ["--without", "bluetooth"]},
+    # A Wi-Fi-only Pico 2 W: 19 KB more RAM and 138 KB less firmware.
+    "pico2_w": {"nobt": ["--without", "bluetooth"]},
+    # The display hub and drivers on a Pico, in the room microSD leaves.
+    "pico": {"nosd-drv": ["--with", "drivers", "--without", "sd"]},
 }
 
 
