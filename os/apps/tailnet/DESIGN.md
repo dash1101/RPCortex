@@ -225,7 +225,8 @@ The Pico and Pico 2 carry only the stand-ins.
 sudo tailnet up --authkey <key> [--login-server <url>] [--hostname <name>]
 tailnet status          this node, the control connection, DERP, each peer and its path
 tailnet ip              this node's tailnet address
-tailnet ping <ip>       an ICMP echo through the tunnel, and the path it took
+tailnet ping <ip|name>  an ICMP echo through the tunnel, and the path it took
+tailnet bench           how fast this board does the cryptography
 sudo tailnet down       disconnect (keeps the node key; `up` again reconnects without a key)
 sudo tailnet logout     forget the node (the next `up` needs an auth key)
 ```
@@ -269,13 +270,25 @@ still lets it join; it is simply not reachable.
 
 ## Testing
 
-- `os/host/tailnet_*_test.cpp`: the crypto against RFC 8439, 7748 and 7693 and
-  independent implementations; the JSON reader, HPACK and HTTP/2 framing, the map
-  parser, WireGuard against its handshake vectors, the filter.
+- `tailnet_crypto_test`: the cryptography against RFC 8439, 7748 and 7693 and rows
+  from independent implementations (`gen_tailnet_vectors.py`), with the device's
+  multiply.
+- `tailnet_proto_test`: the JSON reader, HPACK (RFC 7541's examples) and HTTP/2
+  framing fed in pieces, the map and every kind of delta, the filter.
+- `tailnet_wg_test`: two engines talking; what WireGuard and the filter must refuse
+  (replays, a bad MAC, a spoofed source, a port the rules do not open), rekeying.
 - `os/host/tailnet_interop_test.sh`: the package's core built for the PC, against a
   local Headscale and the official `tailscaled` in userspace mode (its own state
   directory, socket and port). It registers, reads the map, and passes traffic
   both through the DERP relay and directly. It needs both programs and says
   SKIPPED without them (`TAILNET_HEADSCALE`, `TAILNET_TAILSCALED`, `TAILNET_TAILSCALE`).
-- On a Pico 2 W: the same Headscale on the LAN, then `ssh` to the device's 100.x
-  address from the official client.
+- On a Pico 2 W, by hand (no board in CI): Headscale on the LAN, then tailscale.com;
+  `tailscale ping`, ICMP and `ssh` to the device's 100.x address from the official
+  client, directly and with the client held to the relay
+  (`TS_DEBUG_ALWAYS_USE_DERP`); `wifi off` and on, a reboot with the node started
+  by a startup line.
+
+DEVICE-UNCONFIRMED: the package running from the flash slot (the test board's slot
+held Nova D1), an interactive login (no auth key, a login URL and a follow-up),
+the `tunnel` feature on a Pico W or an ESP32-S3 (both build), a relay in a second
+region (every peer seen shared the board's home region or went direct).

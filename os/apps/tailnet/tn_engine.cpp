@@ -190,6 +190,8 @@ static TnDerp *derp_for(TnEngine *e, uint16_t region, bool connect) {
     if (e->derp[1].fd > 0 && e->derp[1].region == region) return &e->derp[1];
     if (!connect || !region) return nullptr;
     // Another region: the second connection is (re)pointed at it.
+    // DEVICE-UNCONFIRMED: on the board every peer either shared its home region
+    // or went direct, so this connection has only run on the PC.
     if (!after(now(), e->derp_retry_at[1]) && e->derp[1].region == region) return nullptr;
     TnRegion *r = tnm_region(e->nm, region);
     if (!r) return nullptr;

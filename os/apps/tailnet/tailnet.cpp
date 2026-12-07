@@ -129,6 +129,8 @@ static int cmd_up(int argc, char **argv) {
         if (r == 1) {
             // No key, or one that needs a person: they log in at the URL; the
             // server answers the follow-up once they have.
+            // DEVICE-UNCONFIRMED: the URL was seen (tailscale.com, from the PC);
+            // the follow-up after a login has not been run.
             fw_printf("[:] To log in, visit: %s\n", n->ctl.auth_url);
             say("[:] Waiting (Ctrl+C to give up)...");
             char followup[160];
