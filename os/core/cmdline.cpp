@@ -108,3 +108,11 @@ char *cmdline_split_redirect(char *seg, bool *append) {
     // "cmd >" with no filename is a typo, not a redirect to a file named "".
     return *file ? file : nullptr;
 }
+
+uint32_t cmdline_pipe_capacity(uint32_t largest_free) {
+    uint32_t cap = largest_free / 16;
+    if (cap > 16384u) cap = 16384u;
+    cap &= ~255u;
+    if (cap < 2048u) cap = 2048u;
+    return cap;
+}

@@ -817,7 +817,7 @@ void shell_register_builtins(void) {
 // file but an error about it still reaches the console, which is the whole
 // reason out_multi and the tagged helpers were split apart.
 
-#define PIPE_BUF 2048          // one stage's captured output
+// One stage's captured output: cmdline_pipe_capacity, sized per pipeline.
 
 // A piped stage's input, for commands that can read it instead of a file. Kept
 // per task (task_shell): lines run on more than the shell's task, and a global
@@ -1119,6 +1119,7 @@ static int run_segment(char *seg) {
     char *stage = seg;
     char *buf_a = nullptr, *buf_b = nullptr;
     int status = 0;
+    const uint32_t pipe_cap = cmdline_pipe_capacity(heap_largest());
 
     // Saved and put back: a stage's command may run a line of its own through
     // fw_shell_run on this same task, and that inner pipeline must not leave the
@@ -1135,11 +1136,11 @@ static int run_segment(char *seg) {
 
         bool capturing = !last || outfile;
         if (capturing) {
-            if (!buf_a) buf_a = (char *)malloc(PIPE_BUF);
+            if (!buf_a) buf_a = (char *)malloc(pipe_cap);
             if (!buf_a) { out_err("Not enough memory for a pipeline."); status = 1; break; }
             // A capture that did not start must not be ended or read: ending it
             // would end somebody else's, and buf_a holds nothing yet.
-            if (!out_capture_begin(buf_a, PIPE_BUF)) {
+            if (!out_capture_begin(buf_a, pipe_cap)) {
                 out_err("Too many pipes and redirects running at once to start another.");
                 status = 1;
                 break;
@@ -1152,14 +1153,14 @@ static int run_segment(char *seg) {
         if (capturing) {
             uint32_t n = out_capture_end();
             if (out_capture_overflowed())
-                out_warn("Output truncated at %u bytes.", (unsigned)(PIPE_BUF - 1));
+                out_warn("Output truncated at %u bytes.", (unsigned)(pipe_cap - 1));
             if (last && outfile) {
                 if (!redirect_write(outfile, append, sudo_stage, buf_a, n)) status = 1;
             } else {
                 // Hand this stage's output to the next as its input. The buffers
                 // swap rather than copy: the next stage captures into the other
                 // one while reading from this.
-                if (!buf_b) buf_b = (char *)malloc(PIPE_BUF);
+                if (!buf_b) buf_b = (char *)malloc(pipe_cap);
                 if (!buf_b) { out_err("Not enough memory for a pipeline."); status = 1; break; }
                 char *t = buf_a; buf_a = buf_b; buf_b = t;
                 ts->stdin_buf = buf_b; ts->stdin_len = n;

@@ -46,4 +46,12 @@ char *cmdline_trim(char *s);
 // *append is set for '>>'.
 char *cmdline_split_redirect(char *seg, bool *append);
 
+// How much of one stage's output a pipe or a redirect keeps, from the largest
+// free block: a sixteenth of it, at least 2 KB and at most 16 KB, in whole 256s
+// (a sixteenth leaves a Pico W fetching through a pipe the room TLS needs).
+// It was a fixed 2 KB, and since a capture keeps the head, `logdump | tail`
+// showed the ring's OLDEST lines (its 48 lines are about 5 KB) and `logdump > f`
+// kept the first 2 KB. A pipeline holds two of these at once.
+uint32_t cmdline_pipe_capacity(uint32_t largest_free);
+
 #endif  // RPC_CMDLINE_H

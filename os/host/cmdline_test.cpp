@@ -320,7 +320,24 @@ static void t_trim(void) {
     eq(cmdline_trim(d), "", "an empty string trims to empty");
 }
 
+// How much a pipe or a redirect keeps. A fixed 2 KB made `logdump | tail` show the
+// ring's oldest lines, since a capture keeps the head of what it is given.
+static void t_pipe_capacity() {
+    ck(cmdline_pipe_capacity(0) == 2048, "nothing free: still the old 2 KB");
+    ck(cmdline_pipe_capacity(20 * 1024) == 2048, "a short heap (a Pico W with SSH open): 2 KB");
+    ck(cmdline_pipe_capacity(55 * 1024) == 3328, "a Pico W at the console: a sixteenth, in 256s");
+    ck(cmdline_pipe_capacity(111 * 1024) == 6912, "a Pico: 6.75 KB, more than the log ring holds");
+    ck(cmdline_pipe_capacity(350 * 1024) == 16384, "an RP2350: capped at 16 KB");
+    ck(cmdline_pipe_capacity(0xffffffffu) == 16384, "and never more");
+    for (uint32_t f = 0; f < 600 * 1024; f += 777)
+        if (cmdline_pipe_capacity(f) % 256 || cmdline_pipe_capacity(f) < 2048) {
+            ck(false, "always whole 256s, never under 2 KB");
+            break;
+        }
+}
+
 int main(void) {
+    t_pipe_capacity();
     t_args();
     t_connectors();
     t_pipes();
