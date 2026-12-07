@@ -31,6 +31,8 @@
 #include "clockuse.h"
 #include "lock.h"
 #include "swap.h"
+#include "scanint.h"
+#include "civil.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -167,17 +169,14 @@ static int cmd_date(int argc, char **argv) {
     if (argc >= 2 && !strcmp(argv[1], "set")) {
         if (argc < 3) { help_usage("date"); return 1; }
         struct tm t; memset(&t, 0, sizeof(t));
-        int Y, Mo, D, H = 0, Mi = 0, S = 0;
-        // siscanf, not sscanf: the integer-only scanf. Plain sscanf drags in
-        // newlib's float-parsing engine and the mprec cluster (~12 KB of flash)
-        // for a format that is all %d. The integer engine is already linked
-        // (newlib's tzset uses it), so this is free. Do NOT revert to sscanf.
-        if (siscanf(argv[2], "%d-%d-%d", &Y, &Mo, &D) != 3) {
+        // No scanf of any kind: core/scanint.h says why (5 KB of every image).
+        int64_t d[3] = {0, 0, 0}, h[3] = {0, 0, 0};
+        if (scan_ints(argv[2], "d-d-d", d, 3, nullptr) != 3) {
             out_err("Bad format. Use: date set YYYY-MM-DD HH:MM:SS"); return 1;
         }
-        if (argc >= 4) siscanf(argv[3], "%d:%d:%d", &H, &Mi, &S);
-        t.tm_year = Y - 1900; t.tm_mon = Mo - 1; t.tm_mday = D;
-        t.tm_hour = H; t.tm_min = Mi; t.tm_sec = S;
+        if (argc >= 4) scan_ints(argv[3], "d:d:d", h, 3, nullptr);
+        t.tm_year = (int)d[0] - 1900; t.tm_mon = (int)d[1] - 1; t.tm_mday = (int)d[2];
+        t.tm_hour = (int)h[0]; t.tm_min = (int)h[1]; t.tm_sec = (int)h[2];
         t.tm_isdst = 0;
         if (!aon_timer_set_time_calendar(&t)) { out_err("Could not set the clock."); return 1; }
         // Until this happens the clock is RUNNING but not RIGHT (kboot seeds a
@@ -197,9 +196,7 @@ static int cmd_date(int argc, char **argv) {
     int off = (int)reg_get_int("System.TZ_Offset", 0);
     if (off) {
         // Re-normalise through the epoch so an offset can roll the date over.
-        time_t e = mktime(&t) + (time_t)off * 3600;
-        struct tm *l = gmtime(&e);
-        if (l) t = *l;
+        civil_tm(civil_epoch(&t) + (int64_t)off * 3600, &t);
         out_multi("%04d-%02d-%02d  %02d:%02d:%02d  (UTC%+d)",
                   t.tm_year + 1900, t.tm_mon + 1, t.tm_mday,
                   t.tm_hour, t.tm_min, t.tm_sec, off);

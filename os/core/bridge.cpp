@@ -1,5 +1,6 @@
 #include "bridge.h"
 #include "b64.h"
+#include "scanint.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -331,7 +332,7 @@ static bool await_head(BridgeConn *c) {
                 return false;
             }
             c->len = -1;
-            if (const char *l = strstr(rest, "len=")) c->len = strtoll(l + 4, nullptr, 10);
+            if (const char *l = strstr(rest, "len=")) { int64_t v = -1; if (scan_ints(l + 4, "d", &v, 1, nullptr)) c->len = v; }
             if (c->len < -1) c->len = -1;
             c->head_len = c->head_off = 0;
             head_add(c, "HTTP/1.1 %d %s\r\n", status, status < 300 ? "OK" : "Bridged");

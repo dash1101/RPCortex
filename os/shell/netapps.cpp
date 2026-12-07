@@ -25,6 +25,7 @@
 #include "interrupt.h"
 #include "task.h"
 #include "netown.h"
+#include "civil.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -454,9 +455,9 @@ static int ntp_sync(const char *server, bool set_clock) {
     if (!sent)      { out_err("Could not send the request."); return 1; }
     if (!g_ntp.got) { out_err("No reply from %s.", server); return 1; }
 
-    time_t e = (time_t)g_ntp.unix_secs;
-    struct tm *utc = gmtime(&e);
-    if (!utc) { out_err("Bad time from the server."); return 1; }
+    struct tm utc_tm;
+    civil_tm((int64_t)g_ntp.unix_secs, &utc_tm);
+    const struct tm *utc = &utc_tm;
 
     if (!set_clock) {
         out_multi("  %04d-%02d-%02d %02d:%02d:%02d UTC",

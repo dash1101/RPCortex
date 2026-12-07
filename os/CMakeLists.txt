@@ -134,6 +134,8 @@ add_executable(rpcortex_v2
     ${OS_ROOT}/core/sudo.cpp
     ${OS_ROOT}/core/lineedit.cpp
     ${OS_ROOT}/core/fmt.cpp
+    ${OS_ROOT}/core/civil.cpp
+    ${OS_ROOT}/core/scanint.cpp
     ${OS_ROOT}/core/pkgindex.cpp
     ${OS_ROOT}/core/wasmcheck.cpp
     ${OS_ROOT}/core/textcore.cpp

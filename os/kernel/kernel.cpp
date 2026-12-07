@@ -5,6 +5,7 @@
 #include "users.h"
 #include "out.h"
 #include "logring.h"
+#include "scanint.h"
 #include "hardware/watchdog.h"
 #include "task.h"
 #include "blackbox.h"
@@ -448,16 +449,13 @@ bool kboot(void) {
     // stale time as though it were true.
     if (!aon_timer_is_running()) {
         struct tm t; memset(&t, 0, sizeof(t));
-        int Y, Mo, D, H, Mi, S;
+        int64_t v[6];
         const char *last = reg_get("System.Clock_Last", "");
-        // siscanf, not sscanf: the integer-only scanf. sscanf here was the one
-        // call that pulled newlib's float scanf engine and the strtod/mprec
-        // cluster (~12 KB) into every image; the format is all %d. The integer
-        // engine is already linked (tzset uses it), so this costs nothing. Keep
-        // it siscanf — reverting to sscanf silently re-adds the 12 KB.
-        if (last[0] && siscanf(last, "%d-%d-%d %d:%d:%d", &Y, &Mo, &D, &H, &Mi, &S) == 6) {
-            t.tm_year = Y - 1900; t.tm_mon = Mo - 1; t.tm_mday = D;
-            t.tm_hour = H; t.tm_min = Mi; t.tm_sec = S;
+        // No scanf of any kind here: sscanf pulled newlib's float engine (~12 KB),
+        // and even siscanf costs 5 KB once nothing else links it (core/scanint.h).
+        if (last[0] && scan_ints(last, "d-d-d d:d:d", v, 6, nullptr) == 6) {
+            t.tm_year = (int)v[0] - 1900; t.tm_mon = (int)v[1] - 1; t.tm_mday = (int)v[2];
+            t.tm_hour = (int)v[3]; t.tm_min = (int)v[4]; t.tm_sec = (int)v[5];
             reg_set("System.Clock_Set", "false");   // approximate — re-sync to trust it
         } else {
             t.tm_year = 2026 - 1900; t.tm_mon = 0; t.tm_mday = 1;

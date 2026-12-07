@@ -1,4 +1,5 @@
 #include "fmt.h"
+#include "civil.h"
 
 #include <stdio.h>
 #include <time.h>
@@ -35,9 +36,9 @@ void fmt_size(uint32_t bytes, char *out, uint32_t cap) {
 
 void fmt_time(uint32_t epoch, char *out, uint32_t cap) {
     if (epoch == 0) { snprintf(out, cap, "-"); return; }
-    time_t e = (time_t)epoch;
-    struct tm *t = gmtime(&e);
-    if (!t) { snprintf(out, cap, "-"); return; }
+    struct tm tm;
+    civil_tm((int64_t)epoch, &tm);
+    const struct tm *t = &tm;
     snprintf(out, cap, "%04d-%02d-%02d %02d:%02d:%02d",
              t->tm_year + 1900, t->tm_mon + 1, t->tm_mday,
              t->tm_hour, t->tm_min, t->tm_sec);

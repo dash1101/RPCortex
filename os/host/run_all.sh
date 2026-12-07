@@ -106,10 +106,12 @@ declare -A SRC=(
     [httpfetch_test]="$CORE/httpfetch.cpp $CORE/httpparse.cpp"
     # The network bridge (LINK.md protocol 3): the device's transport driven
     # through http_fetch against a fake host, and the console's input door.
-    [bridge_test]="$CORE/bridge.cpp $CORE/b64.cpp $CORE/httpfetch.cpp $CORE/httpparse.cpp"
+    [bridge_test]="$CORE/bridge.cpp $CORE/scanint.cpp $CORE/b64.cpp $CORE/httpfetch.cpp $CORE/httpparse.cpp"
     [cmdline_test]="$CORE/cmdline.cpp"
     [lineedit_test]="$CORE/lineedit.cpp $CORE/interrupt.cpp $CORE/task.cpp $CORE/latency.cpp $CORE/blackbox.cpp host_task_stub.cpp"
-    [fmt_test]="$CORE/fmt.cpp"
+    [fmt_test]="$CORE/fmt.cpp $CORE/civil.cpp"
+    [civil_test]="$CORE/civil.cpp"
+    [scanint_test]="$CORE/scanint.cpp"
     [blackbox_test]="$CORE/blackbox.cpp"
     [logring_test]="$CORE/logring.cpp $CORE/task.cpp $CORE/latency.cpp $CORE/blackbox.cpp host_task_stub.cpp"
     [crashlog_test]="$CORE/crashlog.cpp $CORE/logring.cpp $CORE/task.cpp $CORE/latency.cpp $CORE/blackbox.cpp host_task_stub.cpp"

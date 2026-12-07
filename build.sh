@@ -293,12 +293,16 @@ for board in "${BOARDS[@]}"; do
     python3 "$(dirname "$0")/tools/check-stackswitch.py" \
         "$dir/rpcortex_v2.elf" || exit 1
 
-    # And no float scanf. Plain sscanf links newlib's float scanf and strtod
-    # (about 12 KB); it has crept back in three times, once on the boards with
-    # the least room. siscanf is the integer-only one, and parsing by hand is
-    # usually shorter still.
-    if arm-none-eabi-nm "$dir/rpcortex_v2.elf" | grep -qE ' (__ssvfscanf_r|_strtod_r)$'; then
-        echo "    [!] the image links newlib's float scanf (sscanf or strtod somewhere): use siscanf" >&2
+    # And no scanf, and no time zones. Plain sscanf links newlib's float scanf
+    # and strtod (about 12 KB); it has crept back in three times, once on the
+    # boards with the least room. The integer siscanf is 5 KB more, and newlib's
+    # mktime and localtime bring their time-zone code (tzset, which itself scans)
+    # for another 4 KB. core/scanint.h reads numbers out of text and
+    # core/civil.h converts dates; platform_rp2.cpp hands the SDK's calendar
+    # functions the same conversions.
+    if arm-none-eabi-nm "$dir/rpcortex_v2.elf" | grep -qE ' (__ssvfscanf_r|_strtod_r|__ssvfiscanf_r|_tzset_r)$'; then
+        echo "    [!] the image links newlib's scanf or its time zones (sscanf, siscanf, mktime, localtime):" >&2
+        echo "        use scan_ints (core/scanint.h) and civil_epoch/civil_tm (core/civil.h)" >&2
         exit 1
     fi
 

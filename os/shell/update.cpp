@@ -45,6 +45,7 @@ bool sys_on_core0(void);          // sys.cpp: core 1 can only be stopped from co
 #include "logring.h"
 #include "rollback.h"
 #include "update.h"
+#include "scanint.h"
 #include "updchan.h"
 #include "imagecheck.h"
 #include "imagefeatures.h"
@@ -239,9 +240,18 @@ bool update_ab_prev(int *part, char *ver, uint32_t vcap, bool verify) {
     char rec[160];
     snprintf(rec, sizeof(rec), "%s", reg_get(AB_PREV_KEY, ""));
     int p = -1; unsigned long len = 0; char sha[65] = "", v[48] = "";
-    // siscanf, the integer-only scanf: plain sscanf links newlib's float scanf
-    // (about 12 KB; kernel.cpp has the story).
-    if (siscanf(rec, "%d,%lu,%64[0-9a-f],%47s", &p, &len, sha, v) != 4) return false;
+    // "part,len,sha,version". No scanf: core/scanint.h says why.
+    int64_t nums[2];
+    const char *s = nullptr;
+    if (scan_ints(rec, "d,u,", nums, 2, &s) != 2 || s[-1] != ',') return false;
+    p = (int)nums[0]; len = (unsigned long)nums[1];
+    uint32_t k = 0;
+    while (k < 64 && ((*s >= '0' && *s <= '9') || (*s >= 'a' && *s <= 'f'))) sha[k++] = *s++;
+    sha[k] = 0;
+    if (!k || *s++ != ',') return false;
+    for (k = 0; k < sizeof(v) - 1 && *s && *s != ' '; ) v[k++] = *s++;
+    v[k] = 0;
+    if (!k) return false;
     if (p != 1 - storage_ab_part() || !len || len > storage_ab_part_bytes()) return false;
     if (part) *part = p;
     if (ver) snprintf(ver, vcap, "%s", v);
