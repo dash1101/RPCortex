@@ -228,7 +228,8 @@ built at release time; `release.py` checks):
 | pico_w | `btc-nosd` (published) | Bluetooth Classic scans beside SSH | Classic +15 KB, microSD -14 KB |
 | pico_w | `nobt` | 14 KB more heap on a 96 KB-heap board, for packages and TLS | -87 KB flash |
 | pico2_w | `nobt` | a Wi-Fi-only board with 19 KB more RAM | -138 KB flash |
-| pico | `nosd-drv` | the display hub and drivers on a Pico | drivers +13 KB, microSD -14 KB |
+| pico | `nosd-drv` | the display hub and drivers on a Pico | drivers +8 KB, microSD -14 KB |
+| pico2_w, pico2 | `drv` | the display hub and drivers, in no standard image yet | +8 KB |
 
 Each is a few seconds of `features add` for a person, and a few megabytes and about
 30 seconds for a release. Measured in a dry run of `release.py cut`: the images committed
@@ -236,15 +237,25 @@ per release go from 11.0 MB to 13.0 MB (the three new variants' `.bin` files onl
 GitHub release carries 17.1 MB (every image as `.bin` and `.uf2`). `latest.json` keeps its
 five entries; `images-pico_w.json` has three images, `images-pico.json` two.
 
-What this work costs in each standard image's slot, measured on top of the multiarch
-work (build 924; slot left without this work, then with it): Pico 8.1 KB, 7.1 KB; Pico W
-6.5 KB, 7.7 KB (the Pico W gains: it leaves out image downloads it could never do); Pico 2
-24.5 KB, 9.1 KB; Pico 2 W 20.1 KB, 4.8 KB. On the RP2350 boards about 8 KB of it is the
-`drivers` feature (the display hub, `display`, `driver`), which a board that wants the room
-leaves out with `features remove drivers`, and about 7 KB is image switching and the
-size table. On the RP2040 boards only the size table and the `features` list remain, about
-1 KB on the Pico. The RP2040 boards are the tight ones: the next thing added to every
-image will not fit them without something moving to a package.
+What this work costs in each standard image's slot, measured with the multiarch and
+autoswap work under it (slot left without this work, then with it, as `build.sh` reports
+it):
+
+| Board | Without | With | Where it goes |
+|---|---|---|---|
+| Pico | 6.1 KB | 5.1 KB | the size table and the `features` list; the `display`/`driver` stand-ins and their seven ABI entries |
+| Pico W | 4.5 KB | 5.7 KB | the same, less the image downloads it could never do (`RPC_OTA_IMAGES=0`, about 3 KB) |
+| Pico 2 | 16.2 KB | 9.3 KB | image switching (images lists, the pick, the change pending for the reboot) and the size table, about 7 KB |
+| Pico 2 W | 11.7 KB | 3.7 KB | the same, about 8 KB |
+
+The `drivers` feature (the display hub, `display`, `driver`, 8 KB) is in no standard
+image: nothing published uses the hub until Nova D1 moves onto it, and with it the Pico 2 W
+image was 4.5 KB over its partition. A release publishes it as the `drv` images.
+
+The 8 KB the RP2040 boards should keep free is not reachable by this work alone: without it
+the Pico has 6.1 KB and the Pico W 4.5 KB. Getting there takes moving something of about
+3 KB out of both RP2040 images (`top` is about 2 KB there, for one), or making the next
+feature an RP2350-only one, as the image switching is here.
 
 ---
 
