@@ -45,6 +45,12 @@ bool sys_on_core0(void);          // sys.cpp: core 1 can only be stopped from co
 #include "logring.h"
 #include "rollback.h"
 #include "update.h"
+// sysapps.cpp and update_net.cpp: the system packages.
+int sysapps_status(void);
+int update_system_run(const char *ver, const char *const *names, int n, bool stage, bool unsigned_ok);
+#ifndef RPC_SYSAPPS_BUILTIN
+#define RPC_SYSAPPS_BUILTIN 0
+#endif
 #include "scanint.h"
 #include "updchan.h"
 #include "imagecheck.h"
@@ -723,6 +729,22 @@ static int cmd_update(int argc, char **argv) {
     }
     if (!strcmp(sub, "rollback") || !strcmp(sub, "revert"))
         return rollback_command(argc, argv);
+
+    // The system packages (core/sysapps.h): where they stand, and installing this
+    // build's (all, or the ones named) from its release.
+    if (!strcmp(sub, "system")) {
+        if (argc < 3) return sysapps_status();
+        if (strcmp(argv[2], "install") != 0) { help_usage("update"); return 1; }
+        const char *names[8];
+        int n = 0;
+        bool unsigned_ok = false;
+        for (int i = 3; i < argc; i++) {
+            if (!strcmp(argv[i], "--unsigned")) unsigned_ok = true;
+            else if (n < 8) names[n++] = argv[i];
+        }
+        if (RPC_SYSAPPS_BUILTIN) return sysapps_status();
+        return update_system_run(RPC_OS_BUILDVER, n ? names : nullptr, n, false, unsigned_ok) > 0 ? 0 : 1;
+    }
 
     if (!strcmp(sub, "channel")) {
         // Read by anyone; set with sudo (core/perms.cpp).

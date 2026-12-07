@@ -14,16 +14,16 @@ set(LFS    ${OS}/../littlefs)
 set(RPC_CORE
     path repoindex fatapp tui tuikey tuilist iostat rps cmdline interrupt advice stagesink featset
     svcpolicy powerpolicy framebuf task latency lock logring crashlog idle residency pkgcache pktring sbxladder clockcfg
-    secret protect blackbox phasetrace joblist detach perms sudo lineedit fmt civil scanint pkgindex wasmcheck
+    secret protect blackbox phasetrace joblist detach perms sudo lineedit fmt civil scanint sysapps pkgindex wasmcheck
     textcore history sha256 sha512 ed25519 relsig imagecheck b64 linkreq
     registry users ident persist out banner vmem arena mpu ptrcheck governor
     rheap pager autoswap
     # The HTTP client is in every image; only its transport is Wi-Fi.
     httpfetch httpparse)
 set(RPC_SHELL
-    command session fs netlock apps pkg pkgrepo pkgwasm settings editor rpscmd text
+    command session fs netlock apps pkg pkgrepo pkgwasm sysapps sysapps_builtin editor rpscmd text
     user help imagefeatures featurescmd swap ps logcmd devkey fsguard stock
-    jobs fsinit shell tips sys diag tuiterm link fetch iostatcmd hid usbdrive
+    jobs fsinit shell tips sys diag tuiterm link iostatcmd hid usbdrive
     httpclient pkgfetch
     # The stand-ins a Pico image without the feature uses: the commands exist
     # and say why they cannot run (imagefeatures.cpp, RPC_PORT_PENDING).
@@ -224,7 +224,7 @@ set_source_files_properties(${RPC_WAMR_SOURCES} ${RPC_WASM_SRCS} PROPERTIES
 set_source_files_properties(${OS}/apps/wasm/wasm.cpp PROPERTIES
     COMPILE_DEFINITIONS app_main=wasm_pkg_main)
 set_property(SOURCE ${RPC_WAMR_SOURCES} APPEND PROPERTY COMPILE_OPTIONS -w)
-target_compile_definitions(${COMPONENT_LIB} PRIVATE RPC_WASM_BUILTIN=1)
+target_compile_definitions(${COMPONENT_LIB} PRIVATE RPC_WASM_BUILTIN=1 RPC_SYSAPPS_BUILTIN=1)
 
 # The shared code is warning-clean with the Pico SDK's flags (-Wall -Wextra);
 # ESP-IDF turns some of those into errors. Kept as warnings here, so a

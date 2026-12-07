@@ -222,3 +222,6 @@ fw_display_control
 fw_display_attach
 fw_display_wait
 fw_display_detach
+fw_sys_info
+fw_pkg_loaded
+fw_key_get

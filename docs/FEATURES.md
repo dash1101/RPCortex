@@ -32,6 +32,7 @@ switch, and without static state other firmware reaches into.
 |---|---|---|
 | Hardware scan (`driver scan`) | **Module now** (`scan`, the `pnp` package) | Pure logic over `fw_i2c_*` and `fw_gpio_*`. In the firmware it cost 4.4 KB of the Pico 2 W's slot; as a package it is a 6.3 KB file and about 4 KB of RAM while a scan runs. Its table of chips is updated from the repository without a firmware release. |
 | Display drivers (`oled`) | Module (driver packages) | Already packages: they attach to the firmware's display hub (DRIVERS.md). |
+| `top`, `fetch`, `settings` | **System packages** | Commands of the OS moved out of the slot (PACKAGES.md, "System packages"): about 9 KB of every image. Listed as modules on every board, the RP2040 ones included; `features add` fetches one from this build's release (`update system install <name>`), `features remove` removes it and keeps it removed. |
 | Help detail pages | Candidate (a data module) | RP2040 images leave the long descriptions out (`RPC_HELP_DETAIL=0`): 1.4 KB of packed text. As a file the full pack is about 6 KB. Worth doing when the Pico W's slot needs the 1.4 KB back; the help code would read the pack from `/os` when present. |
 | `iostat` command | Not worth it | 0.8 KB, and the counters it reads (core/iostat) are shared with the tabs bar and `htop`, so they stay. |
 | Tabs | **Not yet: see section 2** | Needs about 60 firmware internals; worth it only on the Pico, through a new terminal ABI. |

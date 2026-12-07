@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Checks for tools/release.py: the parts that decide what a release says and is called."""
-import os, sys, tempfile, unittest
+import hashlib
+import os
+import sys, tempfile, unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import release as r
 
@@ -305,6 +307,44 @@ class ImageLists(unittest.TestCase):
                 chosen, _ = F.resolve(b, with_=",".join(w), without=",".join(wo))
                 self.assertEqual(F.variant(b, chosen), v)
 
+
+
+class SystemPackages(unittest.TestCase):
+    """A build's system packages (os/core/sysapps.h): one list per processor, at a
+    path of the build's own, in the shape update_system_run reads."""
+    APPS = [("top", b"\x7fELF top"), ("fetch", b"\x7fELF fetch" * 100), ("settings", b"\x7fELF settings")]
+
+    def test_the_list_names_this_build_and_each_checksum(self):
+        m = r.sys_manifest("2.0.950", "armv8m", self.APPS)
+        self.assertEqual([e["name"] for e in m["packages"]], ["top", "fetch", "settings"])
+        for (n, data), e in zip(self.APPS, m["packages"]):
+            self.assertEqual(e["ver"], "2.0.950")
+            self.assertEqual(e["kind"], "system")
+            self.assertEqual(e["arch"], "armv8m")
+            self.assertEqual(e["size"], len(data))
+            self.assertEqual(e["sha256"], hashlib.sha256(data).hexdigest())
+            # Where firmware looks: beside latest.json, under the build and processor
+            # (core/sysapps.cpp, sysapps_list_url, puts the list one level up).
+            self.assertEqual(e["url"], r.RAW + "sys/2.0.950/armv8m/%s.app" % n)
+
+    def test_each_processor_reads_from_its_own_boards(self):
+        self.assertEqual(set(r.SYS_TARGETS), {"armv6m", "armv8m"})
+        self.assertEqual(sorted(r.SYS_TARGETS["armv6m"] + r.SYS_TARGETS["armv8m"]), sorted(r.BOARDS))
+        self.assertTrue(r.sys_app_path("pico", "armv6m", "top", "/x").endswith("os/build_pico/apps/top.app"))
+        self.assertTrue(r.sys_app_path("pico2_w", "armv8m", "top", "/x").endswith("os/build_pico2_w/apps/armv8m/top.app"))
+
+    def test_the_build_list_is_read(self):
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, "os", "build_pico"))
+            open(os.path.join(d, "os", "build_pico", "sysapps.txt"), "w").write("2.0.950\ntop;fetch;settings\n")
+            self.assertEqual(r.sys_read_list("pico", d), ("2.0.950", ["top", "fetch", "settings"]))
+
+    def test_a_list_firmware_could_not_read_is_refused(self):
+        m = {"name": "x", "format": 2, "maintainer": "dash1101", "packages": []}
+        big = r.sys_manifest("2.0.950", "armv6m", [("top%d" % i, b"x") for i in range(60)])
+        problems = r.check_sizes(m, {}, {"armv6m": big})
+        self.assertTrue(problems and "sys/armv6m.json" in problems[0], problems)
+        self.assertEqual(r.check_sizes(m, {}, {"armv6m": r.sys_manifest("2.0.950", "armv6m", self.APPS)}), [])
 
 if __name__ == "__main__":
     unittest.main()

@@ -34,8 +34,11 @@ extern "C" {
 // other reason and is released first takes 1.34, and this one moves up past it.
 //
 // 1.35 added fw_swap_stats (swap, for a meter).
+// 1.36 added the display and drivers (fw_display_*).
+// 1.37 added fw_sys_info, fw_pkg_loaded and fw_key_get: what the system packages
+//      (top, fetch, settings) read that was not in the ABI before.
 #define RPC_API_MAJOR 1
-#define RPC_API_MINOR 36
+#define RPC_API_MINOR 37
 
 typedef struct {
     uint32_t magic;          // RPC_APP_MAGIC
@@ -1276,6 +1279,46 @@ int fw_vm_alloc(uint32_t bytes);
 int fw_vm_free(int h);
 int fw_vm_read(int h, uint32_t off, void *buf, uint32_t n);
 int fw_vm_write(int h, uint32_t off, const void *buf, uint32_t n);
+
+// --- the system, for a status screen (API 1.37) ---------------------------------
+//
+// What `fetch`, `top` and `settings` show that no other call says: the firmware's
+// version and image, who is running the command, counts of commands, accounts and
+// recommended actions, and whether the output is going to a terminal. Pass
+// sizeof(FwSysInfo) in `size` and as the second argument: later firmware may add
+// fields at the end and fills only what the caller has room for.
+typedef struct FwSysInfo {
+    uint32_t size;              // sizeof(FwSysInfo), set by the caller
+    char     os[24];            // the version, "v2.0.950-beta"
+    char     codename[16];      // "Vela II"
+    char     image[24];         // "standard", or the variant the image was built as
+    char     user[24];          // the account this command runs as
+    uint32_t uptime_s;          // since boot
+    uint32_t commands;          // commands the shell has now, built in and from packages
+    uint32_t users;             // accounts
+    uint32_t base_mhz;          // the clock the governor goes back to (`pulse`); fw_clock_hz is now
+    uint32_t tips;              // recommended actions `tips` would list
+    uint32_t cached;            // bytes idle packages hold in the cache
+    uint32_t screen;            // 1: this command's output is a terminal; 0: a pipe, a file, rpc exec
+} FwSysInfo;
+// The bytes filled (at most `size`), or -1 on a bad pointer.
+int fw_sys_info(FwSysInfo *out, uint32_t size);
+
+// The packages loaded now, as `top` lists them: up to `max`, returning how many
+// were written.
+typedef struct FwPkgInfo {
+    char     name[24];
+    uint32_t bytes;             // the memory it holds
+    uint8_t  in_use;            // 1 while a command or a task of it runs; 0 idle or cached
+    uint8_t  pad[3];
+} FwPkgInfo;
+int fw_pkg_loaded(FwPkgInfo *out, int max);
+
+// The next key typed at this command's terminal, or -1 when none is waiting. Never
+// waits. For a command that runs until a key (fetch -w) without taking the whole
+// screen; a full-screen package uses fw_tui_poll. Ctrl+C is not a key here: it
+// stops the command, which fw_task_should_stop reports.
+int fw_key_get(void);
 
 // --- a larger heap (firmware after v2.0.789; a header flag, not a call) -------
 //

@@ -31,6 +31,10 @@ int  jobs_service_start(const char *line);
 #include <string.h>
 #include <stdlib.h>
 
+#include "sysapps.h"
+void sysapps_seed(const char *pkg);                       // sysapps.cpp
+void sysapps_note_removed(const char *pkg, bool is_removed);
+
 #define PKG_DIR   "/os/pkg"
 #define PKG_INDEX "/os/pkg/index.cfg"
 #define IDX_BUF   2048
@@ -515,6 +519,8 @@ static bool install_finish(const char *file, const char *name, const char *versi
         out_warnp("pkg", "'%s' is installed but did not load.", name);
         out_multi("  It will be tried again at the next boot.");
     }
+    // Installed by hand, a system package removed on purpose is wanted again.
+    sysapps_note_removed(name, false);
     return true;
 }
 
@@ -925,12 +931,18 @@ static bool pkg_remove(const char *name) {
     index_remove(name);
     if (!known) { out_err("Not installed: %s", name); return false; }
     out_okp("pkg", "Removed %s", name);
+    // A system package removed on purpose stays removed: nothing at boot or in
+    // `update system install` puts it back until it is asked for by name.
+    if (sysapps_is_pkg(name)) {
+        sysapps_note_removed(name, true);
+        out_multi("  It is part of the OS; 'sudo features add %s' puts it back.", name);
+    }
     return true;
 }
 
 static void list_cb(void *, const char *name, const char *version) {
     out_multi("  %s%-16s%s %-8s%s", C_CYAN, name, C_RESET, version,
-              pkg_wasm_installed(name) ? " WebAssembly" : "");
+              pkg_wasm_installed(name) ? " WebAssembly" : sysapps_is_pkg(name) ? " (system)" : "");
 }
 static void pkg_list(void) {
     out_info("Installed packages:");
@@ -973,7 +985,8 @@ static int cmd_pkgs_manifest(int, char **) {
 
 bool pkg_is_disabled(const char *name);    // diag.cpp
 
-static void load_cb(void *, const char *name, const char *) {
+static void load_cb(void *ctx, const char *name, const char *) {
+    bool boot = ctx != nullptr;          // pkg_load_installed's walk, not a command's load
     // A package that crashes at boot can be switched off without removing it,
     // so the device comes up and the package is still there to look at. The
     // check is here rather than in the index so the record of what is installed
@@ -991,6 +1004,11 @@ static void load_cb(void *, const char *name, const char *) {
     if (apps_resident(name)) return;
     // A WebAssembly app is run by the wasm package, which registers its command.
     if (pkg_wasm_installed(name)) return;
+    // At boot, a system package's commands come from the firmware's own table:
+    // noted from there, and the package loaded when one is typed (core/sysapps.h).
+    // Only at boot: the load for a typed command comes through here too, and has
+    // to load it.
+    if (boot && sysapps_is_pkg(name)) { sysapps_seed(name); return; }
 
     char path[40]; pkg_path(name, path, sizeof(path));
 
@@ -1026,7 +1044,8 @@ static void load_cb(void *, const char *name, const char *) {
 
 void pkg_load_installed(void) {
     apps_boot_loading(true);       // nobody is asked anything while booting
-    index_walk(load_cb, nullptr);
+    static const bool at_boot = true;
+    index_walk(load_cb, (void *)&at_boot);
     apps_boot_loading(false);
 #if RPC_WASM_BUILTIN
     wasm_builtin_load();     // the runtime in the firmware registers the apps' commands

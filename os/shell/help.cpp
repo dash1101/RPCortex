@@ -32,6 +32,7 @@
 #include "out.h"
 #include "perms.h"
 #include "sandbox.h"
+#include "sysapps.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -320,12 +321,15 @@ static bool exists(const char *name) {
 // Every package command once: the noted ones, then any loaded one not noted.
 // `fn` gets the command, its help line, its package (nullptr if not known).
 typedef void (*PkgCmdFn)(const char *cmd, const char *help, const char *pkg, void *ctx);
+// Not the system commands (core/sysapps.h): they are the OS's own, listed under
+// their topics as the built-ins are.
 static void each_pkg_cmd(PkgCmdFn fn, void *ctx) {
     const char *c, *h, *p;
-    for (uint32_t i = 0; apps_demand_at(i, &c, &h, &p); i++) fn(c, h, p, ctx);
+    for (uint32_t i = 0; apps_demand_at(i, &c, &h, &p); i++)
+        if (!sysapps_cmd(c)) fn(c, h, p, ctx);
     for (uint32_t i = 0; i < cmd_count(); i++) {
         const Command *k = cmd_at(i);
-        if (hidden(k) || !k->owner || demand_find(k->name, nullptr, nullptr)) continue;
+        if (hidden(k) || !k->owner || demand_find(k->name, nullptr, nullptr) || sysapps_cmd(k->name)) continue;
         fn(k->name, k->help, nullptr, ctx);
     }
 }
@@ -481,7 +485,9 @@ static void topic_rows(const Topic *t) {
             memcpy(name, n.p, n.n);
             name[n.n] = 0;
             const Command *c = cmd_find(name);
+            const SysCmd *s = sysapps_cmd(name);
             if (c && !c->owner && !twin_of(c)) row(c->name, c->help, nullptr);
+            else if (s && exists(name))     row(s->cmd, s->help, nullptr);
         }
         p = strchr(p, '\x1e');
         if (!p) break;
@@ -609,8 +615,27 @@ static void detail_pkg(const char *cmd, const char *help, const char *pkg) {
     out_multi("  Topic: %sapps%s ('help apps' for the rest)", C_CYAN, C_RESET);
 }
 
+// A system command's page (core/sysapps.h): a built-in's, with the level and
+// forms the firmware gives it, whether or not its package is installed, and
+// where it comes from.
+static bool detail_sys(const char *name) {
+    const char *t = cmd_alias_target(name);
+    const SysCmd *s = sysapps_cmd(t ? t : name);
+    if (!s) return false;
+    Command k;
+    k.name = s->cmd; k.help = s->help; k.fn = nullptr; k.owner = nullptr;
+    k.level = (CmdLevel)s->level; k.forms = s->forms;
+    detail_builtin(&k, name);
+    if (exists(s->cmd)) out_multi("  %sPart of the OS, in the system package '%s', loaded when it is used.%s",
+                                  C_GRAY, s->pkg, C_RESET);
+    else out_multi("  Part of the OS, in the system package '%s', which is not installed here:"
+                   " 'update system'.", s->pkg);
+    return true;
+}
+
 // The page for `name` if it is a command of any kind. False if it is not.
 static bool detail(const char *name) {
+    if (detail_sys(name)) return true;
     const Command *c = cmd_resolve(name);
     if (c && !hidden(c)) {
         if (!c->owner) { detail_builtin(c, name); return true; }

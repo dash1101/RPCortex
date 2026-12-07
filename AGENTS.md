@@ -104,6 +104,11 @@ working on it; `./build.sh` (every board, every suite); `tools/pretest.py --flas
 after the restart). That is the whole check a change needs before a commit; a
 release adds RELEASING.md's steps.
 
+A board running a build of your own has no published system packages (`top`, `fetch`,
+`settings`: PACKAGES.md, "System packages"): `update system install`, and `rpc flash`
+after flashing, get a 404 from the release. `rpc install os/build_<board>/apps/fat/<name>.app`
+for each puts the build's own on it.
+
 `build.sh` refuses an image that does not fit its slot, prints the headroom
 (`N KB left in the M KB slot`), and warns (`tools/size-guard.py`) when pico2_w
 grows more than 8 KB over `tools/size-baseline.json`. Note the headroom before and
@@ -596,6 +601,14 @@ D1's workers do this, on either core), and `link`'s `EXEC`. So:
   a lot is usually inlining**: a helper copied into every caller. `noinline` on
   the helper fixed two of these (16 KB and 6 KB).
 - pico_w has the least room. Build it before declaring a change done.
+- **Where the room came from, and where more is:** no scanf and no time zones from newlib
+  (core/scanint.h and core/civil.h; build.sh refuses an image that links them), cold
+  code at -Os on the RP2350 boards (`RPC_COLD_CORE`, each file named), and commands
+  moved into system packages (PACKAGES.md, "System packages": `top`, `fetch`,
+  `settings`). A command that is not on the boot path, not needed for recovery, not
+  run by another package through `fw_shell_run` and reachable through the ABI is a
+  candidate; measure it by dropping its registration and rebuilding (gc-sections
+  takes what only it used), and subtract what any new ABI call costs.
 
 ---
 

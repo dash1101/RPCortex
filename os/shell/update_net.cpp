@@ -23,6 +23,9 @@
 #include "update.h"
 #include "relsig.h"
 #include "updchan.h"
+#include "sysapps.h"
+#include "pkg.h"
+#include "pkgrepo.h"         // MY_ARCH
 
 #include <stdio.h>
 #include <string.h>
@@ -379,6 +382,8 @@ static bool fetch_checked(const RepoEntry *e, const char *dest, uint32_t max_byt
     return true;
 }
 
+static void stage_system(const char *ver, bool unsigned_ok);
+
 bool update_fetch_pending(const RepoEntry *e, const char *variant) {
     if (!update_can_download_image()) return false;
     if (!users_is_admin(session_user())) { out_err("Only an admin can change the firmware."); return false; }
@@ -394,11 +399,137 @@ bool update_fetch_pending(const RepoEntry *e, const char *variant) {
     }
     if (!fetch_checked(e, IMAGE_PATH, storage_fw_slot_bytes())) return false;
     update_pending_set(variant, e->ver, e->sha256);
+    if (repo_version_cmp(e->ver, RPC_OS_BUILDVER) != 0) stage_system(e->ver, false);
     return true;
 }
 
 
 // --- the command ------------------------------------------------------------
+
+// --- system packages (core/sysapps.h) ---------------------------------------------
+//
+// Each build's are listed on their own, signed like the release lists:
+// sys/<build>/<target>.json beside latest.json (tools/release.py writes it). A
+// board fetches the list for the build it runs, or for the build `update install`
+// is about to put on it, never "the newest": a package built for a newer ABI is
+// refused by older firmware.
+void sysapps_note_removed(const char *pkg, bool is_removed);       // sysapps.cpp
+void sysapps_stage_path(const char *pkg, char *out, unsigned cap);  // sysapps.cpp
+
+struct SysRun {
+    const char *const *names;   // asked for by name, or null for all of them
+    int   nnames;
+    bool  stage;                // download only, for the firmware about to be installed
+    int   done, failed, current, removed, offered;
+};
+
+static bool sys_named(const SysRun *r, const char *name) {
+    for (int i = 0; i < r->nnames; i++) if (!strcmp(r->names[i], name)) return true;
+    return false;
+}
+
+static bool sys_one(void *ctx, const RepoEntry *e) {
+    SysRun *r = (SysRun *)ctx;
+    // Only the names this firmware knows as its own: the list cannot install
+    // anything else through here, signed or not.
+    if (!sysapps_is_pkg(e->name)) return true;
+    r->offered++;
+    bool named = sys_named(r, e->name);
+    if (r->nnames && !named) return true;
+    char have[24] = "";
+    bool has = !r->stage && pkg_installed_version(e->name, have, sizeof(have));
+    switch (sysapps_decide(has ? have : nullptr, e->ver,
+                           sysapps_list_has(reg_get("Sys.Removed", ""), e->name), named)) {
+        case SYS_CURRENT: r->current++; return true;
+        case SYS_REMOVED: r->removed++; return true;
+        case SYS_INSTALL: break;
+    }
+    char path[48];
+    if (r->stage) sysapps_stage_path(e->name, path, sizeof(path));
+    else          snprintf(path, sizeof(path), "/os/pkg/.sys-%s.app", e->name);
+    if (!fetch_checked(e, path, 256u * 1024u)) { r->failed++; return true; }
+    if (r->stage) { r->done++; return true; }
+    if (pkg_install_file(path, /*quiet*/false, /*consume*/true)) {
+        sysapps_note_removed(e->name, false);
+        r->done++;
+    } else {
+        r->failed++;
+    }
+    storage_remove(path);
+    return true;
+}
+
+// The list is read from its own file: MANIFEST_PATH is the release list's, which
+// `update install` keeps beside the image it is about to apply.
+#define SYS_LIST_PATH "/os/sys.json"
+
+static volatile bool g_sys_busy;          // the boot fetch and a typed one, never both
+
+// Install (or, with `stage`, only download) build `ver`'s system packages: all of
+// them, or the `n` named. 1 when everything asked for is there, 0 when something
+// failed (said), -1 when the release lists none for that build (a 404).
+int update_system_run(const char *ver, const char *const *names, int n, bool stage, bool unsigned_ok) {
+    if (g_sys_busy) { out_err("The system packages are being fetched already (at boot): try again shortly."); return 0; }
+    g_sys_busy = true;
+    struct Done { ~Done() { g_sys_busy = false; } } done_;
+    char url[URL_MAX + 48], sig[URL_MAX + 56];
+    if (!sysapps_list_url(MANIFEST_URL, ver, MY_ARCH, url, sizeof(url))) return 0;
+    out_info("Reading the system packages of %s (%s)...", ver, MY_ARCH);
+    char hex[65]; uint64_t got = 0;
+    g_last_status = 0;
+    if (!download(url, SYS_LIST_PATH, hex, &got, /*quiet_404*/true)) {
+        if (g_last_status != 404) return 0;
+        out_warn("The release has no system packages for %s.", ver);
+        out_multi("  A build from before them, or one that was never published: from a computer,");
+        out_multi("  'rpc install' each .app in os/build_<board>/apps/ of that build.");
+        return -1;
+    }
+    if (got >= IMAGES_MAX) { storage_remove(SYS_LIST_PATH); out_err("The list is too long to read."); return 0; }
+    char *buf = (char *)malloc(IMAGES_MAX);
+    if (!buf) { storage_remove(SYS_LIST_PATH); out_err("Not enough memory to read the list."); return 0; }
+    uint32_t len = storage_read_file(SYS_LIST_PATH, (uint8_t *)buf, IMAGES_MAX - 1);
+    buf[len] = 0;
+    storage_remove(SYS_LIST_PATH);
+    snprintf(sig, sizeof(sig), "%s.sig", url);
+    RelSig rs = check_signature_at(sig, buf, len);
+    if (rs != RELSIG_OK && !unsigned_ok) {
+        out_err("The list of system packages is %s.", relsig_str(rs));
+        out_multi("  '--unsigned' reads it anyway.");
+        free(buf);
+        return 0;
+    }
+    if (rs != RELSIG_OK) out_warn("The list is %s. Going on: --unsigned.", relsig_str(rs));
+    SysRun r{names, n, stage, 0, 0, 0, 0, 0};
+    repo_walk(buf, len, sys_one, &r);
+    free(buf);
+    for (int i = 0; i < n; i++) {
+        if (sysapps_is_pkg(names[i])) continue;
+        out_err("'%s' is not a system package.", names[i]);
+        r.failed++;
+    }
+    if (stage) {
+        if (r.done) storage_write_file("/os/sys.new", (const uint8_t *)ver, (uint32_t)strlen(ver));
+        if (r.done) out_ok("%d system package%s for %s downloaded; installed when it starts.", r.done,
+                           r.done == 1 ? "" : "s", ver);
+    } else if (r.done) {
+        out_ok("Installed %d system package%s for %s.", r.done, r.done == 1 ? "" : "s", ver);
+    } else if (!r.failed) {
+        out_ok("Nothing to install: %d already this build's%s.", r.current,
+               r.removed ? ", and the ones removed on purpose stay removed" : "");
+    }
+    return r.failed ? 0 : 1;
+}
+
+// Before `update install` writes a new firmware: that firmware's system packages,
+// downloaded now while this one has the network, installed by it at its first boot.
+// A release from before them has none; the new firmware fetches them itself.
+// DEVICE-UNCONFIRMED: staging during `update install` and the first boot's install
+// of what it staged have run on the host only; the fetch and the install they
+// share have run on a Pico W and a Pico 2.
+static void stage_system(const char *ver, bool unsigned_ok) {
+    if (update_system_run(ver, nullptr, 0, /*stage*/true, unsigned_ok) == 0)
+        out_multi("  The new firmware fetches them at its first boot instead ('update system').");
+}
 
 int update_check(bool quiet) {
     RepoEntry e;
@@ -556,6 +687,7 @@ int update_online(bool force, bool yes, bool unsigned_ok) {
                 (unsigned long)got);
         return 1;
     }
+    stage_system(e.ver, unsigned_ok);
 
     out_blank();
     out_warn("About to replace the firmware. Do not remove power.");

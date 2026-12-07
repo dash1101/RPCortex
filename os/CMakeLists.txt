@@ -136,6 +136,7 @@ add_executable(rpcortex_v2
     ${OS_ROOT}/core/fmt.cpp
     ${OS_ROOT}/core/civil.cpp
     ${OS_ROOT}/core/scanint.cpp
+    ${OS_ROOT}/core/sysapps.cpp
     ${OS_ROOT}/core/pkgindex.cpp
     ${OS_ROOT}/core/wasmcheck.cpp
     ${OS_ROOT}/core/textcore.cpp
@@ -165,7 +166,7 @@ add_executable(rpcortex_v2
     ${OS_ROOT}/shell/pkgwasm.cpp
     ${OS_ROOT}/shell/diag.cpp
     ${OS_ROOT}/shell/tuiterm.cpp
-    ${OS_ROOT}/shell/settings.cpp
+    ${OS_ROOT}/shell/sysapps.cpp
     ${OS_ROOT}/shell/editor.cpp
     ${OS_ROOT}/shell/rpscmd.cpp
     ${OS_ROOT}/shell/update.cpp
@@ -175,7 +176,6 @@ add_executable(rpcortex_v2
     ${OS_ROOT}/shell/user.cpp
     ${OS_ROOT}/shell/help.cpp
     ${OS_ROOT}/shell/imagefeatures.cpp
-    ${OS_ROOT}/shell/fetch.cpp
     ${OS_ROOT}/shell/iostatcmd.cpp
     # The HTTP client and everything on top of it, in every image: without Wi-Fi
     # a request goes through the bridge (shell/bridge.cpp) instead of lwIP.
@@ -446,7 +446,7 @@ if(RPC_COLD_SIZE AND CMAKE_BUILD_TYPE STREQUAL "Release")
         ${OS_ROOT}/core/linkreq.cpp ${OS_ROOT}/core/logring.cpp ${OS_ROOT}/core/joblist.cpp
         ${OS_ROOT}/core/scanlist.cpp ${OS_ROOT}/core/history.cpp ${OS_ROOT}/core/crashlog.cpp
         ${OS_ROOT}/core/btbank.c ${OS_ROOT}/core/path.cpp ${OS_ROOT}/core/fmt.cpp
-        ${OS_ROOT}/core/civil.cpp ${OS_ROOT}/core/scanint.cpp)
+        ${OS_ROOT}/core/civil.cpp ${OS_ROOT}/core/scanint.cpp ${OS_ROOT}/core/sysapps.cpp)
     set_source_files_properties(
         ${RPC_COLD_SHELL} ${RPC_COLD_LIBS} ${RPC_COLD_CORE}
         ${LFS_DIR}/lfs.c ${LFS_DIR}/lfs_util.c
@@ -1563,6 +1563,27 @@ rpc_add_app(oled)
 # The I2C scan behind `driver scan` (core/pnp.cpp, its table of chips): a package,
 # so the table is updated from the repository rather than with the firmware.
 rpc_add_app(pnp)
+
+# --- the system packages (core/sysapps.h, PACKAGES.md "System packages") -------
+#
+# Commands of the OS kept out of the firmware's slot: built here with the firmware,
+# versioned as this build (2.0.<count>, what `pkg list` shows and what `update
+# system` compares), published with each release under sys/<build>/<target>
+# (tools/release.py) and installed with it. The firmware knows their commands and
+# who may run them from core/sysapps.cpp; os/host/sysapps_test.cpp checks the two
+# agree.
+file(STRINGS ${OS_ROOT}/kernel/kernel.h _rpc_major REGEX "^#define RPC_OS_MAJOR ")
+file(STRINGS ${OS_ROOT}/kernel/kernel.h _rpc_minor REGEX "^#define RPC_OS_MINOR ")
+string(REGEX MATCH "\"([0-9]+)\"" _m "${_rpc_major}")
+set(_rpc_major ${CMAKE_MATCH_1})
+string(REGEX MATCH "\"([0-9]+)\"" _m "${_rpc_minor}")
+set(_rpc_minor ${CMAKE_MATCH_1})
+set(RPC_SYS_VER "${_rpc_major}.${_rpc_minor}.${RPC_GIT_COUNT}")
+set(RPC_SYSAPPS top fetch settings)
+foreach(_sys ${RPC_SYSAPPS})
+    rpc_add_app(${_sys} FLAGS "-DRPC_SYS_VER=\"${RPC_SYS_VER}\"")
+endforeach()
+file(WRITE ${CMAKE_BINARY_DIR}/sysapps.txt "${RPC_SYS_VER}\n${RPC_SYSAPPS}\n")
 # novad1 is the package task #93 exists for: 114 KB of read-only half, more than
 # the 89 KB largest free block a booted board has, so it cannot be loaded onto a
 # running device. Built PIC, that half is a position-independent blob for a flash
@@ -1643,15 +1664,28 @@ rpc_add_app(novad1 PIC)
 #     ./build.sh pico2_w --with devpkgs        (or --dev-packages)
 #
 
+# The emulator image (build.sh --emu) carries two of the system packages the same
+# way: the emulator has no network and no bridge to fetch them through, and its
+# suites (emu/tests) run fetch and top. Not settings, a full-screen panel no suite
+# drives: with it the Pico's image was 1 KB over its slot. On a board they come
+# from the release.
+set(RPC_STOCK_LIST "")
 if(RPC_DEV_PACKAGES)
     target_compile_definitions(rpcortex_v2 PRIVATE RPC_DEV_PACKAGES=1)
+    list(APPEND RPC_STOCK_LIST bench stress probe havoc)
+endif()
+if(RPC_CONSOLE_UART)
+    target_compile_definitions(rpcortex_v2 PRIVATE RPC_STOCK_SYSAPPS=1)
+    list(APPEND RPC_STOCK_LIST top fetch)
+endif()
+if(RPC_STOCK_LIST)
     # The board's own build of each: armv8m on an RP2350.
     if(RPC_NATIVE_TARGET STREQUAL armv6m)
         set(devdir ${CMAKE_BINARY_DIR}/apps)
     else()
         set(devdir ${CMAKE_BINARY_DIR}/apps/${RPC_NATIVE_TARGET})
     endif()
-    foreach(devpkg bench stress probe havoc)
+    foreach(devpkg ${RPC_STOCK_LIST})
         add_custom_command(
             OUTPUT ${CMAKE_BINARY_DIR}/stock_${devpkg}.cpp
             COMMAND ${CMAKE_COMMAND} -E env python3 ${OS_ROOT}/tools_bin2c.py

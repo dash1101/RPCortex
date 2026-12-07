@@ -190,6 +190,8 @@ nested ones included, so a nested `url` would replace the real one there.
   the header, the FPU registers kept per task). An armv8m build is therefore
   always 1.34 or later, and older firmware refuses it as too new.
 - 1.35 added `fw_swap_stats`.
+- 1.36 added the display and drivers (`fw_display_*`).
+- 1.37 added `fw_sys_info`, `fw_pkg_loaded` and `fw_key_get`, for the system packages.
 
 New calls are only ever added at the **end** of the export table. A package
 installed into a flash slot has each call's table position written into it, so
@@ -218,12 +220,62 @@ anything but an append would point existing packages at the wrong function.
 | Network | `fw_net_*`, `fw_http_get`, `fw_http_download`, `fw_tcp_*` | verified HTTPS; TCP servers, and from 1.33 outbound TCP/TLS, UDP and a tunnel (below) |
 | Shell | `fw_shell_run`, `fw_shell_run_detached`, `fw_line_read` | runs with the logged-in user's rights; never asks for a password (see below) |
 | System | `fw_time_get`/`set`, `fw_random*`, `fw_sha256`, `fw_unique_id`, `fw_board`, `fw_heap_*`, `fw_reboot` | |
+| Status (1.37) | `fw_sys_info`, `fw_pkg_loaded`, `fw_key_get` | the version, image, user, counts of commands, accounts and recommended actions, the governor's base clock, the package cache and whether output is a terminal; the loaded packages; one key without taking the screen |
 
 The C runtime the compiler assumes is exported too: integer division, 64-bit
 and soft float/double arithmetic, `memcpy`/`memset`/`memmove`/`memcmp`, the
 common `str*` functions and `snprintf`. There is **no** `operator new`, no
 `atoi`/`strtol` and no `sprintf`/`vsnprintf`; a package that needs to parse a
 number writes the few lines it takes.
+
+## System packages
+
+A system package is a command of the OS that lives in a package instead of the
+firmware's slot: `top`, `fetch` and `settings` today (`os/apps/<name>`). The slot has
+a fixed size on every board and every built-in costs some of it whether or not anybody
+runs it; a system package costs filesystem instead, and RAM only while it runs.
+
+- **Part of the OS.** Each is built with the firmware (`RPC_SYSAPPS` in
+  os/CMakeLists.txt), its version is the build's (`2.0.<build>`), and
+  `tools/release.py` publishes it with the release: `releases/sys/<build>/<target>.json`
+  (signed like `latest.json`) and `<target>/<name>.app` beside it, one directory per
+  build that a later release never overwrites. A board needs the packages of the build
+  it runs, not the newest: one built for a newer ABI minor is refused by older firmware.
+- **The firmware knows them without loading them.** `os/core/sysapps.cpp` lists each
+  command, its package, its help line and who may run it. At boot an installed system
+  package is not loaded to learn its commands; they are noted from the table, and the
+  package loads when one is typed. A package has no say in its own level, so the
+  table gives it: `settings` needs an admin as it did built in (`rpc_register_command`
+  applies the table's level and forms by name). `help` lists them under their own
+  topics and has their pages even when they are not installed (help_db.inc keeps their
+  records). `os/host/sysapps_test.cpp` checks every package registers exactly what the
+  table says.
+- **Installing.** `update system` shows where they stand; `sudo update system install
+  [name...]` fetches this build's list over Wi-Fi or through the bridge, checks its
+  signature and each package's SHA-256, and installs. `update install` downloads the
+  new build's into `/os/sys-<name>.new` before it restarts, and the new firmware
+  installs them at its first boot. A board that boots a build whose packages are
+  missing or from another build fetches them in the background once Wi-Fi is up
+  (quietly; the outcome is in `logdump`). It remembers a build the
+  release never published, so it does not ask again at every boot. `rpc flash`
+  (RPCortex Studio) runs `sudo update system install` through its bridge after a
+  flash when the board says some are missing, which covers a board with no radio.
+- **Offline.** With no network and no computer, a missing one says what it is and how
+  to get it; nothing a broken system needs is a system package (`update`, `pkg`,
+  `rpc`/link, `fscheck`, `diag` and the rest stay in the firmware). From a computer,
+  `rpc install` takes a `.app` from the release page or from `os/build_<board>/apps/`.
+- **Removable.** `sudo pkg remove fetch` (or `sudo features remove fetch`) removes it
+  and records that in `Sys.Removed`, so neither the boot fetch nor `update system
+  install` puts it back; `sudo features add fetch` or installing it by name does.
+- **Where packages cannot run** (the ESP32-S3), the same sources are compiled into the
+  firmware and registered as built-ins (`shell/sysapps_builtin.cpp`). The emulator
+  image (`build.sh --emu`), which has no network, carries them the way the development
+  packages ship (`shell/stock.cpp`).
+- **What can move.** A command can become one when it is not on the boot path, not
+  needed to recover a broken board, not called by another package through
+  `fw_shell_run` (a package cannot run another package's command: `logdump`, `pulse`,
+  `ntp`, `sysinfo` and `edit` are called that way), and needs nothing beyond the ABI,
+  or little enough that the new calls cost less than the command saves.
 
 ## Full-screen apps: rpc_tui.h
 

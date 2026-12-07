@@ -59,9 +59,10 @@ struct ModRow {
     FeatMask    needs;         // the firmware features it runs on
     uint8_t     can;
     int32_t     file, ram;         // the .app in the filesystem; RAM while it runs
+    uint8_t     sys;           // a system package: the release's, not the repository's
 };
 #define FT(...)
-#define FM(n, pk, al, ti, rq, cn, fl, rm) {n, pk, al, ti, rq, cn, fl, rm},
+#define FM(n, pk, al, ti, rq, cn, fl, rm, sy) {n, pk, al, ti, rq, cn, fl, rm, sy},
 static const ModRow kMods[] = {
 #include "featuretab.inc"
 };
@@ -89,8 +90,12 @@ static int module_change(const ModRow &m, bool add) {
     }
     if (add == module_installed(m)) { out_ok("Already %s.", add ? "installed" : "removed"); return 0; }
     char line[48];
-    snprintf(line, sizeof(line), "pkg %s %s", add ? "install" : "remove", m.pkg);
-    out_info("A module (the %s package): no restart.", m.pkg);
+    // A system package comes from this build's release (core/sysapps.h); any
+    // other module from the package repository. Removing either is `pkg remove`,
+    // which remembers a system package was removed on purpose.
+    if (m.sys && add) snprintf(line, sizeof(line), "update system install %s", m.pkg);
+    else              snprintf(line, sizeof(line), "pkg %s %s", add ? "install" : "remove", m.pkg);
+    out_info("A module (the %s package%s): no restart.", m.pkg, m.sys ? ", part of the OS" : "");
     return shell_run_line_now(line);
 }
 
@@ -143,7 +148,9 @@ static void list_features(void) {
                   C_RESET, f, m, r.title, !r.fits && !r.in ? " (too big here)" : "");
     }
     for (const ModRow &m : kMods) {
-        if (!RPC_FEATURE_SWITCH || !m.can) continue;
+        // The system packages on every board; the others where the board switches
+        // images itself, as before.
+        if (!m.can || (!RPC_FEATURE_SWITCH && !m.sys)) continue;
         bool on = module_installed(m);
         char f[12], r[12];
         kb(f, sizeof(f), m.file);
@@ -298,6 +305,11 @@ static int cmd_features(int argc, char **argv) {
         else name = argv[k];
     }
     if (!strcmp(sub, "list")) { list_features(); return 0; }
+    // A system package is added and removed the same way on every board.
+    if ((!strcmp(sub, "add") || !strcmp(sub, "remove")) && name) {
+        const ModRow *m = find_module(name);
+        if (m && m->sys && m->can) return module_change(*m, sub[0] == 'a');
+    }
     if (!RPC_FEATURE_SWITCH) {
         // The RP2040 boards change images from a computer (docs/FEATURES.md).
         if (!strcmp(sub, "help")) { help_usage("features"); return 0; }

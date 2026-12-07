@@ -26,6 +26,11 @@ WHAT IT WRITES
                            latest.json keeps only the standard images and LATEST_VARIANTS,
                            because firmware already released reads 4 KB of it at most
   releases/*.bin, *.uf2    the images that manifest points at
+  releases/sys/<build>/<target>.json (and .sig), and <target>/<name>.app beside it
+                           the system packages of this build (os/core/sysapps.h): commands of
+                           the OS kept out of the firmware, one list per build and processor,
+                           because a board fetches the ones of the build it RUNS. Never
+                           overwritten by a later release
   releases/stable.json     a milestone only (no -beta/-rc label): the stable channel's
                            manifest and .sig, its images copied to releases/stable/
   releases/releases.json   the history the websites read (one entry per release)
@@ -140,14 +145,56 @@ def images_manifest(board, ota, modules=()):
     return {"name": "RPCortex images for %s" % board, "format": 2, "maintainer": "dash1101", "packages": pk}
 
 
+# The processors packages are built for (PACKAGES.md), and the board whose build
+# directory each is taken from. Every board of one processor builds them byte for
+# byte the same; cut checks that.
+SYS_TARGETS = {"armv6m": ("pico", "pico_w"), "armv8m": ("pico2_w", "pico2")}
+
+
+def sys_app_path(board, target, name, root=None):
+    """Where a board's build put one system package for `target`."""
+    root = root or ROOT
+    sub = () if target == "armv6m" else (target,)
+    return os.path.join(root, "os", "build_%s" % board, "apps", *sub, name + ".app")
+
+
+def sys_read_list(board, root=None):
+    """(version, [names]) of the system packages a board's build made: the build
+    directory's sysapps.txt (os/CMakeLists.txt writes it at configure)."""
+    path = os.path.join(root or ROOT, "os", "build_%s" % board, "sysapps.txt")
+    with open(path) as fh:
+        lines = fh.read().split("\n")
+    return lines[0].strip(), [n for n in lines[1].strip().split(";") if n]
+
+
+def sys_url(ver, target, name):
+    return RAW + "sys/%s/%s/%s.app" % (ver, target, name)
+
+
+def sys_manifest(ver, target, apps):
+    """One build's system packages for one processor, as firmware reads a list
+    (update_system_run in os/shell/update_net.cpp): kind "system", every entry
+    this build's version, each with its checksum. `apps` is [(name, bytes)]."""
+    pk = [{"name": n, "ver": ver, "kind": "system", "arch": target, "author": "dash1101",
+           "size": len(data), "sha256": hashlib.sha256(data).hexdigest(), "url": sys_url(ver, target, n)}
+          for n, data in apps]
+    return {"name": "RPCortex %s system packages (%s)" % (ver, target), "format": 2,
+            "maintainer": "dash1101", "packages": pk}
+
+
 def manifest_text(m):
     return json.dumps(m, indent=2)
 
 
-def check_sizes(latest, lists):
+def check_sizes(latest, lists, sys_lists=None):
     """What firmware in the field reads of latest.json, and new firmware of a board's
-    list. Anything over is refused by the boards, so it is refused here first."""
+    list or a build's system packages. Anything over is refused by the boards, so it
+    is refused here first."""
     problems = []
+    for target, m in sorted((sys_lists or {}).items()):
+        n = len(manifest_text(m).encode())
+        if n > IMAGES_MAX:
+            problems.append("sys/%s.json would be %d bytes; firmware reads at most %d" % (target, n, IMAGES_MAX))
     n = len(manifest_text(latest).encode())
     if n > MANIFEST_MAX:
         problems.append("latest.json would be %d bytes; firmware already released reads at most %d. "
@@ -584,8 +631,40 @@ def cmd_cut(a):
                     "url": RAW + stem + ".bin"})
     latest_ota = latest_entries(ota)
     lists = {b: images_manifest(b, ota) for b in BOARDS}
+
+    # 2b. the system packages (os/core/sysapps.h): this build's, per processor, from
+    # the build directories the images were just made in.
+    sys_ver = comparable(v, build)
+    sys_apps = {}
+    for target, boards in SYS_TARGETS.items():
+        got = None
+        for b in boards:
+            try:
+                ver, names = sys_read_list(b)
+            except OSError:
+                continue
+            if ver != sys_ver:
+                if dry and not a.skip_build:
+                    continue
+                raise SystemExit("os/build_%s made the system packages of %s, not %s; rebuild it" % (b, ver, sys_ver))
+            apps = []
+            for n in names:
+                path = sys_app_path(b, target, n)
+                if not os.path.exists(path):
+                    raise SystemExit("os/build_%s has no %s build of the system package %s" % (b, target, n))
+                apps.append((n, open(path, "rb").read()))
+            if got is None:
+                got = apps
+            elif got != apps:
+                raise SystemExit("the %s system packages built for %s differ from %s's" % (target, b, boards[0]))
+        if got is not None:
+            sys_apps[target] = got
+        elif not (dry and not a.skip_build):
+            raise SystemExit("no build made the %s system packages" % target)
+    sys_lists = {t: sys_manifest(sys_ver, t, apps) for t, apps in sys_apps.items()}
+
     problems = check_sizes({"name": "RPCortex releases", "format": 2, "maintainer": "dash1101",
-                            "packages": latest_ota}, lists)
+                            "packages": latest_ota}, lists, sys_lists)
     if problems:
         raise SystemExit("not ready:\n  " + "\n  ".join(problems))
     plan("write releases/latest.json and the %d images it points at" % len(latest_ota), dry)
@@ -593,6 +672,9 @@ def cmd_cut(a):
     for b in BOARDS:
         plan("write and sign releases/images-%s.json: %s" %
              (b, ", ".join(e["name"] for e in lists[b]["packages"])), dry)
+    for target in sorted(sys_lists):
+        plan("write and sign releases/sys/%s/%s.json: %s" %
+             (sys_ver, target, ", ".join("%s (%d B)" % (e["name"], e["size"]) for e in sys_lists[target]["packages"])), dry)
     milestone = not v["suffix"]
     if milestone:
         plan("a milestone: also releases/stable.json, signed, and its images in releases/stable/", dry)
@@ -637,6 +719,13 @@ def cmd_cut(a):
         dst = os.path.join(outdir, x["file"])
         open(dst, "wb").write(open(x["_src"], "rb").read())
         sums.append("%s  %s" % (x["sha256"], x["file"]))
+    # The system packages on the GitHub release too, for a computer to install
+    # from (rpc install), with their checksums in SHA256SUMS.
+    for target, apps in sorted(sys_apps.items()):
+        for n, data in apps:
+            name = "rpcortex-%s-sys-%s-%s.app" % (tag, target, n)
+            open(os.path.join(outdir, name), "wb").write(data)
+            sums.append("%s  %s" % (hashlib.sha256(data).hexdigest(), name))
     open(os.path.join(outdir, "SHA256SUMS"), "w").write("\n".join(sums) + "\n")
     for b, var in targets():
         # A variant only in its board's list is downloaded over the air as its .bin;
@@ -654,6 +743,16 @@ def cmd_cut(a):
     for b in BOARDS:
         path = os.path.join(RELEASES, "images-%s.json" % b)
         open(path, "w").write(manifest_text(lists[b]))
+        open(path + ".sig", "w").write(sign_file(path))
+    # Each build's own directory, never overwritten: a board on this build fetches
+    # these after later releases have come and gone.
+    for target, apps in sorted(sys_apps.items()):
+        d = os.path.join(RELEASES, "sys", sys_ver)
+        os.makedirs(os.path.join(d, target), exist_ok=True)
+        for n, data in apps:
+            open(os.path.join(d, target, n + ".app"), "wb").write(data)
+        path = os.path.join(d, target + ".json")
+        open(path, "w").write(manifest_text(sys_lists[target]))
         open(path + ".sig", "w").write(sign_file(path))
     if milestone:
         # The stable channel's list. Its images are copies under stable/, because

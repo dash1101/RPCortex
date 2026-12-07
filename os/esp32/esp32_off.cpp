@@ -139,3 +139,8 @@ extern "C" bool mpu_report(unsigned, MpuReport *out) {
     if (out) memset(out, 0, sizeof(*out));
     return false;
 }
+
+// What powers the board: not known here (fetch's Power row says so). On a Pico it
+// is api.cpp's, read from VBUS; the system packages built into this firmware
+// (shell/sysapps_builtin.cpp) call it directly.
+extern "C" int fw_power_source(void) { return 0; }   // FW_POWER_UNKNOWN

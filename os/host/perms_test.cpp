@@ -126,9 +126,11 @@ int main(void) {
         ck(lv(LEVEL_USER, FORMS_SWAP, l) == LEVEL_SYSTEM, l);
 
     // --- update ----------------------------------------------------------------------
-    for (const char *l : {"update", "update check", "update rollback", "update revert", "update channel"})
+    for (const char *l : {"update", "update check", "update rollback", "update revert", "update channel",
+                          "update system"})
         ck(lv(LEVEL_ADMIN, FORMS_UPDATE, l) == LEVEL_ADMIN, l);
-    for (const char *l : {"update install", "update install --force", "update online",
+    for (const char *l : {"update system install", "update system install top", "update system frob",
+                          "update install", "update install --force", "update online",
                           "update from-file /tmp/x.bin", "update rollback --now", "update channel stable",
                           "update rollback --save", "update rollback --forget", "update anything"})
         ck(lv(LEVEL_ADMIN, FORMS_UPDATE, l) == LEVEL_SYSTEM, l);

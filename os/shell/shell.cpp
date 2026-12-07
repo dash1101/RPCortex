@@ -5,6 +5,8 @@
 // existed to manage Python modules. A line is split into argv, the first token
 // is looked up in the registry, and the command runs. That is the whole engine.
 
+#include "sysapps.h"
+bool sysapps_explain(const char *cmd);   // sysapps.cpp
 #include "tips.h"
 #include "shell.h"
 #include "sha256.h"
@@ -66,13 +68,12 @@ void lora_register(void);
 void http_register(void);
 void net_autoconnect_report(void);
 void diag_register(void);
-void settings_register(void);
 void editor_register(void);
 void rps_register(void);
 void update_register(void);
 void update_report_boot(void);
 void netapps_register(void);
-void fetch_register(void);
+void sysapps_register(void);
 void ps_register(void);
 void log_register(void);
 void usbdrive_register(void);
@@ -769,7 +770,7 @@ void shell_register_builtins(void) {
     lora_register();        // SX1276 LoRa radio
     netapps_register();     // ping / nslookup / ntp
     http_register();        // wget
-    fetch_register();       // fetch / neofetch
+    sysapps_register();     // the system packages' aliases (top, fetch, settings: core/sysapps.h)
     iostat_register();      // iostat — how busy the storage is
     tabs_register();        // tabs — several shells in one terminal
     ps_register();          // ps / kill — the task manager
@@ -782,7 +783,6 @@ void shell_register_builtins(void) {
     jobs_register();        // startup / task / service / watch
     fsinit_register();      // fscheck
     diag_register();        // diag / compat / inputstat / regreset / pkgdisable / pkgenable
-    settings_register();    // settings — the TUI panel
     editor_register();      // edit / nano / vi
     rps_register();         // script — .rps files
     link_register();        // link — framed mode for host tools (LINK.md)
@@ -903,7 +903,10 @@ static int run_one(char *seg, bool *sudo_ran) {
     if (c && c->owner && !apps_use_begin(c->owner, demand.pkg, sizeof(demand.pkg)))
         c = nullptr;           // unloaded since the lookup: load it again below
     if (!c) {
-        int dl = apps_demand_load(argv[0], demand.pkg, sizeof(demand.pkg));
+        // By the name the command registers under: `neofetch` is an alias of
+        // fetch, whose package is noted under "fetch".
+        const char *dn = cmd_alias_target(argv[0]);
+        int dl = apps_demand_load(dn ? dn : argv[0], demand.pkg, sizeof(demand.pkg));
         if (dl < 0) return 1;            // said why already
         if (dl > 0) c = cmd_resolve_copy(argv[0], &ref) ? &ref.cmd : nullptr;
     }
@@ -924,16 +927,22 @@ static int run_one(char *seg, bool *sudo_ran) {
                 return r;
             }
         }
+        // A command of the OS that lives in a system package which is not here:
+        // which package, and how to have it back (core/sysapps.h).
+        const char *an = cmd_alias_target(argv[0]);
+        if (sysapps_explain(an ? an : argv[0])) return 1;
         out_err("'%s' is not a command or executable file.", argv[0]);
         help_suggest(argv[0]);           // "Did you mean swap?", when one is close
         return 1;
     }
 
     // Who may run it, with these arguments, and whether that takes sudo. A
-    // package's command has no say in its own level: only the built-ins carry
-    // one, so a package cannot mark itself as anything.
+    // package's command has no say in its own level: the built-ins carry one, and
+    // a package's comes from the firmware's table of system commands by name
+    // (rpc_register_command, core/sysapps.h) or is the default. A package cannot
+    // mark itself as anything.
     bool elevated = false;
-    if (!sudo_gate(c->level, c->owner ? FORMS_NONE : c->forms, argc, argv, prefixed, &elevated))
+    if (!sudo_gate(c->level, c->forms, argc, argv, prefixed, &elevated))
         return 1;
     // A redirect after a sudo'd command is that command's output going where it
     // was asked to: run_segment writes it with the same sudo.

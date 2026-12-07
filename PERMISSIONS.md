@@ -43,7 +43,7 @@ device ask every time, and the everyday ones (reading, Wi-Fi, a restart) do not.
 | `pkg` | | `list`, `search`, `info`, `update` (the list only), `repo`, `certs` | `install`, `remove`, `upgrade`, `repo add`/`remove`, `certs install` |
 | `stock` | `list` | | installing a built-in package |
 | `run` | a script; a package on a Pico 2 or Pico 2 W | | a package on a Pico or Pico W, where packages run with the OS's own privileges |
-| `update` | | `check`, `rollback` (what is saved) | `install`, `from-file`, `rollback --now`, `--save`, `--forget` |
+| `update` | | `check`, `rollback` (what is saved), `system` (where the system packages stand) | `install`, `from-file`, `rollback --now`, `--save`, `--forget`, `system install` |
 | `features` | the list, `available` | | `add`, `remove` (another firmware image, at the next reboot; or a module's package), `cancel` |
 | `driver` | `list`, `info` | `scan` (it drives the pins it is given) | `install`, `remove`, `use` (started at every boot) |
 | `ssh` | the client, `keygen`, `pubkey`, `server status`, `server fingerprint` | | `server on`, `off`, `port`, `rekey` |
@@ -65,6 +65,11 @@ Everything else is as it was. `reboot`, `wifi`, `radio`, `date`, `pulse`, `bt`,
 `settings`, `unload`, `pkgdisable`, `pkgenable`, `fscheck`, `alias` and the rest of
 the admin commands need an admin and no sudo; `ls`, `cat`, `ps` and the rest need
 nobody in particular.
+
+The system packages (`top`, `fetch`, `settings`: PACKAGES.md, "System packages") keep
+the levels they had built in. A package cannot give its command a level, so the
+firmware's table of system commands (os/core/sysapps.cpp) does, by name, whoever
+registers it: `settings` needs an admin whether it is built in or a package.
 
 A few that might look as if they belong in the last column, and why they do not:
 

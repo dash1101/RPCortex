@@ -218,6 +218,27 @@ int fw_swap_stats(FwSwapStats *out, uint32_t size) {
     return (int)size;
 }
 void     fw_progress(const char *) {}
+// API 1.37: a standard image, run by root at a terminal, nothing else loaded.
+int fw_sys_info(FwSysInfo *out, uint32_t size) {
+    if (!out) return -1;
+    FwSysInfo s;
+    memset(&s, 0, sizeof(s));
+    s.size = sizeof(s);
+    snprintf(s.os, sizeof(s.os), "v2.0.0-host");
+    snprintf(s.codename, sizeof(s.codename), "Vela II");
+    snprintf(s.image, sizeof(s.image), "standard");
+    snprintf(s.user, sizeof(s.user), "root");
+    s.uptime_s = fw_millis() / 1000;
+    s.commands = 100;
+    s.users = 1;
+    s.base_mhz = 150;
+    s.screen = 1;
+    if (size > sizeof(s)) size = sizeof(s);
+    memcpy(out, &s, size);
+    return (int)size;
+}
+int fw_pkg_loaded(FwPkgInfo *, int) { return 0; }
+int fw_key_get(void) { return -1; }
 
 int rpc_register_command(const char *, const char *, int (*)(int, char **)) { return 0; }
 

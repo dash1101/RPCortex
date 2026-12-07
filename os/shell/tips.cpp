@@ -57,11 +57,16 @@ static void gather(AdviceFacts *f) {
         f->boot_clock_mhz = (unsigned)atoi(reg_get("Hardware.Boot_Clock", "0"));
 }
 
+// The list on the heap, not the stack: it is 2 KB, and this is also asked from a
+// package's 3 KB stack (fw_sys_info, for `settings`).
 unsigned tips_count(void) {
     AdviceFacts f;
     gather(&f);
-    Advice a[ADVICE_MAX];
-    return advice_build(&f, reg_get(DISMISS_KEY, ""), a);
+    Advice *a = (Advice *)malloc(sizeof(Advice) * ADVICE_MAX);
+    if (!a) return 0;
+    unsigned n = advice_build(&f, reg_get(DISMISS_KEY, ""), a);
+    free(a);
+    return n;
 }
 
 void tips_login_line(void) {

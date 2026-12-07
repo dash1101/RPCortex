@@ -128,6 +128,9 @@ Guidelines for an entry:
    - checks each image was built as this version and build,
    - writes `releases/latest.json` and the images it points at, which is what `update install` reads,
    - signs `latest.json` and writes `releases/latest.json.sig` beside it (Signing, below),
+   - writes this build's system packages and their signed lists, `releases/sys/<build>/<target>.json`
+     and `.app` files beside them (PACKAGES.md, "System packages"); a later release leaves them in place,
+     because a board fetches the ones of the build it runs,
    - writes versioned copies and `SHA256SUMS` for the GitHub release,
    - turns Unreleased into a dated section of `CHANGELOG.md` and adds a fresh one,
    - adds the release to `releases/releases.json`, which the websites read,

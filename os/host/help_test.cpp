@@ -16,6 +16,7 @@
 // terminal would get, the "[:] " tags included.
 
 #include "../shell/help.cpp"
+#include "sysapps.h"
 
 #include <ctype.h>
 #include <stdlib.h>
@@ -44,11 +45,22 @@ static const Demand kDemand[] = {
     {"wasm",   "run WebAssembly apps (wasm run|check|info|list)", "wasm"},
     {"hello",  "a WebAssembly app", "wasm"},
 };
+// Then the system packages' commands, as the device notes them at boot from the
+// firmware's table when their packages are installed (core/sysapps.h).
 bool apps_demand_at(uint32_t i, const char **cmd, const char **help, const char **pkg) {
-    if (i >= sizeof(kDemand) / sizeof(kDemand[0])) return false;
-    if (cmd)  *cmd = kDemand[i].cmd;
-    if (help) *help = kDemand[i].help;
-    if (pkg)  *pkg = kDemand[i].pkg;
+    uint32_t nd = sizeof(kDemand) / sizeof(kDemand[0]), ns = 0;
+    const SysCmd *s = sysapps_table(&ns);
+    if (i < nd) {
+        if (cmd)  *cmd = kDemand[i].cmd;
+        if (help) *help = kDemand[i].help;
+        if (pkg)  *pkg = kDemand[i].pkg;
+        return true;
+    }
+    i -= nd;
+    if (i >= ns) return false;
+    if (cmd)  *cmd = s[i].cmd;
+    if (help) *help = s[i].help;
+    if (pkg)  *pkg = s[i].pkg;
     return true;
 }
 
@@ -320,14 +332,15 @@ int main(int argc, char **argv) {
         std::string name(n.p, n.n);
         bool pend = false;
         for (const char *q : pending) pend |= name == q;
-        ck(pend || cmd_find(name.c_str()), "help.cpp's record '" + name + "' is a command the shell registers");
+        ck(pend || cmd_find(name.c_str()) || sysapps_cmd(name.c_str()),
+           "help.cpp's record '" + name + "' is a command the shell registers, or a system package's");
         Field see = field(p, F_SEE);
         std::string s(see.p, see.n);
         for (size_t a = 0; a < s.size(); ) {
             size_t e = s.find(' ', a);
             if (e == std::string::npos) e = s.size();
             std::string w = s.substr(a, e - a);
-            bool okw = w.empty() || cmd_find(w.c_str());
+            bool okw = w.empty() || cmd_find(w.c_str()) || sysapps_cmd(w.c_str());
             for (const char *q : pending) okw |= w == q;
             ck(okw, "'" + name + "' sees also '" + w + "', which is a command");
             a = e + 1;
@@ -338,6 +351,27 @@ int main(int argc, char **argv) {
         p = strchr(p, '\x1e');
         if (!p) break;
         p++;
+    }
+
+    // --- the system packages' commands (core/sysapps.h) ---------------------------
+    {
+        uint32_t ns = 0;
+        const SysCmd *s = sysapps_table(&ns);
+        for (uint32_t i = 0; i < ns; i++) {
+            const char *rec = rec_find(s[i].cmd);
+            ck(rec != nullptr, std::string(s[i].cmd) + " (a system package's) has a record in kDb");
+            std::string pg = run((std::string("help ") + s[i].cmd).c_str());
+            ck(fits("help", pg), std::string("help ") + s[i].cmd + " fits 80 columns");
+            ck(has(pg, (std::string("system package '") + s[i].pkg + "'").c_str()),
+               std::string("help ") + s[i].cmd + " says which system package it is in");
+            ck(has(pg, "Topic: "), std::string("help ") + s[i].cmd + " names its topic");
+        }
+        ck(row_index(run("help tasks"), "top") >= 0, "help tasks lists top, under its own topic");
+        ck(row_index(run("help system"), "settings") >= 0, "help system lists settings");
+        ck(has(run("help settings"), "Admin accounts only"), "settings' page says it is an admin's, from the table");
+        ck(!has(run("help apps"), "(top)") && !has(run("help apps"), "From packages (each loads when used):\n  top"),
+           "the system commands are not listed again as packages'");
+        ck(has(run("help neofetch"), "'neofetch' is another name for fetch"), "an alias of one reaches its page");
     }
 
     // --- the overview fits one 80x24 screen -------------------------------------

@@ -85,6 +85,7 @@ static CmdLevel lv_update(int argc, char **argv, const char *) {
     if (argc < 2 || is(argv[1], "check")) return LEVEL_USER;
     if ((is(argv[1], "rollback") || is(argv[1], "revert")) && argc < 3) return LEVEL_USER;
     if (is(argv[1], "channel") && argc < 3) return LEVEL_USER;      // reading it
+    if (is(argv[1], "system") && argc < 3) return LEVEL_USER;       // where they stand
     return LEVEL_SYSTEM;
 }
 
@@ -185,7 +186,7 @@ struct FormsRule {
 static const FormsRule kForms[FORMS_COUNT] = {
     /* NONE     */ { nullptr, 1, nullptr },
     /* PKG      */ { lv_pkg, 2, "install, remove, upgrade, repo add|remove, certs install" },
-    /* UPDATE   */ { lv_update, 2, "install, from-file, rollback --now|--save|--forget" },
+    /* UPDATE   */ { lv_update, 2, "install, from-file, rollback --now|--save|--forget, system install" },
     /* SSH      */ { lv_ssh, 3, "server on|off|port|rekey" },
     /* STARTUP  */ { lv_list_only, 2, "add, remove, clear, run" },
     /* TASK     */ { lv_list_only, 2, "add, remove, clear, start, stop, reload" },

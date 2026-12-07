@@ -1447,6 +1447,23 @@ LoadedApp *apps_store_for_use_test(const LoadedApp *app) {
     return a;
 }
 
+// One command of an installed package that has not been loaded, noted from
+// somewhere other than the package: the firmware's table of system packages
+// (core/sysapps.h), at boot, instead of loading each to ask. Its first load notes
+// what it really registers in place of this (demand_note). False when the table
+// is full or the name is noted already.
+bool apps_demand_add(const char *cmd, const char *help, const char *pkg) {
+    if (!cmd || !pkg) return false;
+    LockGuard held(&g_demand_lock);
+    for (uint32_t i = 0; i < g_demand_n; i++)
+        if (g_demand[i] && !strcmp(g_demand[i]->cmd, cmd)) return false;
+    if (g_demand_n >= DEMAND_MAX) return false;
+    DemandCmd *d = demand_make(cmd, help ? help : "", pkg);
+    if (!d) return false;
+    g_demand[g_demand_n++] = d;
+    return true;
+}
+
 // The package is gone from the device (pkg remove): its commands are no longer
 // something typing can bring back.
 void apps_demand_forget(const char *pkg) {

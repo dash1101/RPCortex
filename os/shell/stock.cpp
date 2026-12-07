@@ -31,6 +31,14 @@ struct StockPkg { const char *name; const unsigned char *data; const unsigned in
 // Built with RPC_DEV_PACKAGES off, none of this exists and the table is empty.
 // That is the whole switch: shipping the OS should not mean picking them back
 // out of the build by hand.
+#ifndef RPC_DEV_PACKAGES
+#define RPC_DEV_PACKAGES 0
+#endif
+// Two of the system packages (core/sysapps.h), in the emulator's image only: it has
+// no network or bridge to fetch them through (os/CMakeLists.txt).
+#ifndef RPC_STOCK_SYSAPPS
+#define RPC_STOCK_SYSAPPS 0
+#endif
 #if RPC_DEV_PACKAGES
 extern "C" const unsigned char stock_stress_data[];
 extern "C" const unsigned int  stock_stress_len;
@@ -40,19 +48,33 @@ extern "C" const unsigned char stock_probe_data[];
 extern "C" const unsigned int  stock_probe_len;
 extern "C" const unsigned char stock_havoc_data[];
 extern "C" const unsigned int  stock_havoc_len;
+#endif
+#if RPC_STOCK_SYSAPPS
+extern "C" const unsigned char stock_top_data[];
+extern "C" const unsigned int  stock_top_len;
+extern "C" const unsigned char stock_fetch_data[];
+extern "C" const unsigned int  stock_fetch_len;
+#endif
 
+#if RPC_DEV_PACKAGES || RPC_STOCK_SYSAPPS
 static const StockPkg kStock[] = {
+#if RPC_DEV_PACKAGES
     {"stress", stock_stress_data, &stock_stress_len},
     {"bench",  stock_bench_data,  &stock_bench_len},
     {"probe",  stock_probe_data,  &stock_probe_len},
     {"havoc",  stock_havoc_data,  &stock_havoc_len},
+#endif
+#if RPC_STOCK_SYSAPPS
+    {"top",      stock_top_data,      &stock_top_len},
+    {"fetch",    stock_fetch_data,    &stock_fetch_len},
+#endif
 };
 #else
 // An empty array is not valid C++, and a table of one null entry would be
 // walked. A count of zero with no array is the honest shape.
 static const StockPkg *const kStock = nullptr;
 #endif
-#if RPC_DEV_PACKAGES
+#if RPC_DEV_PACKAGES || RPC_STOCK_SYSAPPS
   #define N_STOCK (sizeof(kStock) / sizeof(kStock[0]))
 #else
   #define N_STOCK 0u

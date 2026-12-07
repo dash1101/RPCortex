@@ -21,6 +21,7 @@
 #include "pkgslot.h"   // pkgslot_crc32, for the ABI-table identity a slot records
 #include "kernel.h"
 #include "command.h"
+#include "sysapps.h"
 #include "task.h"
 #include "ptrcheck.h"
 #include "storage.h"
@@ -216,6 +217,19 @@ extern "C" void fw_log(int level, const char *msg) {
 extern "C" int rpc_register_command(const char *name, const char *help,
                                     RpcCommandFn fn) {
     Command c{name, help ? help : "", (CommandFn)fn, task_shell()->app_owner};
+    // A package says nothing about who may run its command. A system command
+    // (core/sysapps.h) keeps the level it had built in, whoever registers it:
+    // the firmware's table says so by name, and only ever asks for more.
+    if (const SysCmd *s = name && ok_s(name) ? sysapps_cmd(name) : nullptr) {
+        // And the name is its package's. htop registers `top` as another name for
+        // itself, which the built-in top always refused by being there first; with
+        // top a package that is not loaded, htop would take it, and typing top
+        // opened a full screen (or, through rpc exec, waited on one for ever).
+        const char *app = task_shell()->app;
+        if (app && strcmp(app, s->pkg) != 0) return 0;
+        c.level = (CmdLevel)s->level;
+        c.forms = s->forms;
+    }
     return cmd_register(&c) ? 1 : 0;
 }
 
@@ -2397,6 +2411,10 @@ static const ApiSymbol kSymbols[] = {
     SYM(fw_display_attach),
     SYM(fw_display_wait),
     SYM(fw_display_detach),
+    // 1.37
+    SYM(fw_sys_info),
+    SYM(fw_pkg_loaded),
+    SYM(fw_key_get),
 };
 static const uint32_t kSymbolCount = sizeof(kSymbols) / sizeof(kSymbols[0]);
 
@@ -2454,6 +2472,65 @@ uint32_t api_addr_at(uint32_t index) {
 // here rather than in the package so the diffing renderer has something stable
 // to compare against, and so a package that crashes mid-draw cannot leave the
 // terminal in a state nothing can recover.
+
+// --- API 1.37: what the system packages read (top, fetch, settings) -----------
+//
+// The three commands were built into the shell, reading these straight out of the
+// firmware; as packages they ask here. Each is a copy taken at the moment of
+// asking, like fw_swap_stats, and the struct carries its size so later firmware
+// can add to the end.
+#include "imagefeatures.h"
+#include "session.h"
+#include "users.h"
+#include "tips.h"
+#include "apps.h"
+
+extern "C" int fw_sys_info(FwSysInfo *out, uint32_t size) {
+    task_alive();
+    if (!size) return 0;
+    if (size > sizeof(FwSysInfo)) size = sizeof(FwSysInfo);
+    if (!ok_w(out, size)) return -1;
+    FwSysInfo s;
+    memset(&s, 0, sizeof(s));
+    s.size = sizeof(s);
+    snprintf(s.os, sizeof(s.os), "%s", RPC_OS_VERSION);
+    snprintf(s.codename, sizeof(s.codename), "%s", RPC_OS_CODENAME);
+    snprintf(s.image, sizeof(s.image), "%s", features_standard() ? "standard" : features_variant());
+    snprintf(s.user, sizeof(s.user), "%s", session_user());
+    s.uptime_s = (uint32_t)(time_us_64() / 1000000ull);
+    s.commands = cmd_count();
+    s.users = users_count();
+    GovStatus g;
+    governor_status(&g);
+    s.base_mhz = g.base_mhz;
+    s.tips = tips_count();
+    uint32_t cn = 0;
+    s.cached = apps_cache_bytes(&cn);
+    s.screen = out_to_screen() ? 1 : 0;
+    memcpy(out, &s, size);
+    return (int)size;
+}
+
+extern "C" int fw_pkg_loaded(FwPkgInfo *out, int max) {
+    task_alive();
+    if (max <= 0) return 0;
+    if (!ok_w(out, (uint32_t)max * sizeof(FwPkgInfo))) return -1;
+    int n = 0;
+    const char *name; uint32_t bytes; bool in_use;
+    for (uint32_t i = 0; n < max && apps_loaded_at(i, &name, &bytes, &in_use); i++) {
+        memset(&out[n], 0, sizeof(out[n]));
+        snprintf(out[n].name, sizeof(out[n].name), "%s", name);
+        out[n].bytes = bytes;
+        out[n].in_use = in_use ? 1 : 0;
+        n++;
+    }
+    return n;
+}
+
+extern "C" int fw_key_get(void) {
+    task_alive();
+    return intr_getkey();
+}
 
 #include "tui.h"
 #include "tuiterm.h"

@@ -111,6 +111,7 @@ declare -A SRC=(
     [lineedit_test]="$CORE/lineedit.cpp $CORE/interrupt.cpp $CORE/task.cpp $CORE/latency.cpp $CORE/blackbox.cpp host_task_stub.cpp"
     [fmt_test]="$CORE/fmt.cpp $CORE/civil.cpp"
     [civil_test]="$CORE/civil.cpp"
+    [sysapps_test]="$CORE/sysapps.cpp"
     [scanint_test]="$CORE/scanint.cpp"
     [blackbox_test]="$CORE/blackbox.cpp"
     [logring_test]="$CORE/logring.cpp $CORE/task.cpp $CORE/latency.cpp $CORE/blackbox.cpp host_task_stub.cpp"
@@ -321,7 +322,7 @@ SRC[perms_test]="$CORE/perms.cpp $CORE/users.cpp $CORE/sha256.cpp $CORE/lock.cpp
 # help: every command the shell's sources register has a topic, search words and
 # a description, every page fits 80 columns, and search finds swap for "paging".
 # shell/help.cpp is included by the test; the nodetail run is the RP2040 build.
-HELP_SRC="$SHELL_DIR/command.cpp $CORE/perms.cpp $CORE/users.cpp $CORE/sha256.cpp $CORE/out.cpp $CORE/logring.cpp $CORE/lock.cpp $CORE/task.cpp $CORE/latency.cpp $CORE/blackbox.cpp host_task_stub.cpp host_sandbox_stub.cpp"
+HELP_SRC="$SHELL_DIR/command.cpp $CORE/sysapps.cpp $CORE/perms.cpp $CORE/users.cpp $CORE/sha256.cpp $CORE/out.cpp $CORE/logring.cpp $CORE/lock.cpp $CORE/task.cpp $CORE/latency.cpp $CORE/blackbox.cpp host_task_stub.cpp host_sandbox_stub.cpp"
 SRC[help_test]="$HELP_SRC"
 SRC[help_nodetail_test]="$HELP_SRC"
 # sudo end to end: the gate, the password, the grace, who can be asked (the

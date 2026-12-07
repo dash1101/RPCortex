@@ -108,8 +108,13 @@ H("update", "s", "upgrade os release new version rollback ota",
   "update install --variant <name>\tanother image for this board\n"
   "update from-file <path> [--yes]\tapply an image already here\n"
   "update rollback\tgo back to the previous firmware\n"
-  "update channel [stable|rolling|default]\tmilestones only, or every build",
-  "", "update check\nsudo update install\nsudo update channel stable", "ver features")
+  "update channel [stable|rolling|default]\tmilestones only, or every build\n"
+  "update system\tthe system packages: top, fetch, settings\n"
+  "update system install [name] [--unsigned]\tinstall this build's",
+  "System packages are commands of the OS kept out of the firmware: each release "
+  "publishes them, and they install with it.",
+  "update check\nsudo update install\nsudo update channel stable\nsudo update system install",
+  "ver features")
 H("display", "s", "screen oled panel",
   "display\tthe driver and what it shows\n"
   "display console on|off\tthe console on it\n"
@@ -144,8 +149,8 @@ H("ps", "t", "processes top stalls hangs latency slow", "ps [-l]\t-l: where each
 H("top", "t", "taskmgr task manager monitor memory usage live processes",
   "top\tevery 2 s until Ctrl+C\ntop <secs>\tevery secs\ntop -n 1\tonce",
   "Memory (used, free, largest block, cached), the packages holding it, flash "
-  "activity and the busiest tasks, redrawn in place. Needs no package and no "
-  "full screen, so it runs where htop has no room.", "top 5", "ps meminfo iostat")
+  "activity and the busiest tasks, redrawn in place. No full screen, so it runs "
+  "where htop has no room.", "top 5", "ps meminfo iostat")
 H("kill", "t", "end terminate process", "kill <pid> [pid...]",
   "The task stops at its next yield point, where it is not part-way through "
   "a write. One that never yields cannot be stopped.", "", "ps")
