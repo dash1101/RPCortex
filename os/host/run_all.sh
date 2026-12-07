@@ -61,6 +61,9 @@ declare -A SRC=(
     [fileexp_test]=""
     [editor_test]=""
     [sysmon_test]=""
+    # The tailnet package: its cryptography against RFC 8439, 7748 and 7693 and
+    # against vectors from independent implementations (gen_tailnet_vectors.py).
+    [tailnet_crypto_test]="../apps/tailnet/tn_crypto.cpp ../apps/tailnet/x25519.cpp"
     [arena_test]="$CORE/arena.cpp"
     [rheap_test]="$CORE/rheap.cpp"
     [heapsim_test]="$CORE/rheap.cpp"
