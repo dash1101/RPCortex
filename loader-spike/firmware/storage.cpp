@@ -536,7 +536,9 @@ bool storage_write_file(const char *name, const uint8_t *data, uint32_t len) {
     if (lfs_file_open(&g_lfs, &f, name, LFS_O_WRONLY | LFS_O_CREAT | LFS_O_TRUNC) < 0)
         return false;
     lfs_ssize_t n = lfs_file_write(&g_lfs, &f, data, len);
-    lfs_file_close(&g_lfs, &f);
+    // The close commits: a write that fails there never reached the file, and
+    // saying it worked is how a copy or a saved setting goes missing silently.
+    if (lfs_file_close(&g_lfs, &f) < 0) return false;
     if (n != (lfs_ssize_t)len) return false;
     touch(name);
     bump();
@@ -552,7 +554,9 @@ bool storage_append_file(const char *name, const uint8_t *data, uint32_t len) {
     if (lfs_file_open(&g_lfs, &f, name, LFS_O_WRONLY | LFS_O_CREAT | LFS_O_APPEND) < 0)
         return false;
     lfs_ssize_t n = lfs_file_write(&g_lfs, &f, data, len);
-    lfs_file_close(&g_lfs, &f);
+    // The close commits: a write that fails there never reached the file, and
+    // saying it worked is how a copy or a saved setting goes missing silently.
+    if (lfs_file_close(&g_lfs, &f) < 0) return false;
     if (n != (lfs_ssize_t)len) return false;
     touch(name);
     bump();
@@ -973,7 +977,8 @@ bool storage_copy(const char *from, const char *to) {
         if ((i & 15) == 0) task_yield();
     }
     lfs_file_close(&g_lfs, &in);
-    lfs_file_close(&g_lfs, &out);
+    // The close commits the copy; its result is the copy's (see storage_write_file).
+    if (lfs_file_close(&g_lfs, &out) < 0) ok = false;
     // The copy is a new file, so it gets NOW rather than the source's time —
     // matching cp without -p, which is what people expect from a bare copy.
     if (ok) { touch(to); bump(); }
