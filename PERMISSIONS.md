@@ -56,7 +56,7 @@ device ask every time, and the everyday ones (reading, Wi-Fi, a restart) do not.
 | `regreset`, `factoryreset`, `failboot`, `memfrag` | | | every form |
 | `safeboot` | | a plain restart into maintenance | with a command to run there |
 | `reg` | | reading; setting anything else | `set` of `System.Autonomous`, `System.Setup`, `System.Active_User`, `System.SafeBoot*`, `System.NetworkLock`, `SSH.*`, `Alias.*`, `Pkg.Repos` |
-| Files in `/os` and `/etc` | reading (but not the account file, the registry, the device key or `/os/ssh`) | reading, but not the account file, the device key or `/os/ssh` | changing anything: `rm`, `mv`, `cp`, `touch`, `mkdir`, `rename`, `edit`, a redirect, `put`, link's `PUT`, a package's file calls; reading the account file, the device key and the SSH host key |
+| Files in `/os` and `/etc` | reading (but not the account file, the registry, the device key, `/os/ssh` or `/os/tailnet`) | reading, but not the account file, the device key, `/os/ssh` or `/os/tailnet` | changing anything: `rm`, `mv`, `cp`, `touch`, `mkdir`, `rename`, `edit`, a redirect, `put`, link's `PUT`, a package's file calls; reading the account file, the device key, the SSH host key and the tailnet keys |
 
 Everything else is as it was. `reboot`, `wifi`, `radio`, `date`, `pulse`, `bt`,
 `settings`, `unload`, `pkgdisable`, `pkgenable`, `fscheck`, `alias` and the rest of

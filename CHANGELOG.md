@@ -13,6 +13,8 @@ Summary:
 ### New
 
 - Update channels. `update channel` shows which release list a board follows, and `sudo update channel stable|rolling|default` changes it. **rolling** gets every release, betas included; **stable** gets milestones only, the first being the finished v2.0 "Vela II", then v2.1. Left unset, a beta image follows rolling and a final image follows stable. Until v2.0 is out there is no stable release, and `update check` on stable says so.
+- `tailnet`, a package that joins the device to a Tailscale network (tailscale.com or a self-hosted Headscale): `sudo tailnet up --authkey <key>` gives it a 100.x address, and its SSH server and other services answer on it from every machine on the tailnet, directly when the network allows and through Tailscale's relays when it does not. `tailnet status` shows the connection, the relay and each peer's path; `tailnet ping <ip>` pings through the tunnel. Pico 2 W only (apps/tailnet/DESIGN.md says why the Pico W cannot hold it).
+- Packages can open outbound TCP and TLS connections (`fw_tcp_connect`, the TLS one verified against the board's roots), use UDP (`fw_udp_open`, `fw_udp_send`, `fw_udp_recv`, `fw_udp_close`) and give the device a tunnel interface whose far side is the package (`fw_tun_open`, `fw_tun_read`, `fw_tun_write`, `fw_tun_close`). ABI 1.33.
 
 ### Improved
 
@@ -25,6 +27,8 @@ Summary:
 - In `tabs`, the mouse wheel scrolls back through what a tab printed, as it does in a terminal without tabs. `tabs` draws on the terminal's alternate screen, which keeps no scrollback, and reads the mouse so a click can pick a tab, which sends the wheel to the board; there it was dropped. Each tab now keeps the lines that scroll off its screen, in its own history, and the wheel, Shift+PgUp and Shift+PgDn move through it, with the bar saying how far back the view is. Any other key, or new output in the tab, returns to the live screen. Ctrl+B [ (or Ctrl+B PgUp) is a scroll mode, as in tmux: Up, Down, PgUp, PgDn, g and G move, the view stays put while output arrives, and q or Escape leave. In a full-screen program that does not read the mouse, the wheel sends Up and Down, as GNOME Terminal does (and xterm with alternateScroll). The history is kept compactly (about 30 to 45 bytes a line, colours included) and grows only as lines arrive, up to `Tabs.Scrollback` KB per tab (also in `settings`): 16 KB on a Pico 2 W and Pico 2, a few hundred lines, 4 KB on a Pico, and none on a Pico W, where two tabs and htop already take 93 of its 100 KB (`reg set Tabs.Scrollback 4` turns it on there, and then htop may not start beside two tabs). It stops growing when free memory runs down to what `tabs` keeps back for commands, and when a full-screen app or a package cannot find room, a tab's history is given back, after idle packages. It adds about 4 KB to `tabs` in flash, so on a Pico too `tabs` now needs `--without sd` beside it (`./build.sh pico --with tabs --without sd`, 5 KB left).
 
 ### Security
+
+- `/os/tailnet`, where the tailnet package keeps the device's machine and node keys, is read only with sudo, like `/os/ssh`: whoever reads those keys can join the tailnet as the device.
 
 ### Changed
 

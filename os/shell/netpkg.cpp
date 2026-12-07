@@ -1,0 +1,575 @@
+// UDP, outbound TLS, and a tunnel interface, for packages (API 1.33).
+//
+// What a VPN client needs from the firmware and could not get: datagrams, a TLS
+// connection it keeps open for hours, and a network interface whose far side is
+// the package, so packets it decrypts reach the device's own IP stack and the
+// device's servers (SSH, httpd) answer on the tunnel's address. Everything above
+// that (WireGuard, the relays, Tailscale's control protocol) is the package's.
+//
+// The rules nettcp.cpp follows hold here too, for the same reasons (netown.h):
+//
+//   - handles, not pointers, with a generation so a stale one misses;
+//   - every entry into lwIP under NetOwn, on the radio's core, with the radio up;
+//   - the network held for each operation, never across a wait;
+//   - everything a task opened is closed when the task ends (netpkg_task_ended),
+//     and everything is taken apart before the radio goes (netpkg_radio_down).
+//
+// And one more for the tunnel: lwIP never calls package code. Packets lwIP sends
+// out through the tunnel are copied into a ring the firmware owns, and the
+// package collects them with fw_tun_read; calling into a sandboxed package from
+// inside the network stack would be the hard direction across that boundary.
+//
+// A call that only looks (a timeout of 0, nothing waiting) answers from a flag
+// without taking the network: the tailnet package polls four sources in a loop,
+// and taking the network moves the caller to the radio's core and back.
+#include "command.h"
+#include "out.h"
+#include "task.h"
+#include "interrupt.h"
+#include "netown.h"
+#include "netlock.h"
+#include "logring.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "pico/stdlib.h"
+#include "pico/cyw43_arch.h"
+#include "lwip/udp.h"
+#include "lwip/netif.h"
+#include "lwip/ip4.h"
+#include "lwip/pbuf.h"
+#include "lwip/altcp.h"
+#include "lwip/altcp_tls.h"
+#include "mbedtls/ssl.h"
+
+bool net_is_connected(void);
+bool net_resolve(const char *host, ip_addr_t *out);              // net.cpp
+struct altcp_tls_config *http_tls_client_config(void);          // httptransport.cpp
+
+namespace {
+
+struct LwipLock {
+    LwipLock()  { if (!net_op_held()) net_unowned_note(); cyw43_arch_lwip_begin(); }
+    ~LwipLock() { cyw43_arch_lwip_end(); }
+};
+
+struct Own {
+    NetOwn n;
+    bool   ok;
+    Own() : ok(n.ok && net_radio_is_up()) {}
+};
+
+bool past(absolute_time_t deadline) { return absolute_time_diff_us(get_absolute_time(), deadline) < 0; }
+
+}  // namespace
+
+// --- handles ------------------------------------------------------------------------
+//
+// nettcp.cpp's handles have bit 23 set; these have bit 22 (TLS) or bit 21 (UDP),
+// so fw_tcp_recv can tell a TLS connection from a plain one by its handle alone.
+#define H_TLS  0x400000u
+#define H_UDP  0x200000u
+#define H_MAKE(kind, i, g) (int)((kind) | (((uint32_t)(g) & 0x1FFFu) << 8) | ((uint32_t)(i) & 0xFFu))
+#define H_INDEX(h)         (int)((uint32_t)(h) & 0xFFu)
+#define H_GEN(h)           (uint16_t)((((uint32_t)(h)) >> 8) & 0x1FFFu)
+
+bool net_pkg_is_tls(int h) { return h > 0 && ((uint32_t)h & 0xE00000u) == H_TLS; }
+
+// --- TLS connections -------------------------------------------------------------------
+
+#define TLS_SLOTS 2
+
+struct TlsSlot {
+    bool     used;
+    uint16_t gen;
+    int      owner;
+    struct altcp_pcb *pcb;
+    struct pbuf *rx;
+    volatile bool connected, closed, failed;
+    uint32_t rgen;
+    uint32_t verify_flags;
+};
+static TlsSlot g_tls[TLS_SLOTS];
+
+static TlsSlot *tls_of(int h) {
+    if (!net_pkg_is_tls(h)) return nullptr;
+    int i = H_INDEX(h);
+    if (i >= TLS_SLOTS) return nullptr;
+    TlsSlot *s = &g_tls[i];
+    if (!s->used || s->gen != H_GEN(h)) return nullptr;
+    if (s->rgen != net_radio_gen()) s->failed = true;      // opened before the radio last went down
+    return s;
+}
+
+static err_t tls_on_recv(void *arg, struct altcp_pcb *, struct pbuf *p, err_t err) {
+    TlsSlot *s = (TlsSlot *)arg;
+    if (!s || !s->used) { if (p) pbuf_free(p); return ERR_OK; }
+    if (err != ERR_OK) { s->failed = true; if (p) pbuf_free(p); return ERR_OK; }
+    if (!p) { s->closed = true; return ERR_OK; }
+    // Taken, always: a refused plaintext pbuf is not re-delivered under TLS
+    // (httptransport.cpp says how that was found). Acknowledged as it is read.
+    if (s->rx) pbuf_cat(s->rx, p);
+    else s->rx = p;
+    return ERR_OK;
+}
+
+static void tls_on_err(void *arg, err_t) {
+    TlsSlot *s = (TlsSlot *)arg;
+    if (!s || !s->used) return;
+    s->pcb = nullptr;                                     // lwIP has freed it
+    s->failed = true;
+}
+
+static err_t tls_on_connected(void *arg, struct altcp_pcb *pcb, err_t err) {
+    TlsSlot *s = (TlsSlot *)arg;
+    if (!s || !s->used) return ERR_OK;
+    if (err != ERR_OK) { s->failed = true; return ERR_OK; }
+    // Verification is REQUIRED in the configuration; this is the second lock on
+    // the door, as in httptransport.cpp: nothing is sent on a connection whose
+    // certificate did not verify.
+    uint32_t r = mbedtls_ssl_get_verify_result((mbedtls_ssl_context *)altcp_tls_context(pcb));
+    if (r) { s->verify_flags |= r; s->failed = true; return ERR_OK; }
+    s->connected = true;
+    return ERR_OK;
+}
+
+static int tls_on_verify(void *arg, mbedtls_x509_crt *, int, uint32_t *flags) {
+    TlsSlot *s = (TlsSlot *)arg;
+    if (*flags) s->verify_flags |= *flags;
+    return 0;
+}
+
+// Under the lwIP lock.
+static void tls_release(TlsSlot *s) {
+    if (!s->used) return;
+    if (s->rx) { pbuf_free(s->rx); s->rx = nullptr; }
+    if (s->pcb) {
+        altcp_arg(s->pcb, nullptr);
+        altcp_recv(s->pcb, nullptr);
+        altcp_err(s->pcb, nullptr);
+        if (altcp_close(s->pcb) != ERR_OK) altcp_abort(s->pcb);
+        s->pcb = nullptr;
+    }
+    s->used = false;
+}
+
+static int tls_close_handle(int h) {
+    Own own;
+    if (!own.ok) {
+        TlsSlot *s = tls_of(h);
+        if (!s) return -1;
+        s->pcb = nullptr; s->rx = nullptr; s->used = false;   // the radio took them down
+        return 0;
+    }
+    LwipLock lk;
+    TlsSlot *s = tls_of(h);
+    if (!s) return -1;
+    tls_release(s);
+    return 0;
+}
+
+int net_pkg_tls_connect(const char *host, unsigned port, uint32_t timeout_ms) {
+    if (!host || !port || port > 65535 || !net_is_connected() || network_locked()) return -1;
+    ip_addr_t addr;
+    {
+        Own own;
+        if (!own.ok || !net_resolve(host, &addr)) return -1;
+    }
+    int h;
+    {
+        Own own;
+        if (!own.ok) return -1;
+        struct altcp_tls_config *cfg = http_tls_client_config();
+        if (!cfg) return -1;                              // no roots: refuse, never downgrade
+        LwipLock lk;
+        TlsSlot *s = nullptr;
+        int i = 0;
+        for (; i < TLS_SLOTS; i++) if (!g_tls[i].used) { s = &g_tls[i]; break; }
+        if (!s) { log_addf(LOG_K_WARN, "tls: no free connection for a package"); return -1; }
+        uint16_t g = (uint16_t)((s->gen + 1) & 0x1FFF);
+        memset(s, 0, sizeof *s);
+        s->used = true; s->gen = g; s->owner = task_slot_index(); s->rgen = net_radio_gen();
+        s->pcb = altcp_tls_new(cfg, IP_GET_TYPE(&addr));
+        if (!s->pcb) { s->used = false; return -1; }
+        mbedtls_ssl_context *ssl = (mbedtls_ssl_context *)altcp_tls_context(s->pcb);
+        mbedtls_ssl_set_hostname(ssl, host);              // SNI, and the name the certificate must carry
+        mbedtls_ssl_set_verify(ssl, tls_on_verify, s);
+        altcp_arg(s->pcb, s);
+        altcp_recv(s->pcb, tls_on_recv);
+        altcp_err(s->pcb, tls_on_err);
+        if (altcp_connect(s->pcb, &addr, (u16_t)port, tls_on_connected) != ERR_OK) { tls_release(s); return -1; }
+        h = H_MAKE(H_TLS, i, s->gen);
+    }
+    absolute_time_t deadline = make_timeout_time_ms(timeout_ms);
+    for (;;) {
+        {
+            Own own;
+            if (!own.ok) return -1;
+            LwipLock lk;
+            TlsSlot *s = tls_of(h);
+            if (!s) return -1;
+            if (s->failed) {
+                if (s->verify_flags)
+                    log_addf(LOG_K_WARN, "tls: %s refused: its certificate did not verify (flags 0x%lx)",
+                             host, (unsigned long)s->verify_flags);
+                tls_release(s);
+                return -1;
+            }
+            if (s->connected) return h;
+        }
+        if (past(deadline) || intr_check()) { tls_close_handle(h); return -2; }
+        task_sleep_ms(10);
+    }
+}
+
+int net_pkg_tls_recv(int h, void *buf, unsigned cap, uint32_t timeout_ms) {
+    if (!buf || !cap) return -1;
+    absolute_time_t deadline = make_timeout_time_ms(timeout_ms);
+    for (;;) {
+        TlsSlot *peek = tls_of(h);
+        if (!peek) return -1;
+        // Nothing waiting and nothing to report: no need for the network to say so.
+        if (!peek->rx && !peek->closed && !peek->failed) {
+            if (!timeout_ms || past(deadline) || intr_check()) return -2;
+            task_sleep_ms(5);
+            continue;
+        }
+        Own own;
+        if (!own.ok) return -1;
+        LwipLock lk;
+        TlsSlot *s = tls_of(h);
+        if (!s || s->failed) return -1;
+        if (s->rx) {
+            uint16_t have = s->rx->tot_len;
+            uint16_t take = (uint16_t)(cap < have ? cap : have);
+            pbuf_copy_partial(s->rx, buf, take, 0);
+            s->rx = pbuf_free_header(s->rx, take);
+            if (s->pcb) altcp_recved(s->pcb, take);
+            return (int)take;
+        }
+        return 0;                                         // closed, everything read
+    }
+}
+
+int net_pkg_tls_send(int h, const void *buf, unsigned len) {
+    if (!buf || !len) return -1;
+    unsigned sent = 0;
+    absolute_time_t deadline = make_timeout_time_ms(10000);
+    while (sent < len) {
+        unsigned chunk = 0;
+        {
+            Own own;
+            if (!own.ok) return sent ? (int)sent : -1;
+            LwipLock lk;
+            TlsSlot *s = tls_of(h);
+            if (!s || s->failed || !s->pcb) return sent ? (int)sent : -1;
+            uint16_t room = altcp_sndbuf(s->pcb);
+            if (room) {
+                chunk = len - sent;
+                if (chunk > room) chunk = room;
+                err_t e = altcp_write(s->pcb, (const uint8_t *)buf + sent, (u16_t)chunk, TCP_WRITE_FLAG_COPY);
+                if (e == ERR_OK) { altcp_output(s->pcb); sent += chunk; }
+                else if (e != ERR_MEM) return sent ? (int)sent : -1;
+                else chunk = 0;
+            }
+        }
+        if (sent >= len) break;
+        if (!chunk) {
+            if (past(deadline) || intr_check()) return sent ? (int)sent : -2;
+            task_sleep_ms(5);
+        }
+    }
+    return (int)sent;
+}
+
+int net_pkg_tls_close(int h) { return tls_close_handle(h); }
+
+// --- UDP ----------------------------------------------------------------------------------
+
+#define UDP_SLOTS 4
+// Datagrams wait as lwIP's own pbufs, out of its receive pool (32 on an RP2350,
+// 18 on an RP2040). Six a socket keeps a burst from starving TCP of that pool:
+// a TLS record needs twelve in hand at once (lwipopts.h).
+#define UDP_QUEUE 6
+
+struct UdpSlot {
+    bool     used;
+    uint16_t gen;
+    int      owner;
+    struct udp_pcb *pcb;
+    uint32_t rgen;
+    struct pbuf *q[UDP_QUEUE];
+    uint32_t qip[UDP_QUEUE];
+    uint16_t qport[UDP_QUEUE];
+    volatile uint8_t head, count;
+    uint32_t dropped;
+};
+static UdpSlot g_udp[UDP_SLOTS];
+
+static UdpSlot *udp_of(int h) {
+    if (h <= 0 || ((uint32_t)h & 0xE00000u) != H_UDP) return nullptr;
+    int i = H_INDEX(h);
+    if (i >= UDP_SLOTS) return nullptr;
+    UdpSlot *s = &g_udp[i];
+    if (!s->used || s->gen != H_GEN(h) || s->rgen != net_radio_gen()) return nullptr;
+    return s;
+}
+
+static void udp_on_recv(void *arg, struct udp_pcb *, struct pbuf *p, const ip_addr_t *addr, u16_t port) {
+    UdpSlot *s = (UdpSlot *)arg;
+    if (!s || !s->used || s->count == UDP_QUEUE || !addr) { if (s) s->dropped++; pbuf_free(p); return; }
+    uint8_t i = (uint8_t)((s->head + s->count) % UDP_QUEUE);
+    s->q[i] = p;
+    s->qip[i] = lwip_ntohl(ip4_addr_get_u32(ip_2_ip4(addr)));
+    s->qport[i] = port;
+    s->count++;
+}
+
+// Under the lwIP lock.
+static void udp_release(UdpSlot *s) {
+    if (!s->used) return;
+    while (s->count) {
+        pbuf_free(s->q[s->head]);
+        s->head = (uint8_t)((s->head + 1) % UDP_QUEUE);
+        s->count--;
+    }
+    if (s->pcb) { udp_recv(s->pcb, nullptr, nullptr); udp_remove(s->pcb); s->pcb = nullptr; }
+    s->used = false;
+}
+
+int net_pkg_udp_open(unsigned port) {
+    if (port > 65535 || !net_is_connected() || network_locked()) return -1;
+    Own own;
+    if (!own.ok) return -1;
+    LwipLock lk;
+    int i = 0;
+    UdpSlot *s = nullptr;
+    for (; i < UDP_SLOTS; i++) if (!g_udp[i].used) { s = &g_udp[i]; break; }
+    if (!s) return -1;
+    uint16_t g = (uint16_t)((s->gen + 1) & 0x1FFF);
+    memset(s, 0, sizeof *s);
+    s->used = true; s->gen = g; s->owner = task_slot_index(); s->rgen = net_radio_gen();
+    s->pcb = udp_new_ip_type(IPADDR_TYPE_V4);
+    if (!s->pcb) { s->used = false; return -1; }
+    if (udp_bind(s->pcb, IP4_ADDR_ANY, (u16_t)port) != ERR_OK) { udp_remove(s->pcb); s->pcb = nullptr; s->used = false; return -1; }
+    udp_recv(s->pcb, udp_on_recv, s);
+    return H_MAKE(H_UDP, i, s->gen);
+}
+
+int net_pkg_udp_send(int h, uint32_t ip, unsigned port, const void *buf, unsigned len) {
+    if (!buf || !len || len > 1500 || !port || port > 65535) return -1;
+    Own own;
+    if (!own.ok) return -1;
+    LwipLock lk;
+    UdpSlot *s = udp_of(h);
+    if (!s || !s->pcb) return -1;
+    struct pbuf *p = pbuf_alloc(PBUF_TRANSPORT, (u16_t)len, PBUF_RAM);
+    if (!p) return -1;
+    memcpy(p->payload, buf, len);
+    ip_addr_t to;
+    ip_addr_set_ip4_u32(&to, lwip_htonl(ip));
+    err_t e = udp_sendto(s->pcb, p, &to, (u16_t)port);
+    pbuf_free(p);
+    return e == ERR_OK ? (int)len : -1;
+}
+
+int net_pkg_udp_recv(int h, void *buf, unsigned cap, uint32_t *ip, uint16_t *port, uint32_t timeout_ms) {
+    if (!buf || !cap) return -1;
+    absolute_time_t deadline = make_timeout_time_ms(timeout_ms);
+    for (;;) {
+        UdpSlot *peek = udp_of(h);
+        if (!peek) return -1;
+        if (!peek->count) {
+            if (!timeout_ms || past(deadline) || intr_check()) return -2;
+            task_sleep_ms(2);
+            continue;
+        }
+        Own own;
+        if (!own.ok) return -1;
+        LwipLock lk;
+        UdpSlot *s = udp_of(h);
+        if (!s) return -1;
+        if (!s->count) continue;
+        struct pbuf *p = s->q[s->head];
+        *ip = s->qip[s->head];
+        *port = s->qport[s->head];
+        s->head = (uint8_t)((s->head + 1) % UDP_QUEUE);
+        s->count--;
+        uint16_t n = (uint16_t)(p->tot_len < cap ? p->tot_len : cap);
+        pbuf_copy_partial(p, buf, n, 0);
+        pbuf_free(p);
+        return (int)n;
+    }
+}
+
+int net_pkg_udp_close(int h) {
+    Own own;
+    if (!own.ok) {
+        if (h <= 0 || ((uint32_t)h & 0xE00000u) != H_UDP || H_INDEX(h) >= UDP_SLOTS) return -1;
+        UdpSlot *s = &g_udp[H_INDEX(h)];
+        if (!s->used || s->gen != H_GEN(h)) return -1;
+        s->pcb = nullptr; s->count = 0; s->used = false;
+        return 0;
+    }
+    LwipLock lk;
+    if (h <= 0 || ((uint32_t)h & 0xE00000u) != H_UDP || H_INDEX(h) >= UDP_SLOTS) return -1;
+    UdpSlot *s = &g_udp[H_INDEX(h)];
+    if (!s->used || s->gen != H_GEN(h)) return -1;
+    udp_release(s);
+    return 0;
+}
+
+// --- the tunnel interface -------------------------------------------------------------------
+
+#define TUN_QUEUE 8
+
+static struct netif g_tun;
+static bool     g_tun_up;
+static int      g_tun_owner;
+static uint32_t g_tun_rgen;
+static uint16_t g_tun_mtu;
+// The ring lwIP's output copies into: TUN_QUEUE packets of up to the MTU, from
+// the heap while the interface is up (10 KB at the 1280 the tailnet package
+// uses) and given back when it goes.
+static uint8_t *g_tun_ring;
+static uint16_t g_tun_len[TUN_QUEUE];
+static volatile uint8_t g_tun_head, g_tun_count;
+static uint32_t g_tun_dropped;
+
+static err_t tun_output(struct netif *, struct pbuf *p, const ip4_addr_t *) {
+    if (!g_tun_ring || g_tun_count == TUN_QUEUE || p->tot_len > g_tun_mtu) { g_tun_dropped++; return ERR_OK; }
+    uint8_t i = (uint8_t)((g_tun_head + g_tun_count) % TUN_QUEUE);
+    g_tun_len[i] = (uint16_t)pbuf_copy_partial(p, g_tun_ring + (uint32_t)i * g_tun_mtu, p->tot_len, 0);
+    g_tun_count++;
+    return ERR_OK;
+}
+
+static err_t tun_init(struct netif *nif) {
+    nif->name[0] = 't';
+    nif->name[1] = 'n';
+    nif->output = tun_output;
+    nif->mtu = g_tun_mtu;
+    nif->flags = 0;                                       // point to point: no ARP, no broadcast
+    return ERR_OK;
+}
+
+// Under the lwIP lock.
+static void tun_teardown(bool touch_lwip) {
+    if (!g_tun_up) return;
+    if (touch_lwip) netif_remove(&g_tun);
+    g_tun_up = false;
+    g_tun_count = 0;
+    free(g_tun_ring);
+    g_tun_ring = nullptr;
+}
+
+int net_pkg_tun_open(uint32_t ip, unsigned prefix, unsigned mtu) {
+    if (!ip || prefix == 0 || prefix > 32 || mtu < 576 || mtu > 1500 || !net_is_connected() || network_locked()) return -1;
+    uint8_t *ring = (uint8_t *)malloc((size_t)TUN_QUEUE * mtu);
+    if (!ring) return -1;
+    Own own;
+    if (!own.ok) { free(ring); return -1; }
+    LwipLock lk;
+    if (g_tun_up) { free(ring); return -1; }                // one per device
+    g_tun_mtu = (uint16_t)mtu;
+    g_tun_ring = ring;
+    g_tun_head = g_tun_count = 0;
+    ip4_addr_t a, m, gw;
+    ip4_addr_set_u32(&a, lwip_htonl(ip));
+    ip4_addr_set_u32(&m, lwip_htonl(0xffffffffu << (32 - prefix)));
+    ip4_addr_set_zero(&gw);
+    if (!netif_add(&g_tun, &a, &m, &gw, nullptr, tun_init, ip_input)) {
+        free(ring); g_tun_ring = nullptr;
+        return -1;
+    }
+    netif_set_up(&g_tun);
+    netif_set_link_up(&g_tun);
+    g_tun_up = true;
+    g_tun_owner = task_slot_index();
+    g_tun_rgen = net_radio_gen();
+    log_addf(LOG_K_INFO, "tun: up for a package, %u.%u.%u.%u/%u", (unsigned)(ip >> 24), (unsigned)(ip >> 16 & 255),
+             (unsigned)(ip >> 8 & 255), (unsigned)(ip & 255), prefix);
+    return 0;
+}
+
+int net_pkg_tun_read(void *buf, unsigned cap, uint32_t timeout_ms) {
+    if (!buf || !cap) return -1;
+    absolute_time_t deadline = make_timeout_time_ms(timeout_ms);
+    for (;;) {
+        if (!g_tun_up || g_tun_rgen != net_radio_gen()) return -1;
+        if (!g_tun_count) {
+            if (!timeout_ms || past(deadline) || intr_check()) return -2;
+            task_sleep_ms(2);
+            continue;
+        }
+        Own own;
+        if (!own.ok) return -1;
+        LwipLock lk;
+        if (!g_tun_up || !g_tun_count) continue;
+        uint8_t i = g_tun_head;
+        unsigned n = g_tun_len[i] < cap ? g_tun_len[i] : cap;
+        memcpy(buf, g_tun_ring + (uint32_t)i * g_tun_mtu, n);
+        g_tun_head = (uint8_t)((g_tun_head + 1) % TUN_QUEUE);
+        g_tun_count--;
+        return (int)n;
+    }
+}
+
+int net_pkg_tun_write(const void *pkt, unsigned len) {
+    const uint8_t *b = (const uint8_t *)pkt;
+    if (!pkt || len < 20 || len > g_tun_mtu || (b[0] >> 4) != 4) return -1;
+    Own own;
+    if (!own.ok) return -1;
+    LwipLock lk;
+    if (!g_tun_up || g_tun_rgen != net_radio_gen()) return -1;
+    struct pbuf *p = pbuf_alloc(PBUF_RAW, (u16_t)len, PBUF_POOL);
+    if (!p) return -1;
+    if (pbuf_take(p, pkt, (u16_t)len) != ERR_OK) { pbuf_free(p); return -1; }
+    if (g_tun.input(p, &g_tun) != ERR_OK) { pbuf_free(p); return -1; }
+    return 0;
+}
+
+int net_pkg_tun_close(void) {
+    Own own;
+    if (!own.ok) { tun_teardown(false); return 0; }
+    LwipLock lk;
+    if (!g_tun_up) return -1;
+    tun_teardown(true);
+    return 0;
+}
+
+// --- the radio going, a task ending --------------------------------------------------------
+
+// Called by wifi_radio_stopping with the network held, before the driver goes.
+void netpkg_radio_down(void) {
+    LwipLock lk;
+    for (auto &s : g_tls) if (s.used) { if (s.rx) { pbuf_free(s.rx); s.rx = nullptr; }
+        if (s.pcb) { altcp_arg(s.pcb, nullptr); altcp_recv(s.pcb, nullptr); altcp_err(s.pcb, nullptr); altcp_abort(s.pcb); s.pcb = nullptr; }
+        s.failed = true; }
+    for (auto &s : g_udp) if (s.used) {
+        while (s.count) { pbuf_free(s.q[s.head]); s.head = (uint8_t)((s.head + 1) % UDP_QUEUE); s.count--; }
+        if (s.pcb) { udp_recv(s.pcb, nullptr, nullptr); udp_remove(s.pcb); s.pcb = nullptr; }
+    }
+    tun_teardown(true);
+}
+
+// A task has gone: whatever it left open is closed (from task_slot_recycled).
+extern "C" void netpkg_task_ended(int slot) {
+    bool any = g_tun_up && g_tun_owner == slot;
+    for (auto &s : g_tls) if (s.used && s.owner == slot) any = true;
+    for (auto &s : g_udp) if (s.used && s.owner == slot) any = true;
+    if (!any) return;
+    Own own;
+    if (!own.ok) {
+        for (auto &s : g_tls) if (s.used && s.owner == slot) { s.pcb = nullptr; s.rx = nullptr; s.used = false; }
+        for (auto &s : g_udp) if (s.used && s.owner == slot) { s.pcb = nullptr; s.count = 0; s.used = false; }
+        if (g_tun_up && g_tun_owner == slot && !net_radio_is_up()) tun_teardown(false);
+        return;
+    }
+    LwipLock lk;
+    for (auto &s : g_tls) if (s.used && s.owner == slot) tls_release(&s);
+    for (auto &s : g_udp) if (s.used && s.owner == slot) udp_release(&s);
+    if (g_tun_up && g_tun_owner == slot) tun_teardown(true);
+}

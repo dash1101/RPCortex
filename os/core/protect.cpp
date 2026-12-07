@@ -37,7 +37,18 @@ static bool canon(const char *path, char *out) {
 
 // The SSH host key, and anything else the server keeps, lives here: a reader
 // of the host key can impersonate the device to everybody who trusts it.
-static const char kSshDir[] = "/os/ssh";
+// /os/tailnet holds the tailnet package's machine and node keys: a reader can
+// join the device's tailnet as the device.
+static const char *const kSecretDirs[] = { "/os/ssh", "/os/tailnet" };
+
+// The directory itself or anything in it.
+static bool in_secret_dir(const char *c) {
+    for (const char *d : kSecretDirs) {
+        size_t sl = strlen(d);
+        if (strncmp(c, d, sl) == 0 && (c[sl] == 0 || c[sl] == '/')) return true;
+    }
+    return false;
+}
 
 bool protect_secret(const char *path) {
     if (!path) return false;
@@ -45,10 +56,9 @@ bool protect_secret(const char *path) {
     if (!canon(path, c)) return true;
     for (int i = 0; i < N_SECRET; i++)
         if (strcmp(c, kSecret[i]) == 0) return true;
-    // Everything in /os/ssh, and the directory itself (a listing names the files).
-    size_t sl = sizeof(kSshDir) - 1;
-    if (strncmp(c, kSshDir, sl) == 0 && (c[sl] == 0 || c[sl] == '/')) return true;
-    return false;
+    // Everything in /os/ssh and /os/tailnet, and the directories themselves (a
+    // listing names the files).
+    return in_secret_dir(c);
 }
 
 bool protect_credential(const char *path) {
@@ -58,8 +68,7 @@ bool protect_credential(const char *path) {
     static const char *const kCred[] = { "/os/users.cfg", "/os/users.bak", "/os/device.key", "/os/btlink.cfg" };
     for (const char *k : kCred)
         if (strcmp(c, k) == 0) return true;
-    size_t sl = sizeof(kSshDir) - 1;
-    return strncmp(c, kSshDir, sl) == 0 && (c[sl] == 0 || c[sl] == '/');
+    return in_secret_dir(c);
 }
 
 static bool has_wild(const char *s, size_t n) {

@@ -523,6 +523,19 @@ int fw_http_download(const char *url, const char *) {
     return (int)g_body_len;
 }
 
+// API 1.33. A fake device has no peers to talk to: each call fails the way it
+// does on a board that is not connected. (os/host/tailnet_hostfw.cpp is the
+// version with real sockets, for the tailnet package's interop test.)
+int fw_tcp_connect(const char *, unsigned, unsigned, uint32_t) { return -1; }
+int fw_udp_open(unsigned) { return -1; }
+int fw_udp_send(int, const FwAddr *, const void *, unsigned) { return -1; }
+int fw_udp_recv(int, void *, unsigned, FwAddr *, uint32_t) { return -1; }
+int fw_udp_close(int) { return -1; }
+int fw_tun_open(uint32_t, unsigned, unsigned) { return -1; }
+int fw_tun_read(void *, unsigned, uint32_t) { return -1; }
+int fw_tun_write(const void *, unsigned) { return -1; }
+int fw_tun_close(void) { return -1; }
+
 // --- files ------------------------------------------------------------------
 
 int      fw_file_write(const char *, const void *, uint32_t) { return 0; }

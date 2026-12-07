@@ -121,6 +121,7 @@ anything but an append would point existing packages at the wrong function.
 | Files | `fw_file_read`/`write`/`append`/`read_at`/`size`/`copy`/`rename`/`remove`/`exists`, `fw_mkdir`, `fw_dir_count`, `fw_dir_entry`, `fw_storage_roots` | paths are absolute; the SD card is read-only |
 | Registry | `fw_reg_get`, `fw_reg_set`, `fw_reg_get_int`, `fw_reg_has`, `fw_reg_save` | the persistent key-value store |
 | Disk activity (1.32) | `fw_storage_io` | how busy the flash and the card were over the last second, and how much was read and written: what `iostat` shows |
+| Outbound, UDP, tunnel (1.33) | `fw_tcp_connect` (with `FW_TCP_TLS`), `fw_udp_open`/`send`/`recv`/`close`, `fw_tun_open`/`read`/`write`/`close` | a connection the package opens (plain or verified TLS; read and written with `fw_tcp_recv`/`send`/`close`), datagrams both ways, and a network interface whose far side is the package, so packets it hands in reach the device's own servers. What the `tailnet` package is built on. Two TLS connections, four UDP sockets and one tunnel for the whole device |
 | Swap memory (1.31) | `fw_vm_alloc`, `fw_vm_read`, `fw_vm_write`, `fw_vm_free` | a block in the swap file, read and written through an 8 KB cache; for data too big for RAM. Needs `swap on`; freed when the package unloads |
 | Terminal UI | `fw_tui_begin` … `fw_tui_present`, `fw_tui_poll` | a full-screen grid; only changes reach the wire |
 | Framebuffer | `fw_fb_*` | drawing for a small display the package pushes itself |
@@ -128,7 +129,7 @@ anything but an append would point existing packages at the wrong function.
 | Buses | `fw_i2c_*`, `fw_spi_*`, `fw_uart_*` | |
 | PWM, PIO | `fw_pwm_*`, `fw_pio_*` and the instruction encoders | PIO state machines are claimed and released |
 | Power | `fw_power_sleep`, `fw_power_dormant`, `fw_power_source` | |
-| Network | `fw_net_*`, `fw_http_get`, `fw_http_download`, `fw_tcp_*` (server side) | verified HTTPS; no outbound TCP or UDP yet |
+| Network | `fw_net_*`, `fw_http_get`, `fw_http_download`, `fw_tcp_*` | verified HTTPS; TCP servers, and from 1.33 outbound TCP/TLS, UDP and a tunnel (below) |
 | Shell | `fw_shell_run`, `fw_shell_run_detached`, `fw_line_read` | runs with the logged-in user's rights; never asks for a password (see below) |
 | System | `fw_time_get`/`set`, `fw_random*`, `fw_sha256`, `fw_unique_id`, `fw_board`, `fw_heap_*`, `fw_reboot` | |
 

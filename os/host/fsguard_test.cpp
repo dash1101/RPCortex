@@ -42,7 +42,8 @@ int main(void) {
         ck(fs_may_read(p) && !fs_may_change(p) && fs_change_needs_sudo(p),
            "an admin may read every protected path, and change none without sudo");
     }
-    for (const char *p : {users, key, "/os/users.bak", "/os/ssh/hostkey", "/os/ssh", "/OS/Users.cfg"}) {
+    for (const char *p : {users, key, "/os/users.bak", "/os/ssh/hostkey", "/os/ssh", "/OS/Users.cfg",
+                          "/os/tailnet/state", "/os/tailnet", "/OS/TailNet/State"}) {
         ck(!fs_may_read(p) && fs_read_needs_sudo(p),
            "but the files holding passwords and keys it reads only with sudo");
     }
@@ -50,7 +51,7 @@ int main(void) {
     ck(fs_may_change("/home/sam/notes.txt") && fs_may_change("/tmp/x") && !fs_change_needs_sudo("/tmp/x"),
        "everything else is an admin's without it");
     task_shell()->elevated = true;
-    for (const char *p : {reg, users, key, os_dir, wild, "/", open_file, "/os/ssh/hostkey"}) {
+    for (const char *p : {reg, users, key, os_dir, wild, "/", open_file, "/os/ssh/hostkey", "/os/tailnet/state"}) {
         ck(fs_may_read(p) && fs_may_change(p) && !fs_change_needs_sudo(p) && !fs_read_needs_sudo(p),
            "with sudo an admin may read and change every protected path");
     }

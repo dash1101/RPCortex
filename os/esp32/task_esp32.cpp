@@ -139,11 +139,13 @@ extern "C" void task_ctx_switch(void **save_sp, void *to_sp, volatile bool *live
 // with the FreeRTOS task.
 extern "C" void apps_task_ended(int slot);
 extern "C" void net_tcp_task_ended(int slot);
+extern "C" void netpkg_task_ended(int slot);
 void intr_input_task_ended(int slot);
 
 extern "C" void task_slot_recycled(int slot) {
     apps_task_ended(slot);
     net_tcp_task_ended(slot);
+    netpkg_task_ended(slot);
     intr_input_task_ended(slot);
 
     Ctx *self = (Ctx *)pvTaskGetThreadLocalStoragePointer(nullptr, TLS_INDEX);

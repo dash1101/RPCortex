@@ -1356,6 +1356,20 @@ int net_pkg_tcp_accept(int listener, uint32_t timeout_ms);
 int net_pkg_tcp_recv(int conn, void *buf, unsigned cap, uint32_t timeout_ms);
 int net_pkg_tcp_send(int conn, const void *buf, unsigned len);
 int net_pkg_tcp_close(int handle);
+int net_tcp_connect(const char *host, unsigned port, uint32_t timeout_ms);
+bool net_pkg_is_tls(int h);
+int net_pkg_tls_connect(const char *host, unsigned port, uint32_t timeout_ms);
+int net_pkg_tls_recv(int h, void *buf, unsigned cap, uint32_t timeout_ms);
+int net_pkg_tls_send(int h, const void *buf, unsigned len);
+int net_pkg_tls_close(int h);
+int net_pkg_udp_open(unsigned port);
+int net_pkg_udp_send(int h, uint32_t ip, unsigned port, const void *buf, unsigned len);
+int net_pkg_udp_recv(int h, void *buf, unsigned cap, uint32_t *ip, uint16_t *port, uint32_t timeout_ms);
+int net_pkg_udp_close(int h);
+int net_pkg_tun_open(uint32_t ip, unsigned prefix, unsigned mtu);
+int net_pkg_tun_read(void *buf, unsigned cap, uint32_t timeout_ms);
+int net_pkg_tun_write(const void *pkt, unsigned len);
+int net_pkg_tun_close(void);
 bool net_is_connected(void);
 
 extern "C" int fw_net_connected(void) { return net_is_connected() ? 1 : 0; }
@@ -1599,19 +1613,74 @@ extern "C" int fw_tcp_accept(int listener, uint32_t timeout_ms) {
     task_alive();
     return net_pkg_tcp_accept(listener, timeout_ms);
 }
+// A handle from fw_tcp_connect with FW_TCP_TLS is a netpkg.cpp TLS connection;
+// the handle says which, so the three calls serve both.
 extern "C" int fw_tcp_recv(int conn, void *buf, unsigned cap, uint32_t timeout_ms) {
     if (!ok_w(buf, cap)) return -1;
     task_alive();
+    if (net_pkg_is_tls(conn)) return net_pkg_tls_recv(conn, buf, cap, timeout_ms);
     return net_pkg_tcp_recv(conn, buf, cap, timeout_ms);
 }
 extern "C" int fw_tcp_send(int conn, const void *buf, unsigned len) {
     if (!ok_r(buf, len)) return -1;
     task_alive();
+    if (net_pkg_is_tls(conn)) return net_pkg_tls_send(conn, buf, len);
     return net_pkg_tcp_send(conn, buf, len);
 }
 extern "C" int fw_tcp_close(int handle) {
     task_alive();
+    if (net_pkg_is_tls(handle)) return net_pkg_tls_close(handle);
     return net_pkg_tcp_close(handle);
+}
+
+// --- API 1.33: outbound connections, UDP, the tunnel (shell/netpkg.cpp) -------------
+
+extern "C" int fw_tcp_connect(const char *host, unsigned port, unsigned flags, uint32_t timeout_ms) {
+    bb_note_phase("entered fw_tcp_connect");
+    if (!ok_s(host) || (flags & ~FW_TCP_TLS)) return -1;
+    task_alive();
+    if (flags & FW_TCP_TLS) return net_pkg_tls_connect(host, port, timeout_ms);
+    return net_tcp_connect(host, port, timeout_ms);
+}
+extern "C" int fw_udp_open(unsigned port) {
+    task_alive();
+    return net_pkg_udp_open(port);
+}
+extern "C" int fw_udp_send(int h, const FwAddr *to, const void *buf, unsigned len) {
+    if (!ok_r(to, sizeof *to) || !ok_r(buf, len)) return -1;
+    task_alive();
+    return net_pkg_udp_send(h, to->ip, to->port, buf, len);
+}
+extern "C" int fw_udp_recv(int h, void *buf, unsigned cap, FwAddr *from, uint32_t timeout_ms) {
+    if (!ok_w(buf, cap) || !ok_w(from, sizeof *from)) return -1;
+    task_alive();
+    uint32_t ip = 0;
+    uint16_t port = 0;
+    int r = net_pkg_udp_recv(h, buf, cap, &ip, &port, timeout_ms);
+    if (r >= 0) { from->ip = ip; from->port = port; from->pad = 0; }
+    return r;
+}
+extern "C" int fw_udp_close(int h) {
+    task_alive();
+    return net_pkg_udp_close(h);
+}
+extern "C" int fw_tun_open(uint32_t ip, unsigned prefix_len, unsigned mtu) {
+    task_alive();
+    return net_pkg_tun_open(ip, prefix_len, mtu);
+}
+extern "C" int fw_tun_read(void *buf, unsigned cap, uint32_t timeout_ms) {
+    if (!ok_w(buf, cap)) return -1;
+    task_alive();
+    return net_pkg_tun_read(buf, cap, timeout_ms);
+}
+extern "C" int fw_tun_write(const void *pkt, unsigned len) {
+    if (!ok_r(pkt, len)) return -1;
+    task_alive();
+    return net_pkg_tun_write(pkt, len);
+}
+extern "C" int fw_tun_close(void) {
+    task_alive();
+    return net_pkg_tun_close();
 }
 extern "C" int fw_net_ping(const char *host, uint32_t timeout_ms) {
     bb_note_phase("entered fw_net_ping");
@@ -2266,6 +2335,18 @@ static const ApiSymbol kSymbols[] = {
 
     // API 1.32 — how busy the storage is (`iostat`).
     SYM(fw_storage_io),
+
+    // API 1.33 — outbound connections, UDP and a tunnel interface (netpkg.cpp),
+    // for the tailnet package.
+    SYM(fw_tcp_connect),
+    SYM(fw_udp_open),
+    SYM(fw_udp_send),
+    SYM(fw_udp_recv),
+    SYM(fw_udp_close),
+    SYM(fw_tun_open),
+    SYM(fw_tun_read),
+    SYM(fw_tun_write),
+    SYM(fw_tun_close),
 };
 static const uint32_t kSymbolCount = sizeof(kSymbols) / sizeof(kSymbols[0]);
 

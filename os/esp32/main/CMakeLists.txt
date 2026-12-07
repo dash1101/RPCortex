@@ -62,7 +62,7 @@ set(srcs_feat "")
 set(incs_feat "")
 if(RPC_FEATURE_WIFI)
     list(APPEND RPC_CORE scanlist joinguard)
-    list(APPEND RPC_SHELL net netapps nettcp httptransport radio)
+    list(APPEND RPC_SHELL net netapps nettcp netpkg httptransport radio)
     file(GLOB RPC_MBEDTLS_SRCS ${SDK}/lib/mbedtls/library/*.c)
     list(APPEND srcs_feat ${RPC_MBEDTLS_SRCS}
         ${SDK}/lib/lwip/src/core/altcp.c

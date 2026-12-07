@@ -348,11 +348,12 @@ void wifi_radio_started(void) {
 void nettcp_radio_down(void);
 void http_radio_down(void);
 void ping_radio_down(void);
+void netpkg_radio_down(void);
 
 // radio.cpp calls this before cyw43_arch_deinit; it takes the network itself.
 void wifi_radio_stopping(void) {
     NetOwn own;
-    if (own.ok) { nettcp_radio_down(); http_radio_down(); ping_radio_down(); }
+    if (own.ok) { nettcp_radio_down(); http_radio_down(); ping_radio_down(); netpkg_radio_down(); }
 }
 
 // After cyw43_arch_deinit.

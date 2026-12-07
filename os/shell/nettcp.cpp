@@ -355,6 +355,13 @@ int net_pkg_tcp_recv(int handle, void *buf, unsigned cap, uint32_t timeout_ms) {
     if (!buf || cap == 0) return -1;
     absolute_time_t deadline = make_timeout_time_ms(timeout_ms);
     for (;;) {
+        // Only looking, and nothing there: say so without taking the network
+        // (which would move the caller to the radio's core and back). A package
+        // that polls several sockets in a loop asks this hundreds of times a second.
+        if (timeout_ms == 0) {
+            TcpSlot *peek = slot_of(handle, false);
+            if (peek && !peek->rx && !peek->closed && !peek->failed) return -2;
+        }
         {
             TcpOwn own;
             if (!own.ok) return -1;
@@ -631,8 +638,11 @@ void net_tcp_nodelay(int handle) {
     if (s && s->pcb) tcp_nagle_disable(s->pcb);
 }
 
+#endif  // RPC_HAS_SSH
+
 // An outbound connection. lwIP's raw API, the way the slots above use it, with
-// the name resolved by the one resolver net.cpp owns.
+// the name resolved by the one resolver net.cpp owns. The SSH client's, and
+// fw_tcp_connect's (API 1.33) without FW_TCP_TLS.
 static err_t on_connected_slot(void *arg, struct tcp_pcb *, err_t err) {
     TcpSlot *s = (TcpSlot *)arg;
     if (!s || !s->used) return ERR_OK;
@@ -688,4 +698,4 @@ int net_tcp_connect(const char *host, unsigned port, uint32_t timeout_ms) {
         task_sleep_ms(10);
     }
 }
-#endif  // RPC_HAS_SSH
+

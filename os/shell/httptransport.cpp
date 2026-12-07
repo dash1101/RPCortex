@@ -383,6 +383,10 @@ static struct altcp_tls_config *tls_config(void) {
 
 bool http_tls_available(void) { return tls_config() != nullptr; }
 
+// The same configuration (the board's roots, verification REQUIRED) for the
+// package TLS connections in netpkg.cpp.
+struct altcp_tls_config *http_tls_client_config(void) { return tls_config(); }
+
 const char *http_tls_why(void) {
     tls_config();
     return g_tls_why[0] ? g_tls_why : "no trusted certificates";

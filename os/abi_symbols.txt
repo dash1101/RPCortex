@@ -205,3 +205,12 @@ fw_vm_free
 fw_vm_read
 fw_vm_write
 fw_storage_io
+fw_tcp_connect
+fw_udp_open
+fw_udp_send
+fw_udp_recv
+fw_udp_close
+fw_tun_open
+fw_tun_read
+fw_tun_write
+fw_tun_close
