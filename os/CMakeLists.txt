@@ -1092,7 +1092,8 @@ file(WRITE ${CMAKE_BINARY_DIR}/fw_reserve.txt "${RPC_FW_RESERVE}")
 # Whether this board's filesystem can hold a firmware image at all. The Pico W's
 # 384 KB cannot hold its 830 KB image, so it never downloads one (`update install`
 # and `features add` name the .uf2 to flash instead) and the code that would is
-# left out: on the board with the least room that is about 1.5 KB.
+# left out: on the board with the least room that is about 3 KB (measured: 3 KB
+# of slot left before, 6 KB after).
 if(PICO_BOARD STREQUAL "pico_w")
     target_compile_definitions(rpcortex_v2 PRIVATE RPC_OTA_IMAGES=0)
 else()

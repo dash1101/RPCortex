@@ -151,7 +151,7 @@ restore it.
 **The Pico W cannot download an image.** Its 384 KB filesystem cannot hold an 830 KB
 image, so `features add` there names the `.uf2` from the release page and `rpc flash`,
 and the code that would download one is left out of its firmware (`RPC_OTA_IMAGES=0`,
-about 1.5 KB of its slot). The same goes for `update install`.
+about 3 KB of its slot). The same goes for `update install`.
 
 **ESP32-S3.** The port cannot update over the air yet (ESP32.md), so `features add`
 answers that, and `features` still lists what its image has, with the sizes measured
@@ -175,8 +175,8 @@ Publishing all of them is out of the question:
 
 - **Build time.** Measured on a 12-core machine: the four standard images build cold in
   90 s, a variant in 23 to 35 s per board. Every image a release adds is about 30 s, and
-  `release.py` ran the host suites (about four minutes) once per image until it was
-  told to run them once (section 5). The whole matrix would be about nine hours.
+  `release.py` ran the host suites (about four minutes) once per image; it now runs
+  them with the first build only. The whole matrix would be about nine hours.
 - **Size.** Each image is published as a `.bin` (for updates) and a `.uf2` (for
   flashing): 3 MB for a Pico 2 W, 2.5 MB for a Pico W, 1.5 MB for a Pico 2, 1.1 MB for a
   Pico. The whole matrix would be over a gigabyte per release. The repository keeps every
