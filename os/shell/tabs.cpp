@@ -300,6 +300,9 @@ static void sb_count(Tab *t, uint32_t *lines, uint32_t *total) {
 // apps_make_room_step, its last; true when something went. Whole, not halved:
 // halving allocates during the shortage and frees a kilobyte or two a step,
 // and a full-screen app on a Pico W needs its frame in the next few steps.
+// Seen on a Pico W and a Pico, from tuiterm and a package's demand load.
+// DEVICE-UNCONFIRMED: reached from an RP2350 package's own ABI call (an HTTPS
+// open on the package's stack, in its sandbox).
 static bool tabs_give_back(void) {
     LockGuard g(&g_mux_lock);
     Tab *big = nullptr;
@@ -1148,7 +1151,7 @@ static void act(Mux *m, const TabKeyOut &k) {
                 if (k.release) break;
                 if (alt && !m->view) {
                     // A full-screen app that did not ask for the mouse: the wheel as
-                    // arrow keys, as xterm (alternateScroll) and VTE do.
+                    // arrow keys, as VTE does (and xterm with alternateScroll set).
                     const char *a = wb == 64 ? "\033[A" : "\033[B";
                     for (int i = 0; i < TABS_WHEEL; i++) in_put(t, a, 3);
                     break;
@@ -1337,6 +1340,8 @@ static int cmd_tabs(int argc, char **argv) {
                 apps_housekeep();
             }
             // Memory nearly gone: the history goes before anything is refused.
+            // DEVICE-UNCONFIRMED: never seen to fire; the boards tested stayed
+            // above TABS_LOW, and a shortage that refuses goes through make-room.
             if (heap_free() < TABS_LOW) tabs_give_back();
             m->last_house = now;
         }
