@@ -56,7 +56,7 @@ static const FeatTable kTable{kRows, (int)(sizeof(kRows) / sizeof(kRows[0]))};
 // the package, `remove` removes it, with no new image and no restart.
 struct ModRow {
     const char *name, *pkg, *aliases, *title;
-    FeatMask    requires;          // the firmware features it runs on
+    FeatMask    needs;         // the firmware features it runs on
     uint8_t     can;
     int32_t     file, ram;         // the .app in the filesystem; RAM while it runs
 };
@@ -83,7 +83,7 @@ int shell_run_line_now(char *line);
 
 static int module_change(const ModRow &m, bool add) {
     FeatMask in = featset_in(&kTable);
-    if (!m.can || (add && (in & m.requires) != m.requires)) {
+    if (!m.can || (add && (in & m.needs) != m.needs)) {
         out_err("%s needs a feature this image does not have ('features').", m.title);
         return 1;
     }

@@ -61,11 +61,11 @@ neither standard image has it. The numbers:
 | `--with tabs --without sd` | fits, about 7 KB left | fits, about 7 KB left |
 | As a package: code in RAM (RP2040 has no flash slot for packages) | about 18 KB | about 18 KB |
 | Per tab at 80x24: 8 KB stack, 3.6 KB screen, 0.6 KB else | 12.4 KB | 12.4 KB |
-| Free heap at idle | over 120 KB | about 43 KB with Wi-Fi up |
+| Free heap in a soak at v2.0.838 (largest block) | 107 KB (80 KB) | 40 KB (37 KB), Wi-Fi up |
 
-On the Pico W, a tabs package with two tabs would want about 43 KB, which is all of
-the heap the board has free with Wi-Fi up; tabs keeps 12 KB in reserve and would
-refuse the second tab. On the Pico it fits comfortably.
+On the Pico W, a tabs package with two tabs would want about 43 KB, more than the
+board has free with Wi-Fi up; tabs keeps 12 KB in reserve and would refuse even the
+first. On the Pico it fits comfortably.
 
 The blocker is the interface, not the bytes. `arm-none-eabi-nm -u` over tabs.cpp,
 vterm, tabbar and scrollback lists about 60 firmware functions that are not package

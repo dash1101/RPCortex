@@ -30,7 +30,7 @@ struct FeatRow {
     const char *aliases;     // "wi-fi network net", space separated
     const char *title;       // "Wi-Fi"
     const char *tag;         // what an image name carries: "wifi", "bt", "btc", "tun"
-    FeatMask    requires;    // bit i: needs row i
+    FeatMask    needs;       // bit i: needs row i
     uint8_t     can;         // this board can have it at all
     uint8_t     std;         // the board's standard image has it
     uint8_t     in;          // this image has it

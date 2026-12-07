@@ -62,8 +62,8 @@ FeatMask featset_add(const FeatTable *t, FeatMask m, int i) {
     while (grew) {
         grew = false;
         for (int k = 0; k < t->n; k++)
-            if ((want & (1u << k)) && (want | t->rows[k].requires) != want) {
-                want |= t->rows[k].requires;
+            if ((want & (1u << k)) && (want | t->rows[k].needs) != want) {
+                want |= t->rows[k].needs;    
                 grew = true;
             }
     }
@@ -77,7 +77,7 @@ FeatMask featset_remove(const FeatTable *t, FeatMask m, int i) {
     while (shrank) {
         shrank = false;
         for (int k = 0; k < t->n; k++)
-            if ((out & (1u << k)) && (out & t->rows[k].requires) != t->rows[k].requires) {
+            if ((out & (1u << k)) && (out & t->rows[k].needs) != t->rows[k].needs) {
                 out &= (FeatMask)~(1u << k);
                 shrank = true;
             }
@@ -88,7 +88,7 @@ FeatMask featset_remove(const FeatTable *t, FeatMask m, int i) {
 bool featset_valid(const FeatTable *t, FeatMask m) {
     if (m & ~featset_can(t)) return false;
     for (int k = 0; k < t->n; k++)
-        if ((m & (1u << k)) && (m & t->rows[k].requires) != t->rows[k].requires) return false;
+        if ((m & (1u << k)) && (m & t->rows[k].needs) != t->rows[k].needs) return false;
     return true;
 }
 
@@ -106,13 +106,13 @@ bool featset_tag(const FeatTable *t, FeatMask m, char *out, size_t cap) {
         FeatMask bit = (FeatMask)(1u << i);
         const char *pre = nullptr;
         if ((std & bit) && !(m & bit)) {
-            if ((m & r.requires) != r.requires) continue;
+            if ((m & r.needs) != r.needs) continue;
             pre = "no";
         } else if ((m & bit) && !(std & bit)) {
             bool needed = false;
             for (int g = 0; g < t->n; g++) {
                 FeatMask gb = (FeatMask)(1u << g);
-                if ((m & gb) && !(std & gb) && (t->rows[g].requires & bit)) { needed = true; break; }
+                if ((m & gb) && !(std & gb) && (t->rows[g].needs & bit)) { needed = true; break; }
             }
             if (needed) continue;
             pre = "";
