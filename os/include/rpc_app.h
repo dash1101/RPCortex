@@ -69,8 +69,10 @@ typedef struct {
 // takes `start [key=value ...]` and `stop`, which is how `driver use` and the boot
 // start it (PACKAGES.md, "Drivers"). Older firmware ignores both.
 #define RPC_APP_F_DRIVER    0x4u
-#define RPC_APP_DRIVER_CLASS(c)  ((((uint32_t)(c)) & 0xfu) << 16)
-#define RPC_APP_DRIVER_CLASS_OF(flags)  (((flags) >> 16) & 0xfu)
+// Bits 20-23: bits 8-15 are RPC_APP_HEAP_KB, and 16-19 are taken for the processor
+// a package was built for (the multiarch work, also API 1.34).
+#define RPC_APP_DRIVER_CLASS(c)  ((((uint32_t)(c)) & 0xfu) << 20)
+#define RPC_APP_DRIVER_CLASS_OF(flags)  (((flags) >> 20) & 0xfu)
 #define RPC_DRIVER_DISPLAY  1      // fw_display_*: the display hub
 #define RPC_DRIVER_SENSOR   2      // reserved: readings (temperature, motion...)
 #define RPC_DRIVER_INPUT    3      // reserved: keys, encoders, touch
