@@ -270,8 +270,8 @@ static bool fetch_manifest(RepoEntry *out, bool unsigned_ok, bool *was_signed) {
     free(buf);
     if (!hit && !buf && strcmp(want, "standard") != 0) {
         // The variant is not offered: the standard image, from latest.json again.
-        RepoEntry std{};
-        if (find_in_images("standard", &std, unsigned_ok)) { *out = std; hit = true; }
+        RepoEntry fallback{};
+        if (find_in_images("standard", &fallback, unsigned_ok)) { *out = fallback; hit = true; }
     }
 
     if (!hit) {
