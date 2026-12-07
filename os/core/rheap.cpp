@@ -356,8 +356,10 @@ void rheap_stats(const RHeap *h, RheapStats *st) {
             else if (b >= h->w_hi) st->high_holes += s;
         }
     }
-    for (int i = 0; i < RHEAP_NHANDLE; i++)
+    for (int i = 0; i < RHEAP_NHANDLE; i++) {
         if (h->mh[i].blk) { st->movable++; if (h->mh[i].locks) st->movable_locked++; }
+        if (h->mh[i].used && h->mh[i].state == RHEAP_MH_PAGED) { st->paged++; st->paged_bytes += h->mh[i].bytes; }
+    }
 }
 
 const char *rheap_check(const RHeap *h) {
@@ -418,7 +420,14 @@ const char *rheap_check(const RHeap *h) {
         }
     if (in_lists != listed) return "the lists and the heap's holes disagree";
     for (int i = 0; i < RHEAP_NHANDLE; i++) {
-        uint32_t b = h->mh[i].blk;
+        const RheapHandle *m = &h->mh[i];
+        uint32_t b = m->blk;
+        if (!m->used) {
+            if (b) return "a free handle slot still names a block";
+            continue;
+        }
+        bool has_block = m->state == RHEAP_MH_RESIDENT || m->state == RHEAP_MH_OUT || m->state == RHEAP_MH_IN;
+        if (has_block != (b != 0)) return "a handle's state and its block disagree";
         if (!b) continue;
         if (!bused(h, b) || !(rd(h, b) & F_MOVABLE)) return "a handle names a block that is not movable";
         if (rd(h, b + 4) != (uint32_t)(i + 1)) return "a movable block names another handle";
@@ -427,16 +436,23 @@ const char *rheap_check(const RHeap *h) {
 }
 
 // --- movable blocks ----------------------------------------------------------------
+//
+// COLD marks what runs only when memory is short (paging) or rarely (a handle
+// allocated): optimised for size on an -O3 image, where the rest of the heap is
+// on every allocation's path.
+#define COLD __attribute__((cold, noinline))
 
 static RheapHandle *slot(RHeap *h, int id) {
-    if (id < 1 || id > RHEAP_NHANDLE || !h->mh[id - 1].blk) return nullptr;
+    if (id < 1 || id > RHEAP_NHANDLE || !h->mh[id - 1].used) return nullptr;
+    return &h->mh[id - 1];
+}
+static const RheapHandle *cslot(const RHeap *h, int id) {
+    if (id < 1 || id > RHEAP_NHANDLE || !h->mh[id - 1].used) return nullptr;
     return &h->mh[id - 1];
 }
 
-int rheap_mh_alloc(RHeap *h, uint32_t n) {
-    int i = 0;
-    while (i < RHEAP_NHANDLE && h->mh[i].blk) i++;
-    if (i == RHEAP_NHANDLE) return 0;
+// A block for handle slot i, n bytes of contents. 0 when there is no room.
+COLD static uint32_t mh_block(RHeap *h, int i, uint32_t n) {
     if (n > 0x7FFFFF00u - MH_PREFIX) return 0;
     uint32_t bs = need(n + MH_PREFIX);
     int side = n >= h->large_min ? RHEAP_HIGH : RHEAP_LOW;
@@ -446,40 +462,189 @@ int rheap_mh_alloc(RHeap *h, uint32_t n) {
     wr(h, b, rd(h, b) | F_MOVABLE);
     wr(h, b + 4, (uint32_t)(i + 1));
     wr(h, b + 8, 0);
-    h->mh[i].blk = b;
-    h->mh[i].bytes = n;
-    h->mh[i].locks = 0;
-    return i + 1;
+    return b;
 }
 
-void *rheap_mh_lock(RHeap *h, int id) {
-    RheapHandle *m = slot(h, id);
-    if (!m) return nullptr;
-    m->locks++;
-    return h->base + m->blk + 4 + MH_PREFIX;
-}
-
-void rheap_mh_unlock(RHeap *h, int id) {
-    RheapHandle *m = slot(h, id);
-    if (m && m->locks) m->locks--;
-}
-
-void rheap_mh_free(RHeap *h, int id) {
-    RheapHandle *m = slot(h, id);
-    if (!m) return;
+// Give a handle's block back to the heap; the handle keeps its slot.
+COLD static void mh_unblock(RHeap *h, RheapHandle *m) {
     uint32_t b = m->blk;
+    if (!b) return;
     m->blk = 0;
-    m->bytes = 0;
-    m->locks = 0;
-    m->gen++;
     wr(h, b, rd(h, b) & ~F_MOVABLE);
     h->used_blocks--;
     release(h, b);
 }
 
+static void *payload(RHeap *h, const RheapHandle *m) { return h->base + m->blk + 4 + MH_PREFIX; }
+
+COLD int rheap_mh_alloc_flags(RHeap *h, uint32_t n, uint8_t flags) {
+    int i = 0;
+    while (i < RHEAP_NHANDLE && h->mh[i].used) i++;
+    if (i == RHEAP_NHANDLE) return 0;
+    uint32_t b = mh_block(h, i, n);
+    if (!b) return 0;
+    RheapHandle *m = &h->mh[i];
+    uint16_t gen = m->gen;
+    memset(m, 0, sizeof(*m));
+    m->gen = gen;
+    m->used = 1;
+    m->blk = b;
+    m->bytes = n;
+    m->flags = flags;
+    m->stamp = h->clock;
+    return i + 1;
+}
+
+int rheap_mh_alloc(RHeap *h, uint32_t n) { return rheap_mh_alloc_flags(h, n, 0); }
+
+COLD void rheap_mh_set_flags(RHeap *h, int id, uint8_t flags) {
+    if (RheapHandle *m = slot(h, id)) { m->flags = flags; m->stamp = h->clock; }
+}
+
+int rheap_mh_state(const RHeap *h, int id) {
+    const RheapHandle *m = cslot(h, id);
+    return m ? m->state : -1;
+}
+
+void *rheap_mh_lock(RHeap *h, int id) {
+    RheapHandle *m = slot(h, id);
+    // OUT is still in its block and usable: the page-out notices and gives up.
+    if (!m || (m->state != RHEAP_MH_RESIDENT && m->state != RHEAP_MH_OUT)) return nullptr;
+    m->locks++;
+    m->touches++;
+    m->stamp = h->clock;
+    return payload(h, m);
+}
+
+void rheap_mh_unlock(RHeap *h, int id) {
+    RheapHandle *m = slot(h, id);
+    if (m && m->locks) { m->locks--; m->stamp = h->clock; }
+}
+
+COLD void rheap_mh_free(RHeap *h, int id) {
+    RheapHandle *m = slot(h, id);
+    if (!m) return;
+    if (m->state == RHEAP_MH_IN) {
+        // Being read into: the reader still writes to the block. It is given up
+        // when the read ends (rheap_mh_in_commit).
+        m->freeing = 1;
+        return;
+    }
+    if (m->state == RHEAP_MH_PAGED) h->orphans++;
+    // An OUT block goes now: the copy still being made from it is thrown away at
+    // the commit, which sees the generation change.
+    mh_unblock(h, m);
+    uint16_t gen = (uint16_t)(m->gen + 1);
+    memset(m, 0, sizeof(*m));
+    m->gen = gen;
+}
+
 uint32_t rheap_mh_size(const RHeap *h, int id) {
-    if (id < 1 || id > RHEAP_NHANDLE || !h->mh[id - 1].blk) return 0;
-    return h->mh[id - 1].bytes;
+    const RheapHandle *m = cslot(h, id);
+    return m ? m->bytes : 0;
+}
+
+COLD int rheap_mh_pick(const RHeap *h, uint32_t min_idle_ms, uint32_t max_bytes) {
+    int best = 0;
+    bool best_disc = false;
+    uint32_t best_age = 0;
+    for (int i = 0; i < RHEAP_NHANDLE; i++) {
+        const RheapHandle *m = &h->mh[i];
+        if (!m->used || m->locks || m->state != RHEAP_MH_RESIDENT) continue;
+        if (!(m->flags & (RHEAP_MH_PAGEABLE | RHEAP_MH_DISCARDABLE))) continue;
+        uint32_t age = h->clock - m->stamp;
+        if (age < min_idle_ms) continue;
+        bool disc = m->flags & RHEAP_MH_DISCARDABLE;
+        if (!disc && max_bytes && m->bytes > max_bytes) continue;
+        bool better;
+        if (!best) better = true;
+        else if (disc != best_disc) better = disc;
+        else if (age != best_age) better = age > best_age;
+        else better = m->bytes > h->mh[best - 1].bytes;
+        if (better) { best = i + 1; best_disc = disc; best_age = age; }
+    }
+    return best;
+}
+
+COLD void *rheap_mh_out_begin(RHeap *h, int id, uint32_t key, RheapOut *o) {
+    RheapHandle *m = slot(h, id);
+    if (!m || m->locks || m->state != RHEAP_MH_RESIDENT || !(m->flags & RHEAP_MH_PAGEABLE)) return nullptr;
+    m->state = RHEAP_MH_OUT;
+    m->key = key;
+    o->gen = m->gen;
+    o->touches = m->touches;
+    o->bytes = m->bytes;
+    return payload(h, m);
+}
+
+COLD bool rheap_mh_out_commit(RHeap *h, int id, const RheapOut *o, uint32_t sum) {
+    RheapHandle *m = slot(h, id);
+    if (!m || m->gen != o->gen || m->state != RHEAP_MH_OUT) return false;    // freed meanwhile
+    if (m->locks || m->touches != o->touches || !(m->flags & RHEAP_MH_PAGEABLE)) {
+        m->state = RHEAP_MH_RESIDENT;          // used meanwhile: it stays
+        m->key = 0;
+        return false;
+    }
+    mh_unblock(h, m);
+    m->state = RHEAP_MH_PAGED;
+    m->sum = sum;
+    return true;
+}
+
+COLD bool rheap_mh_discard(RHeap *h, int id) {
+    RheapHandle *m = slot(h, id);
+    if (!m || m->locks || m->state != RHEAP_MH_RESIDENT || !(m->flags & RHEAP_MH_DISCARDABLE)) return false;
+    mh_unblock(h, m);
+    m->state = RHEAP_MH_GONE;
+    return true;
+}
+
+COLD void *rheap_mh_in_begin(RHeap *h, int id, uint32_t *bytes, uint32_t *key, uint32_t *sum) {
+    RheapHandle *m = slot(h, id);
+    if (!m || m->state != RHEAP_MH_PAGED) return nullptr;
+    uint32_t b = mh_block(h, id - 1, m->bytes);
+    if (!b) return nullptr;
+    m->blk = b;
+    m->state = RHEAP_MH_IN;
+    *bytes = m->bytes;
+    *key = m->key;
+    *sum = m->sum;
+    return payload(h, m);
+}
+
+COLD bool rheap_mh_in_commit(RHeap *h, int id, bool ok) {
+    RheapHandle *m = slot(h, id);
+    if (!m || m->state != RHEAP_MH_IN) return false;
+    if (m->freeing) {
+        mh_unblock(h, m);
+        uint16_t gen = (uint16_t)(m->gen + 1);
+        memset(m, 0, sizeof(*m));
+        m->gen = gen;
+        return false;
+    }
+    m->key = 0;
+    m->sum = 0;
+    if (!ok) { mh_unblock(h, m); m->state = RHEAP_MH_GONE; return false; }
+    m->state = RHEAP_MH_RESIDENT;
+    m->touches = 0;
+    m->stamp = h->clock;
+    return true;
+}
+
+COLD bool rheap_mh_key_live(const RHeap *h, uint32_t key) {
+    for (int i = 0; i < RHEAP_NHANDLE; i++) {
+        const RheapHandle *m = &h->mh[i];
+        if (m->used && m->key == key && (m->state == RHEAP_MH_OUT || m->state == RHEAP_MH_PAGED ||
+                                         m->state == RHEAP_MH_IN))
+            return true;
+    }
+    return false;
+}
+
+COLD uint32_t rheap_mh_take_orphans(RHeap *h) {
+    uint32_t n = h->orphans;
+    h->orphans = 0;
+    return n;
 }
 
 // The hole furthest from the wilderness, on m's side and further out than m,
@@ -500,7 +665,9 @@ static uint32_t far_hole(const RHeap *h, uint32_t m, uint32_t bs, int side) {
 uint32_t rheap_compact_step(RHeap *h) {
     for (int i = 0; i < RHEAP_NHANDLE; i++) {
         RheapHandle *mh = &h->mh[i];
-        if (!mh->blk || mh->locks) continue;
+        // Only RESIDENT: an OUT block is being copied from where it is, an IN
+        // block read into where it is.
+        if (!mh->blk || mh->locks || mh->state != RHEAP_MH_RESIDENT) continue;
         uint32_t m = mh->blk, s = bsize(h, m);
         int side = side_of(h, m);
         uint32_t to = far_hole(h, m, s, side);
