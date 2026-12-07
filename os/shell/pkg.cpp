@@ -667,9 +667,21 @@ bool pkg_install_file(const char *file, bool quiet, bool consume) {
     RpcAppHeader hdr;
     LoadResult rc;
     { LoaderGuard parse; rc = app_peek(src, &hdr); }
+    // A few hundred bytes, and still short: give back what is idle and try
+    // again, as the full load below does. Short of memory is not "not a valid
+    // package", which is what it used to say (a Pico W with an SSH session open,
+    // reinstalling calc, in the soak).
+    for (int k = 0; rc == LOAD_ERR_OOM && k < 8 && apps_make_room_step(); k++) {
+        LoaderGuard parse;
+        rc = app_peek(src, &hdr);
+    }
     if (rc != LOAD_OK) {
         storage_close_source(h);
-        out_err("Not a valid package: %s", load_result_str(rc));
+        if (rc == LOAD_ERR_OOM)
+            out_err("Not enough memory to read the package (%lu KB free, %lu KB in one piece). 'freeup' shows what is holding it.",
+                    (unsigned long)(heap_free() / 1024), (unsigned long)(heap_largest() / 1024));
+        else
+            out_err("Not a valid package: %s", load_result_str(rc));
         return false;
     }
     char name[24], version[12];
