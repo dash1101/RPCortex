@@ -69,9 +69,19 @@
 // under the operation lock, or the driver's own core-keyed mutex excludes
 // nothing between tasks and deadlocks between cores. Noting it rather than
 // refusing, because a latent wedge reported is better than a live one caused.
+//
+// With the radio off there is no driver to lock against: cyw43_arch_deinit has
+// taken its async context apart, and entering it is a hard fault (`wifi off`,
+// then `net`, did exactly that). Nothing preempts lwIP then, so the lock is
+// simply not taken.
 struct NetLock {
-    NetLock()  { if (!net_op_held()) net_unowned_note(); cyw43_arch_lwip_begin(); }
-    ~NetLock() { cyw43_arch_lwip_end(); }
+    bool held;
+    NetLock() : held(g_radio_up) {
+        if (!held) return;
+        if (!net_op_held()) net_unowned_note();
+        cyw43_arch_lwip_begin();
+    }
+    ~NetLock() { if (held) cyw43_arch_lwip_end(); }
 };
 
 // --- one owner at a time ----------------------------------------------------
