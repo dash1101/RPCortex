@@ -513,11 +513,14 @@ def cmd_cut(a):
     if a.skip_build:
         plan("use the images already in out/ (they must be for build %s)" % build, dry)
     else:
-        for b, var in targets():
+        # The host suites prove the source, which is the same for every image: they
+        # run with the first build only. Each run is about four minutes; once per
+        # image they were most of a release's build time.
+        for i, (b, var) in enumerate(targets()):
             cmd = ["./build.sh", b] + (VARIANTS[b][var] if var else [])
-            plan("%s   (image checks and the host suites)" % " ".join(cmd), dry)
+            plan("%s   (image checks%s)" % (" ".join(cmd), " and the host suites" if i == 0 else ""), dry)
             if not dry:
-                sh(cmd)
+                sh(cmd, env=dict(os.environ, **({} if i == 0 else {"RPC_SKIP_HOST_SUITES": "1"})))
 
     # 2. the images must be this version and build
     want = comparable(v, build).encode()
