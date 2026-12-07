@@ -477,7 +477,7 @@ def cmd_resolve(a):
     return 0
 
 
-def ctable(board, chosen, sizes=None):
+def ctable(board, chosen, sizes=None, lean=False):
     """The feature table as the firmware reads it (core/featset.h): one FT(...) row per
     feature, in table order, for this board and this image, with the sizes measured for
     this board. Written beside features.cmake at every configure (featuretab.inc), and
@@ -527,8 +527,11 @@ def ctable(board, chosen, sizes=None):
             else:
                 flash, ram = v["flash"] - base["flash"], v["ram"] - base["ram"]
                 fits = 0 if (v.get("fits") is False or v["flash"] > v.get("slot", base.get("slot", 1 << 30))) else 1
+        # lean: a board that does not switch images itself (the RP2040 ones,
+        # RPC_FEATURE_SWITCH=0) never reads a name back or looks one up by alias,
+        # so its firmware carries neither.
         lines.append('FT("%s", "%s", "%s", "%s", 0x%x, %d, %d, %d, %d, %d, %d)' % (
-            f.name, " ".join(f.aliases), f.title, f.tag, req, 1 if board in f.boards else 0,
+            f.name, "" if lean else " ".join(f.aliases), f.title, "" if lean else f.tag, req, 1 if board in f.boards else 0,
             1 if f.name in std else 0, 1 if f.name in chosen else 0, flash, ram, fits))
     return "\n".join(lines) + "\n"
 
@@ -609,7 +612,7 @@ def cmd_cmake(a):
         fh.write("\n".join(lines) + "\n")
     # And the table the firmware reads (core/featset.h, the `features` command).
     with open(os.path.join(os.path.dirname(os.path.abspath(a.out)), "featuretab.inc"), "w") as fh:
-        fh.write(ctable(a.board, chosen))
+        fh.write(ctable(a.board, chosen, lean=CHIP[a.board] == "RP2040"))
     return 0
 
 

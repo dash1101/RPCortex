@@ -143,9 +143,7 @@ int feature_missing(Feature f) {
               "needs another feature out as well: --with tabs --without sd).";
         break;
     case FEAT_DRIVERS:
-        why = "This image was built without drivers (the display hub, driver and driver scan). "
-              "The Pico and Pico W leave them out to keep room in their firmware: "
-              "'sudo features add drivers' finds an image with them.";
+        why = "This image was built without drivers (the display hub and driver), for room.";
         break;
     }
     out_err("%s", why);

@@ -110,33 +110,28 @@ H("update", "s", "upgrade os release new version rollback ota",
   "update rollback\tgo back to the previous firmware\n"
   "update channel [stable|rolling|default]\tmilestones only, or every build",
   "", "update check\nsudo update install\nsudo update channel stable", "ver features")
-H("display", "s", "screen oled lcd panel monitor console",
-  "display\tthe driver, and what it is showing\n"
-  "display console on|off\tthe console's last lines, when no program shows\n"
-  "display test\ta pattern for three seconds\n"
-  "display on|off\tthe panel's power\n"
-  "display contrast <0-255>\ndisplay invert on|off",
+H("display", "s", "screen oled panel",
+  "display\tthe driver and what it shows\n"
+  "display console on|off\tthe console on it\n"
+  "display test | on | off\ndisplay contrast <0-255> | invert on|off",
   "One display for every program: a driver package (oled) puts frames on its panel, "
   "and a program draws without knowing which panel it is. 'driver use display oled' "
   "chooses the driver.", "", "driver")
-H("driver", "s", "drivers hardware module plug play pnp detect i2c sensor screen",
-  "driver [list]\tinstalled and in the repository\n"
-  "driver info <name>\tits class, and whether in use\n"
-  "sudo driver install <name>\tfrom the repository\n"
-  "sudo driver remove <name>\tstopped first if in use\n"
-  "sudo driver use <class> <name> [k=v]\tnow and at every boot\n"
+H("driver", "s", "hardware module pnp detect i2c",
+  "driver [list] | info <name>\n"
+  "sudo driver install|remove <name>\n"
+  "sudo driver use <class> <name> [k=v]\tnow and at boot\n"
   "driver scan i2c <sda> <scl> [--id]\twhat is attached",
   "A driver is a package that serves a class of device (display, sensor, input, "
   "radio, storage); programs reach it through the firmware. scan reads the bus "
   "it is given and suggests drivers; it writes only an ID register's number "
   "where that is safe, and installs nothing.",
   "driver scan i2c 4 5\nsudo driver install oled\nsudo driver use display oled kind=ssd1309", "display pkg")
-H("features", "s", "variant build options modules turn on off add remove size flash ram windows",
+H("features", "s", "variant build modules add remove size",
   "features\teach feature, in or out, its flash and RAM\n"
-  "features available\twhat the release offers this board\n"
-  "sudo features add <name>\tmove to an image with it, at the next restart\n"
-  "sudo features remove <name>\tmove to one without it, likewise\n"
-  "sudo features cancel\tforget a change waiting for the restart",
+  "features available\tthe release's images for this board\n"
+  "sudo features add|remove <name>\tat the next restart\n"
+  "sudo features cancel",
   "A feature is built into the firmware or left out, so adding one means another "
   "image. add and remove find the published image with that set (or the nearest "
   "with more), download and check it, and install it at the next reboot. Files and "
