@@ -805,8 +805,8 @@ void update_report_boot(void) {
     } else {
         out_ok("Updated from %s to %s.", from[0] ? from : "an earlier build", to);
         out_multi("  Now running %s %s.", RPC_OS_LONG, RPC_OS_CODENAME);
+        log_addf(LOG_K_OK, "update: now running %s (was %s)", RPC_OS_LONG, from);
     }
-    log_addf(LOG_K_OK, "update: now running %s (was %s)", RPC_OS_LONG, from);
 
     reg_set("System.Update_To", "");
     reg_set("System.Update_From", "");

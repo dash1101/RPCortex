@@ -223,17 +223,16 @@ Each is a few seconds of `features add` for a person, and a few megabytes and ab
 ## 5. What the device shows
 
 ```
-> features
-  Image standard (pico2_w). Each feature's cost here:
-                       flash    RAM
-  wifi         in     516 KB  99 KB  Wi-Fi
-  bluetooth    in     138 KB  19 KB  Bluetooth
-  ...
-  tabs         in      17 KB      -  Tabs
-  drivers      in      ...           Drivers
-  devpkgs      out         -      -  Development packages (too big here)
-  scan         out      6 KB   4 KB  Hardware scan (module; RAM while it runs)
-  Measured at build 887 (06890006); Wi-Fi's figure includes what needs it.
+> features                       (a Pico 2 running the image without tabs, build 903)
+  Image notabs (pico2). Each feature's cost here:
+                      flash    RAM
+  sd           in     13 KB   2 KB  microSD
+  peripherals  in     15 KB      -  Add-on drivers
+  tabs         out    19 KB      -  Tabs
+  drivers      in      8 KB   2 KB  Drivers
+  devpkgs      out        -      -  Development packages (too big here)
+  scan         out     6 KB   4 KB  Hardware scan (module; RAM while it runs)
+  Measured at build 894 (e1b89b00); Wi-Fi's figure includes what needs it.
   'sudo features add|remove <name>', 'features available'.
 ```
 
