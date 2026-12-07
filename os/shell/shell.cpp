@@ -1209,6 +1209,13 @@ static int run_line(char *line, bool top) {
         seg = cmdline_trim(seg);
         bool skip_it = (kind == CON_AND && last_status != 0) ||
                        (kind == CON_OR  && last_status == 0);
+        // A sudo that could not ask for its password (link EXEC, a script run
+        // from a program) stops the line there. The host sends AUTH and then
+        // the whole line again, so whatever came after the refused sudo would
+        // otherwise run twice, once without it: `sudo pkg install x; rm x`
+        // removed x before the install it was for. Nested runners (scripts)
+        // see the flag too, so a script stops at the same place.
+        if (task_shell()->sudo_flags & SUDO_F_BLOCKED) return last_status ? last_status : 1;
         if (*seg && !skip_it) {
             out_clear_error();
             if (top) intr_clear();     // a stray Ctrl+C at the prompt must not kill this

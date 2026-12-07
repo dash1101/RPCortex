@@ -16,6 +16,8 @@ Summary:
 
 ### Fixed
 
+- A `sudo` that cannot ask for its password (a line from `rpc exec`, RPC Studio or a script run by a program) now stops the rest of the line. The rest used to run without it before the computer sent the password and the line again, so `sudo pkg install x; rm x` deleted x before the install could use it. RPC Studio 1.7.1 also sends the password first for a line that says `sudo`, so nothing in it runs twice.
+
 ### Security
 
 ### Changed
