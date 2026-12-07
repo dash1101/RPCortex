@@ -41,6 +41,8 @@ Summary: Packages built for each kind of Pico from one source, twice as fast or 
 - `tailnet` 0.2 holds 115 KB instead of 145 KB on a Pico 2 W on tailscale.com, and leaves a 76 KB free block instead of 34 KB, so it loads again on a board that is in use (it was refused at 97 KB free).
 - `tailnet` keeps packets moving while it does a WireGuard handshake. A rekey used to stop the tunnel for up to half a second every two minutes (worst of 300 pings a second apart: 567 ms); the same 300 pings now, three rekeys among them: none lost, worst 14.1 ms. A handshake message arriving during another's arithmetic waits for it instead of being dropped.
 - A package's UDP sockets and tunnel are read without entering the network stack, and datagrams no longer hold lwIP's receive buffers while they wait.
+- `ps -s` says how much of core 0's longest hold was spent in an interrupt handler, not by the task it names. On the W boards the radio's network work runs in an interrupt, and its time used to read as the shell's or SSH's: on a Pico W, "1.8 s, shell, saving the registry" was the TLS handshake of a fetch running at the same moment.
+- `tools/soak.py --load` uses the board between samples the way a person does (help, files, htop, the editor, tuidemo, `tabs`, package reinstalls, updates, Wi-Fi dropped and joined again, SSH sessions) and logs anything that hangs, fails or holds a core too long.
 
 ### Fixed
 
@@ -72,6 +74,9 @@ Summary: Packages built for each kind of Pico from one source, twice as fast or 
 - Swap.Auto pages out what nothing points into, which on these boards is the background tabs of `tabs` (and, dropped rather than written, a full-screen app's last frame). Stacks, packages and network buffers cannot be paged without an MMU, so it does not stretch memory without limit: on a Pico 2 W with three `tabs` at 132x40, `tailnet` in one and `htop` in another, htop now gets its sandbox but not its 12 KB screen. On a Pico and Pico W, which have no `tabs`, nothing is written to page files at all, and no swap file is started for a package: Swap.Auto there only drops an idle full-screen app's frame.
 - htop 1.4 needs this firmware (ABI 1.35).
 - The display and `oled` have run on a Pico 2 W and a Pico 2 through the real calls, but not yet on a real panel. Nova D1's GUI keeps its own screen code for now; `oled` will not start while it runs.
+- On a Pico W, each HTTPS connection stops everything else on core 0 (the USB console, SSH sessions, the shell) while the TLS handshake's arithmetic runs in the radio's interrupt: 1.6 s for raw.githubusercontent.com and 3.6 s for github.com, measured with `ps -s`. Nothing is lost and the watchdog allows 16 s, but typing and SSH output pause. The Pico 2 W is faster at it.
+- A redirect keeps at most 2047 bytes of a command's output: `logdump > f` or `cat a b > c` stop there and say "Output truncated at 2047 bytes." `cp` copies a file of any size.
+- A line typed at the prompt can be at most 127 characters; a longer one is refused whole ("That line was too long to take in whole"). Lines sent by RPC Studio (`rpc exec`) are not limited this way.
 
 ## v2.0.884-beta, 2026-12-06
 
