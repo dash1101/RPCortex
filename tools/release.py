@@ -85,8 +85,10 @@ VARIANTS = {
     # and TLS (docs/FEATURES.md, "The variant matrix").
     "pico_w": {"btc-nosd": ["--with", "btclassic", "--without", "sd"],
                "nobt": ["--without", "bluetooth"]},
-    # A Wi-Fi-only Pico 2 W: 19 KB more RAM and 138 KB less firmware.
-    "pico2_w": {"nobt": ["--without", "bluetooth"]},
+    # A Wi-Fi-only Pico 2 W: 19 KB more RAM and 138 KB less firmware. And the
+    # display hub and drivers, in no standard image until Nova D1 uses them.
+    "pico2_w": {"nobt": ["--without", "bluetooth"], "drv": ["--with", "drivers"]},
+    "pico2": {"drv": ["--with", "drivers"]},
     # The display hub and drivers on a Pico, in the room microSD leaves.
     "pico": {"nosd-drv": ["--with", "drivers", "--without", "sd"]},
 }

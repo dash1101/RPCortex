@@ -68,9 +68,13 @@ typedef struct {
 // bits RPC_APP_DRIVER_CLASS sets. It registers a command with its own name that
 // takes `start [key=value ...]` and `stop`, which is how `driver use` and the boot
 // start it (PACKAGES.md, "Drivers"). Older firmware ignores both.
-#define RPC_APP_F_DRIVER    0x4u
-// Bits 20-23: bits 8-15 are RPC_APP_HEAP_KB, and 16-19 are taken for the processor
-// a package was built for (the multiarch work, API 1.34).
+//
+// Bit 24, beside the class: 0x4 is RPC_APP_F_NO_HEAP (the tailnet-slim work, in a
+// tailnet package already built), and the low bits are where the next plain flags
+// go. The flag bits in use: 0-2 flags, 8-15 RPC_APP_HEAP_KB, 16-19 the processor a
+// package was built for (the multiarch work, API 1.34), 20-23 the driver's class,
+// 24 this. drvcfg_test checks that none of them overlap.
+#define RPC_APP_F_DRIVER    0x1000000u
 #define RPC_APP_DRIVER_CLASS(c)  ((((uint32_t)(c)) & 0xfu) << 20)
 #define RPC_APP_DRIVER_CLASS_OF(flags)  (((flags) >> 20) & 0xfu)
 #define RPC_DRIVER_DISPLAY  1      // fw_display_*: the display hub

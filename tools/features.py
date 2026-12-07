@@ -152,15 +152,18 @@ FEATURES = (
             default=lambda board: CHIP[board] != "RP2040"),
     # The display hub (fw_display_*, the `display` command and the console on the
     # screen), the `driver` command and its I2C scan: where driver packages meet the
-    # programs that use them. Not in the RP2040 boards' standard images, for their
-    # slots (about 13 KB); the boards these drivers are for (Nova D1) are RP2350.
-    # Without it the calls answer "no display", as on a board with none attached.
+    # programs that use them. In no standard image yet: nothing published uses the
+    # hub until Nova D1 moves onto it, and with the multiarch and autoswap work the
+    # RP2350 slots cannot carry its 8 KB for nothing (the Pico 2 W image was 4.5 KB
+    # over its partition with all three). A release publishes a drv image for each
+    # RP2350 board, which `sudo features add drivers` switches to; the RP2040 boards
+    # have nosd-drv. Without it the calls answer "no display", as on a board with
+    # none attached.
     Feature("drivers", "drv", "RPC_FEATURE_DRIVERS", "RPC_HAS_DRIVERS", "Drivers",
             "The display hub driver packages attach to (fw_display_*: one display for every "
             "program, and the console on it), the driver command (drivers by class, install, "
             "use) and driver scan, which finds what is on an I2C bus and suggests its driver.",
-            BOARDS, aliases=("driver", "display"),
-            default=lambda board: CHIP[board] == "RP2350"),
+            BOARDS, aliases=("driver", "display"), default=False),
     Feature("devpkgs", "dev", "RPC_DEV_PACKAGES", "RPC_DEV_PACKAGES", "Development packages",
             "bench, probe, stress and havoc, baked into the image so a board can be tested "
             "before it has a network. For working on the OS; a release never has them.",

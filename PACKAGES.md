@@ -315,6 +315,8 @@ use the device without carrying code for it. Its header says so:
 RPC_APP_VER_FLAGS("oled", "1.0", RPC_APP_F_DRIVER | RPC_APP_DRIVER_CLASS(RPC_DRIVER_DISPLAY));
 ```
 
+- **Bits:** `RPC_APP_F_DRIVER` is flag bit 24 and the class is bits 20-23, clear of
+  `RPC_APP_HEAP_KB` (8-15), the build target (16-19) and the low flags.
 - **Classes:** `RPC_DRIVER_DISPLAY` (the display above), `_SENSOR`, `_INPUT`, `_RADIO`,
   `_STORAGE`. Only the display has a hub in the firmware so far; the others are named so a
   driver can say what it is. Firmware before 1.36 ignores the bits.

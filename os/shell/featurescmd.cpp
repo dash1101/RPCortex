@@ -187,30 +187,27 @@ static bool avail_one(void *, const RepoEntry *e, const char *variant) {
 
 // --- features add | remove ---------------------------------------------------------
 
-// The images worth offering, from one pass over the list: the nearest that holds
-// everything wanted (fewest extra), and, for when none does, the nearest that holds
-// the feature asked for (fewest of the rest dropped). Earlier entries win a tie.
+// The image to offer, from one pass over the list: the one that holds everything
+// wanted with the fewest extra, never one holding what is being taken out. Earlier
+// entries win a tie. (core/featset also has featset_pick_nearest, the published
+// trade-off for a set no image holds: Classic on a Pico W comes without microSD.
+// Those trade-offs are RP2040 variants, and the RP2040 boards change images from a
+// computer, so the firmware does not carry it.)
 struct Pick {
-    FeatMask   want, forbid, core;
-    int        x1, d2, x2;         // 99: none yet
-    FeatMask   m1, m2;
-    char       v1[32], v2[32];
-    RepoEntry *e1, *e2;            // heap: an entry is half a kilobyte
+    FeatMask   want, forbid;
+    int        x1;                 // features beyond `want`; 99: none yet
+    FeatMask   m1;
+    char       v1[32];
+    RepoEntry *e1;                 // heap: an entry is half a kilobyte
 };
 
 static bool pick_one(void *ctx, const RepoEntry *e, const char *variant) {
     Pick *p = (Pick *)ctx;
-    FeatMask m = 0, extra = 0, dropped = 0;
+    FeatMask m = 0, extra = 0;
     if (!variant || !featset_parse(&kTable, variant, &m)) return true;
     if (featset_pick(&m, 1, p->want, p->forbid, &extra) >= 0) {
         int x = featset_count(extra);
         if (x < p->x1) { p->x1 = x; p->m1 = m; *p->e1 = *e; snprintf(p->v1, sizeof(p->v1), "%s", variant); }
-    } else if (featset_pick_nearest(&m, 1, p->want, p->core, p->forbid, &dropped, &extra) >= 0) {
-        int d = featset_count(dropped), x = featset_count(extra);
-        if (d < p->d2 || (d == p->d2 && x < p->x2)) {
-            p->d2 = d; p->x2 = x; p->m2 = m; *p->e2 = *e;
-            snprintf(p->v2, sizeof(p->v2), "%s", variant);
-        }
     }
     return true;
 }
@@ -230,20 +227,15 @@ static int features_change(bool add, const char *name, bool yes, bool unsigned_o
     diff(want, d, sizeof(d));
     out_info("Wanted:%s", d);
 
-    // Never an image holding what is being taken out; for an addition, the feature
-    // and what it needs are the part that must be there.
-    Pick p{want, add ? (FeatMask)0 : (FeatMask)(in & ~want), add ? featset_add(&kTable, 0, i) : (FeatMask)0,
-           99, 99, 99, 0, 0, "", "", (RepoEntry *)malloc(sizeof(RepoEntry)), (RepoEntry *)malloc(sizeof(RepoEntry))};
-    if (!p.e1 || !p.e2) { free(p.e1); free(p.e2); out_err("Not enough memory."); return 1; }
-    if (!update_images(pick_one, &p, unsigned_ok)) { free(p.e1); free(p.e2); return 1; }
-    bool exact = p.x1 != 99, near = !exact && p.d2 != 99;
-    RepoEntry *best = exact ? p.e1 : p.e2;
-    const char *variant = exact ? p.v1 : p.v2;
-    FeatMask got = exact ? p.m1 : p.m2;
-    char args[128];
-    build_args(want, args, sizeof(args));
-    if (!exact && !near) {
-        free(p.e1); free(p.e2);
+    Pick p{want, add ? (FeatMask)0 : (FeatMask)(in & ~want), 99, 0, "", (RepoEntry *)malloc(sizeof(RepoEntry))};
+    if (!p.e1) { out_err("Not enough memory."); return 1; }
+    if (!update_images(pick_one, &p, unsigned_ok)) { free(p.e1); return 1; }
+    RepoEntry *best = p.e1;
+    const char *variant = p.v1;
+    if (p.x1 == 99) {
+        free(p.e1);
+        char args[128];
+        build_args(want, args, sizeof(args));
         out_err("The release has no %s image with that set.", FEATTAB_BOARD);
         // Measured over the slot on its own: the build needs something else out too.
         FeatMask over = 0;
@@ -257,32 +249,27 @@ static int features_change(bool add, const char *name, bool yes, bool unsigned_o
                   over ? " --without <another>" : "");
         return 1;
     }
-    if (exact && p.x1) {
-        diff(got, d, sizeof(d));
+    if (p.x1) {
+        diff(p.m1, d, sizeof(d));
         out_info("Nearest published: %s (%s).", variant, d + 1);
-    }
-    if (near) {
-        diff(got, d, sizeof(d));
-        out_warn("None has all of that; the nearest with %s is %s (%s).", kRows[i].name, variant, d + 1);
     }
     if (!RPC_OTA_IMAGES || !update_can_download_image()) {
         out_info("This board cannot download an image: rpc flash the %s%s%s .uf2 from the release.",
                  FEATTAB_BOARD, strcmp(variant, "standard") ? "-" : "", strcmp(variant, "standard") ? variant : "");
-        free(p.e1); free(p.e2);
+        free(p.e1);
         return 1;
     }
     bool newer = repo_version_cmp(best->ver, RPC_OS_BUILDVER) > 0;
     if (!strcmp(variant, running_variant()) && !newer) {
-        free(p.e1); free(p.e2);
+        free(p.e1);
         out_ok("This image is already the nearest.");
         return 0;
     }
     out_multi("  %s %s, %lu KB%s: installed at the next restart.", variant, best->ver,
               (unsigned long)(best->size / 1024), newer ? " (also an update)" : "");
-    // A near pick leaves something out that was not asked about: always asked.
-    if ((!yes || near) && !session_confirm("  Continue?")) { free(p.e1); free(p.e2); return 0; }
+    if (!yes && !session_confirm("  Continue?")) { free(p.e1); return 0; }
     bool ok = update_fetch_pending(best, variant);
-    free(p.e1); free(p.e2);
+    free(p.e1);
     if (!ok) return 1;
     out_ok("Ready: 'sudo reboot' installs it, 'sudo features cancel' forgets it.");
     return 0;

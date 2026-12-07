@@ -18,7 +18,7 @@ A **driver is a package** (PACKAGES.md) whose header says so:
 RPC_APP_VER_FLAGS("oled", "1.0", RPC_APP_F_DRIVER | RPC_APP_DRIVER_CLASS(RPC_DRIVER_DISPLAY));
 ```
 
-`RPC_APP_F_DRIVER` and the four class bits are header bits that firmware from before
+`RPC_APP_F_DRIVER` (flag bit 24) and the four class bits (20-23) are header bits that firmware from before
 API 1.36 ignores. The classes are `display`, `sensor`, `input`, `radio` and `storage`.
 
 A package may not call into another package's code (an outer call's way out was
@@ -68,8 +68,10 @@ driver scan i2c <sda> <scl> [--id]     what is attached (section 2)
   `"kind": "driver", "class": "display"`, and `make_index.py` copies `class` into the
   index as it already copies `kind`. `oled` and `pnp` go up then.
 - **The drivers feature.** The hub, `display`, `driver` and the scan's front end are a
-  build feature, `drivers`: standard on RP2350, left out on the RP2040 boards, whose
-  slots could not take the 13 KB (docs/FEATURES.md). Without it the commands say so and
+  build feature, `drivers`, in no standard image yet: nothing published uses the hub
+  until Nova D1 moves onto it, and its 8 KB did not fit the Pico 2 W beside the
+  multiarch and autoswap work. A release publishes `pico2_w-drv` and `pico2-drv`
+  (`sudo features add drivers` switches to them) and `pico-nosd-drv` (docs/FEATURES.md). Without it the commands say so and
   the `fw_display_*` calls answer "no display".
 
 ---

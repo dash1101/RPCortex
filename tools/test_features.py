@@ -16,10 +16,10 @@ def run(*args):
 
 class Standard(unittest.TestCase):
     def test_every_board_gets_what_it_can_have(self):
-        self.assertEqual(F.standard("pico2_w"), ["wifi", "bluetooth", "btclassic", "btaudio", "ssh", "tunnel", "sd", "peripherals", "tabs", "drivers"])
+        self.assertEqual(F.standard("pico2_w"), ["wifi", "bluetooth", "btclassic", "btaudio", "ssh", "tunnel", "sd", "peripherals", "tabs"])
         # The Pico W has SSH and Bluetooth LE, and leaves Bluetooth Classic out to make room.
         self.assertEqual(F.standard("pico_w"), ["wifi", "bluetooth", "ssh", "sd"])
-        self.assertEqual(F.standard("pico2"), ["sd", "peripherals", "tabs", "drivers"])
+        self.assertEqual(F.standard("pico2"), ["sd", "peripherals", "tabs"])
         # microSD on every board; the Pico leaves the add-on drivers out (the smallest slot).
         self.assertEqual(F.standard("pico"), ["sd"])
         chosen, _ = F.resolve("pico", with_="peripherals")
@@ -81,13 +81,13 @@ class Esp32(unittest.TestCase):
 class Resolve(unittest.TestCase):
     def test_leaving_out_bluetooth(self):
         chosen, notes = F.resolve("pico2_w", without="bluetooth")
-        self.assertEqual(chosen, ["wifi", "ssh", "tunnel", "sd", "peripherals", "tabs", "drivers"])
+        self.assertEqual(chosen, ["wifi", "ssh", "tunnel", "sd", "peripherals", "tabs"])
         self.assertEqual(F.variant("pico2_w", chosen), "nobt")
         self.assertEqual(notes, [])
 
     def test_leaving_out_wifi_takes_bluetooth_and_ssh_with_it(self):
         chosen, _ = F.resolve("pico2_w", without="wifi")
-        self.assertEqual(chosen, ["sd", "peripherals", "tabs", "drivers"])
+        self.assertEqual(chosen, ["sd", "peripherals", "tabs"])
         # -nowifi already says there is no Bluetooth or SSH; they are not named twice.
         self.assertEqual(F.variant("pico2_w", chosen), "nowifi")
 
