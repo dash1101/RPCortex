@@ -73,7 +73,9 @@ BOARDS = ("pico2_w", "pico_w", "pico2", "pico")
 # that takes the first image for a board (the site's flasher) still gets the
 # standard one.
 VARIANTS = {
-    "pico_w": {"btc": ["--with", "btclassic"]},      # Bluetooth Classic beside SSH
+    # Bluetooth Classic beside SSH. Without the microSD driver since 2.0.863: with
+    # it the image is 6 KB over the Pico W's 832 KB slot.
+    "pico_w": {"btc-nosd": ["--with", "btclassic", "--without", "sd"]},
 }
 
 

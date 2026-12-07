@@ -55,6 +55,8 @@ Summary: Free memory stays in one piece. The Pico boards have a new memory alloc
 
 ### Changed
 
+- The Pico W image with Bluetooth Classic is now `pico_w-btc-nosd`, without the microSD driver: with it, the image is 6 KB over the Pico W's slot. A board on the earlier `pico_w-btc` image moves to it with `sudo update online --variant btc-nosd`; a plain update would warn and install the standard image, without Bluetooth Classic.
+
 ### Known issues
 
 - Ctrl+Alt+F1..F12 do not switch tabs: most desktops take them before a terminal sees them. Ctrl+B and Alt are used instead.

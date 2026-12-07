@@ -192,19 +192,19 @@ class OnlyTheStandardImage(unittest.TestCase):
 
     def test_a_published_variant_passes_as_itself_and_only_as_itself(self):
         with tempfile.TemporaryDirectory() as d:
-            p = self.image(d, "rpcortex-v2-pico_w-btc.bin", b"\0" * 300 + b"rpcimage:btc\0")
-            self.assertIsNone(r.not_standard("pico_w", p, "btc"))
-            self.assertIn("custom image (btc)", r.not_standard("pico_w", p))
+            p = self.image(d, "rpcortex-v2-pico_w-btc-nosd.bin", b"\0" * 300 + b"rpcimage:btc-nosd\0")
+            self.assertIsNone(r.not_standard("pico_w", p, "btc-nosd"))
+            self.assertIn("custom image (btc-nosd)", r.not_standard("pico_w", p))
             q = self.image(d, "rpcortex-v2-pico_w.bin", b"\0" * 300 + b"rpcimage:standard\0")
-            why = r.not_standard("pico_w", q, "btc")
-        self.assertIn("not btc", why)
-        self.assertIn("./build.sh pico_w --with btclassic", why)
+            why = r.not_standard("pico_w", q, "btc-nosd")
+        self.assertIn("not btc-nosd", why)
+        self.assertIn("./build.sh pico_w --with btclassic --without sd", why)
 
     def test_variants_come_after_every_standard_image(self):
         t = r.targets()
         self.assertEqual(t[:len(r.BOARDS)], [(b, "") for b in r.BOARDS])
-        self.assertIn(("pico_w", "btc"), t[len(r.BOARDS):])
-        self.assertEqual(r.image_stem("pico_w", "btc"), "rpcortex-v2-pico_w-btc")
+        self.assertIn(("pico_w", "btc-nosd"), t[len(r.BOARDS):])
+        self.assertEqual(r.image_stem("pico_w", "btc-nosd"), "rpcortex-v2-pico_w-btc-nosd")
         self.assertEqual(r.image_stem("pico", ""), "rpcortex-v2-pico")
 
     def test_every_variant_resolves_to_its_own_name(self):
