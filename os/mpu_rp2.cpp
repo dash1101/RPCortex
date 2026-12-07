@@ -35,6 +35,9 @@
 #include <string.h>
 #include "pico/stdlib.h"
 #include "hardware/structs/mpu.h"
+#if !PICO_RP2040
+#include "pico/platform/cpu_regs.h"
+#endif
 #include "hardware/sync.h"
 
 // The linker's idea of where each core's boot stack ends. Core 0's task (pid 1)
@@ -108,6 +111,20 @@ extern "C" void mpu_platform_init(void) {
     // SRAM rather than to describe anything new — see core/mpu.cpp.
     mpu_hw->mair[0] = 0xFFu;
     mpu_hw->mair[1] = 0;
+
+    // COPROCESSORS ARE FOR PRIVILEGED CODE, except the FPU.
+    //
+    // The SDK enables the RP2350's GPIO (CP0), double-precision (CP4) and
+    // redundancy (CP7) coprocessors with FULL access in CPACR, unprivileged
+    // included, and no MPU region covers a coprocessor. So a sandboxed package
+    // could set any pin, the radio's included, or trip the redundancy
+    // coprocessor's panic, with one instruction the protection never sees.
+    // Nothing unprivileged needs them: the firmware reaches them privileged,
+    // and a package's double arithmetic is a supervisor call into it. Clearing
+    // the high bit of each field leaves 0b01, privileged only. CP10/CP11, the
+    // FPU, keep full access: an armv8m package does its single-precision
+    // arithmetic there itself. Per core, like the rest of this function.
+    arm_cpu_hw->cpacr &= ~((1u << 1) | (1u << 9) | (1u << 15));
 #endif
 
     // PRIVDEFENA: where no region matches, privileged code keeps the default
