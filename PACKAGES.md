@@ -306,6 +306,29 @@ One call to wait on, frames and controls alike, so a driver is a loop. A driver 
 task ends is detached by the firmware. `oled` in the package repository is the first:
 SSD1306, SSD1309 and SH1106 over I2C, with the start-up sequences Nova D1 proved on glass.
 
+## Drivers (API 1.34)
+
+A **driver** is a package that puts a kind of device at the OS's service, so programs
+use the device without carrying code for it. Its header says so:
+
+```c
+RPC_APP_VER_FLAGS("oled", "1.0", RPC_APP_F_DRIVER | RPC_APP_DRIVER_CLASS(RPC_DRIVER_DISPLAY));
+```
+
+- **Classes:** `RPC_DRIVER_DISPLAY` (the display above), `_SENSOR`, `_INPUT`, `_RADIO`,
+  `_STORAGE`. Only the display has a hub in the firmware so far; the others are named so a
+  driver can say what it is. Firmware before 1.34 ignores the bits.
+- **Its command** has the package's name and takes `start [key=value ...]` and `stop`.
+  `driver use <class> <name> [key=value ...]` runs `<name> start ...` at once and at every
+  boot; `driver use <class> none` and `driver remove` run `<name> stop`. Options are
+  `key=value` words only.
+- **It runs a task** and stays loaded while the task runs, as `oled` does. A driver never
+  calls into another package: programs reach it through the firmware's hub.
+- **In the repository** a driver's entry has `"kind": "driver"` and `"class": "display"`,
+  which `driver list` reads.
+
+docs/DRIVERS.md has the design, and plug and play: `driver scan` and the `pnp` package.
+
 ## Rules that are not obvious
 
 **Memory.** On an RP2350 a package runs sandboxed, and `fw_malloc` hands out

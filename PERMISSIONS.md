@@ -44,6 +44,8 @@ device ask every time, and the everyday ones (reading, Wi-Fi, a restart) do not.
 | `stock` | `list` | | installing a built-in package |
 | `run` | a script; a package on a Pico 2 or Pico 2 W | | a package on a Pico or Pico W, where packages run with the OS's own privileges |
 | `update` | | `check`, `rollback` (what is saved) | `install`, `from-file`, `rollback --now`, `--save`, `--forget` |
+| `features` | the list, `available` | | `add`, `remove` (another firmware image, at the next reboot; or a module's package), `cancel` |
+| `driver` | `list`, `info` | `scan` (it drives the pins it is given) | `install`, `remove`, `use` (started at every boot) |
 | `ssh` | the client, `keygen`, `pubkey`, `server status`, `server fingerprint` | | `server on`, `off`, `port`, `rekey` |
 | `autonomy` | | `status` | `on`, `off` |
 | `network` | | `status` | `off`; `on`, and only at the board's own USB console |
@@ -56,7 +58,7 @@ device ask every time, and the everyday ones (reading, Wi-Fi, a restart) do not.
 | `usermod`, `rmuser` | | | every form |
 | `regreset`, `factoryreset`, `failboot`, `memfrag` | | | every form |
 | `safeboot` | | a plain restart into maintenance | with a command to run there |
-| `reg` | | reading; setting anything else | `set` of `System.Autonomous`, `System.Setup`, `System.Active_User`, `System.SafeBoot*`, `System.NetworkLock`, `SSH.*`, `Alias.*`, `Pkg.Repos` |
+| `reg` | | reading; setting anything else | `set` of `System.Autonomous`, `System.Setup`, `System.Active_User`, `System.SafeBoot*`, `System.NetworkLock`, `SSH.*`, `Alias.*`, `Pkg.Repos`, `Driver.*`, `Board.*`, `Update.Pending` |
 | Files in `/os` and `/etc` | reading (but not the account file, the registry, the device key, `/os/ssh` or `/os/tailnet`) | reading, but not the account file, the device key, `/os/ssh` or `/os/tailnet` | changing anything: `rm`, `mv`, `cp`, `touch`, `mkdir`, `rename`, `edit`, a redirect, `put`, link's `PUT`, a package's file calls; reading the account file, the device key, the SSH host key and the tailnet keys |
 
 Everything else is as it was. `reboot`, `wifi`, `radio`, `date`, `pulse`, `bt`,

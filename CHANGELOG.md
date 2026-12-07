@@ -8,10 +8,15 @@ good notes is in `RELEASING.md`.
 
 ## Unreleased
 
-Summary: Packages built for each kind of Pico from one source, twice as fast or more on the Pico 2 and Pico 2 W, and one file that installs on any board.
+Summary: Packages built for each kind of Pico from one source, twice as fast or more on the Pico 2 and Pico 2 W, and one file that installs on any board; add or remove features from the board itself, with each one's measured size; drivers by class, and one display for every program
 
 ### New
 
+- **Turn features on and off from the board.** `features` lists every feature, in this image or out, with the flash and RAM it costs on this board, measured. `sudo features add <name>` and `sudo features remove <name>` work out what comes or goes with it, find the published image with that set (or the nearest one with more), download and check it, and install it when you next `sudo reboot`; your files and settings stay. When nothing published has the set, it tells you the `./build.sh` line that builds it. `features cancel` forgets a waiting change, and `features available` lists what the release offers your board (docs/FEATURES.md).
+- **Modules:** features that are packages rather than part of the firmware, added and removed by `features add|remove` with no restart. The first is `scan`, the hardware scan below.
+- **`driver`:** the drivers installed and in the repository, by class; `sudo driver install`, `remove`, and `sudo driver use <class> <name> [key=value...]`, which starts it now and at every boot (docs/DRIVERS.md).
+- **`driver scan i2c <sda> <scl>`** says what is attached to an I2C bus and which driver goes with it. It reads; it writes only an ID register's number where every chip known at that address takes it as one, and asks for `--id` where one might not. It checks the bus idles high first, and installs nothing (the `pnp` package).
+- Releases list every image for a board in `images-<board>.json`, and publish three more variants: the Pico W and Pico 2 W without Bluetooth (more RAM), and the Pico with the drivers instead of microSD.
 - Packages are built for each kind of Pico from one source: armv6m for every Pico, and armv8m for the Pico 2 and Pico 2 W, which uses the RP2350's own instructions (hardware divide, the long multiplies, the FPU) instead of a call into the firmware for each. On a Pico 2: RPCMark (`bench`) 686,000 to 1,401,000; `tailnet`'s X25519 105 ms to 32 ms and ChaCha20-Poly1305 972 to 2641 KB/s; float-heavy code about 200 times faster (nativebench's mandel 1036 ms to 5 ms); the `wasm` runtime's float work 6 times faster. The builds are about 3% smaller. `pkg install <name>` downloads only the build the board runs best, so nothing it cannot use is stored on it. Package API 1.34 (no new calls).
 - Fat packages: one `.app` holding every build of a package, for handing to somebody directly. `pkg install x.app` (and `rpc install x.app`) keeps only the build for the board, checked against the hash the file carries for it.
 - `tools/pkgbuild.py <app directory>` builds a package written anywhere for every target at once and makes the fat file, with the same checks the package index makes. `pkgbuild.json` in the app's directory holds its settings (leave out a target, position-independent, a WebAssembly build to carry along). PACKAGES.md, "Building".
@@ -40,10 +45,14 @@ Summary: Packages built for each kind of Pico from one source, twice as fast or 
 
 ### Changed
 
+- The display hub, `display` and `driver` are a build feature, `drivers`: in the Pico 2 and Pico 2 W images, left out of the Pico and Pico W ones for room (`sudo features add drivers` finds an image with them).
+- On a Pico W, `update install` now says straight away to `rpc flash` the release's `.uf2`: its filesystem has never been able to hold an image, and the code that tried is gone, which gives its firmware 1.5 KB back.
+- `oled` is a display driver: `driver use display oled kind=ssd1309 sda=4 scl=5`.
 - The package index has a `builds` field (format 3): an entry's own `url` stays the armv6m build, so firmware before this installs what it always did. An armv8m build needs firmware with package API 1.34, and an RP2040 refuses one from its header.
 
 ### Known issues
 
+- Switching to an image of the same build on a Pico 2 or Pico 2 W (the usual `features add`) cannot fall back by itself: the boot ROM clears the copy it leaves. A later build keeps the old one, as updates do. docs/FEATURES.md has the two ways to close this.
 - Installing an armv8m build by name from the repository, and a fat package or an armv8m build refused on a Pico or Pico W board, have been run on the computer only so far; fat packages, the armv8m builds (Nova D1 from the flash slot included) and the FPU check have run on a Pico 2.
 - The Pico W image is 2 KB bigger for this, with 8 KB left in its slot.
 - `run x.app` does not take a fat package; install it with `pkg install`.
