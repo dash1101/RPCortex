@@ -67,6 +67,7 @@ bool feature_board_can(Feature f) {
     case FEAT_BT_CLASSIC:  return RPC_CAN_BT_CLASSIC;
     case FEAT_BT_AUDIO:    return RPC_CAN_BT_AUDIO;
     case FEAT_SSH:         return RPC_CAN_WIFI;
+    case FEAT_TUNNEL:      return RPC_CAN_WIFI;
     case FEAT_SD:          return RPC_CAN_SD;
 #if defined(RPC_CAN_PERIPHERALS)
     case FEAT_PERIPHERALS: return RPC_CAN_PERIPHERALS;     // not yet on the ESP32-S3
@@ -120,6 +121,13 @@ int feature_missing(Feature f) {
         why = !RPC_CAN_WIFI ? "This board has no wireless hardware, so it has no SSH."
             : !RPC_HAS_WIFI ? "This image was built without Wi-Fi, so it has no SSH."
                             : "This image was built without SSH.";
+        break;
+    case FEAT_TUNNEL:
+        why = !RPC_CAN_WIFI ? "This board has no wireless hardware."
+            : !RPC_HAS_WIFI ? "This image was built without Wi-Fi."
+            : "This image was built without package networking (UDP, TLS connections and the "
+              "tunnel the tailnet package uses). The Pico W's standard image leaves it out: "
+              "./build.sh pico_w --with tunnel builds it in.";
         break;
     case FEAT_SD:
         why = RPC_CAN_SD ? "This image was built without microSD support."

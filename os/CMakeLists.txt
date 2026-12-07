@@ -249,7 +249,7 @@ target_include_directories(rpcortex_v2 PRIVATE
 # so moving a board between a standard and a custom image keeps its files.
 set(RPC_FEATURE_OPTIONS
     RPC_FEATURE_WIFI RPC_FEATURE_BLUETOOTH RPC_FEATURE_BT_CLASSIC RPC_FEATURE_BT_AUDIO
-    RPC_SSH RPC_FEATURE_SD
+    RPC_SSH RPC_FEATURE_TUNNEL RPC_FEATURE_SD
     RPC_FEATURE_PERIPHERALS RPC_FEATURE_TABS RPC_DEV_PACKAGES)
 set(_rpc_given "")
 foreach(_opt ${RPC_FEATURE_OPTIONS})
@@ -309,6 +309,17 @@ if(RPC_FEATURE_SD)
 else()
     # `sd` says the driver was left out, on a board that could have had it.
     target_sources(rpcortex_v2 PRIVATE ${OS_ROOT}/shell/sd_off.cpp)
+endif()
+
+# --- package networking (the `tunnel` feature) --------------------------------
+#
+# UDP, outbound TLS and the tunnel interface for packages (API 1.33). Needs Wi-Fi;
+# without it netpkg_off.cpp keeps the calls in the table, failing as with no
+# network. Off in the Pico W's standard image (tools/features.py says why).
+if(RPC_FEATURE_TUNNEL)
+    target_sources(rpcortex_v2 PRIVATE ${OS_ROOT}/shell/netpkg.cpp)
+else()
+    target_sources(rpcortex_v2 PRIVATE ${OS_ROOT}/shell/netpkg_off.cpp)
 endif()
 
 # --- add-on drivers -----------------------------------------------------------
@@ -517,7 +528,6 @@ set(RPC_WIFI_SOURCES
     ${OS_ROOT}/shell/net.cpp
     ${OS_ROOT}/shell/netapps.cpp
     ${OS_ROOT}/shell/nettcp.cpp
-    ${OS_ROOT}/shell/netpkg.cpp
     ${OS_ROOT}/shell/httptransport.cpp
     ${OS_ROOT}/core/scanlist.cpp
     ${OS_ROOT}/core/joinguard.cpp)
@@ -841,6 +851,7 @@ target_compile_definitions(rpcortex_v2 PRIVATE
     RPC_HAS_BT_CLASSIC=${_rpc_has_BT_CLASSIC}
     RPC_HAS_BT_AUDIO=${_rpc_has_BT_AUDIO}
     RPC_HAS_SSH=${_rpc_has_SSH}
+    RPC_HAS_TUNNEL=${_rpc_has_TUNNEL}
     RPC_HAS_SD=${_rpc_has_SD}
     RPC_HAS_PERIPHERALS=${_rpc_has_PERIPHERALS}
     RPC_HAS_TABS=${_rpc_has_TABS}
@@ -849,6 +860,7 @@ target_compile_definitions(rpcortex_v2 PRIVATE
     RPC_CAN_BT_CLASSIC=${RPC_CAN_BT_CLASSIC}
     RPC_CAN_BT_AUDIO=${RPC_CAN_BT_AUDIO}
     RPC_CAN_SSH=${RPC_CAN_SSH}
+    RPC_CAN_TUNNEL=${RPC_CAN_TUNNEL}
     RPC_CAN_SD=${RPC_CAN_SD}
     RPC_CAN_PERIPHERALS=${RPC_CAN_PERIPHERALS}
     RPC_CAN_TABS=${RPC_CAN_TABS}

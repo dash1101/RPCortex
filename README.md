@@ -91,6 +91,7 @@ Pico W since December 2026.
 | `network off` | yes | yes | yes | yes |
 | Wi-Fi, HTTPS of its own | | yes | | yes |
 | SSH server of its own | | yes | | yes |
+| `tailnet`: on a Tailscale network (the `tunnel` feature) | | no (too little memory) | | yes |
 | Bluetooth LE: scans, the link to RPC Studio | | yes | | yes |
 | Bluetooth Classic: `bt scan classic` | | build it in | | yes |
 | Bluetooth audio: `btaudio` to a speaker | | build it in, without microSD | | yes |
@@ -188,7 +189,8 @@ The features are `wifi` (and everything that needs a network, Bluetooth and SSH
 included, since they run on the same radio), `bluetooth` (LE: scanning, advertising and
 the link to RPC Studio), `btclassic` (Classic on top of it: `bt scan classic`),
 `btaudio` (A2DP and SBC on Classic, for `btaudio`; asking for it brings Classic), `ssh`,
-`sd` for the microSD driver, `peripherals` for the NFC, iButton, sub-GHz and LoRa
+`tunnel` (UDP, TLS connections and a tunnel interface for packages, which the `tailnet`
+package needs; left out of the Pico W's standard image), `sd` for the microSD driver, `peripherals` for the NFC, iButton, sub-GHz and LoRa
 drivers, and `devpkgs`, the test packages, which only go in when asked for with
 `--with devpkgs`. Leaving one out takes its code out of the image rather than
 switching it off. Its commands stay behind to explain: on a Pico W built without

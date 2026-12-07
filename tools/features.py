@@ -112,6 +112,19 @@ FEATURES = (
             "The SSH server (`ssh server`) and client (`ssh`), with the key exchange, host "
             "key and ciphers they need on top of mbedTLS.",
             RADIO + ESP32_NET, requires=("wifi",)),
+    # The package calls a VPN is built on (os/shell/netpkg.cpp, API 1.33): UDP, TLS
+    # connections a package opens, and a tunnel interface into the network stack.
+    # About 5 KB, which the Pico W's slot cannot spare and which buys it nothing:
+    # its 96 KB heap cannot hold the tailnet package and a TLS relay connection
+    # (apps/tailnet/DESIGN.md). Without it the calls fail as with no network.
+    Feature("tunnel", "tun", "RPC_FEATURE_TUNNEL", "RPC_HAS_TUNNEL", "Package networking",
+            "UDP sockets, outbound TLS connections and a tunnel interface for packages "
+            "(fw_udp_*, fw_tcp_connect with FW_TCP_TLS, fw_tun_*): what the tailnet package "
+            "joins a Tailscale network with.",
+            RADIO + ESP32_NET, requires=("wifi",), aliases=("vpn", "udp", "pkgnet", "tailnet"),
+            # The ESP32-S3 can have it (--with tunnel) but does not load native packages
+            # yet (ESP32.md), so nothing in its standard image would use it.
+            default=lambda board: CHIP[board] == "RP2350"),
     Feature("sd", "sd", "RPC_FEATURE_SD", "RPC_HAS_SD", "microSD",
             "The SPI microSD driver, its FAT reader, the sd command and the /sd root packages "
             "can browse.",

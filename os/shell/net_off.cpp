@@ -67,21 +67,7 @@ int net_pkg_tcp_close(int) { return -1; }
 extern "C" void net_tcp_task_ended(int) {}
 unsigned net_pkg_tcp_open(void) { return 0; }
 int net_tcp_connect(const char *, unsigned, uint32_t) { return -1; }
-// netpkg.cpp (API 1.33): no network, so nothing to open.
-bool net_pkg_is_tls(int) { return false; }
-int net_pkg_tls_connect(const char *, unsigned, uint32_t) { return -1; }
-int net_pkg_tls_recv(int, void *, unsigned, uint32_t) { return -1; }
-int net_pkg_tls_send(int, const void *, unsigned) { return -1; }
-int net_pkg_tls_close(int) { return -1; }
-int net_pkg_udp_open(unsigned) { return -1; }
-int net_pkg_udp_send(int, uint32_t, unsigned, const void *, unsigned) { return -1; }
-int net_pkg_udp_recv(int, void *, unsigned, uint32_t *, uint16_t *, uint32_t) { return -1; }
-int net_pkg_udp_close(int) { return -1; }
-int net_pkg_tun_open(uint32_t, unsigned, unsigned) { return -1; }
-int net_pkg_tun_read(void *, unsigned, uint32_t) { return -1; }
-int net_pkg_tun_write(const void *, unsigned) { return -1; }
-int net_pkg_tun_close(void) { return -1; }
-extern "C" void netpkg_task_ended(int) {}
+
 
 // No DNS without a network; the bridge carries HTTP, not lookups.
 int net_pkg_resolve(const char *, char *out, unsigned cap) { if (out && cap) out[0] = 0; return -1; }

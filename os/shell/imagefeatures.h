@@ -24,6 +24,7 @@ enum Feature {
     FEAT_BT_CLASSIC,
     FEAT_BT_AUDIO,
     FEAT_SSH,
+    FEAT_TUNNEL,
     FEAT_SD,
     FEAT_PERIPHERALS,
     FEAT_TABS,

@@ -16,7 +16,7 @@ def run(*args):
 
 class Standard(unittest.TestCase):
     def test_every_board_gets_what_it_can_have(self):
-        self.assertEqual(F.standard("pico2_w"), ["wifi", "bluetooth", "btclassic", "btaudio", "ssh", "sd", "peripherals", "tabs"])
+        self.assertEqual(F.standard("pico2_w"), ["wifi", "bluetooth", "btclassic", "btaudio", "ssh", "tunnel", "sd", "peripherals", "tabs"])
         # The Pico W has SSH and Bluetooth LE, and leaves Bluetooth Classic out to make room.
         self.assertEqual(F.standard("pico_w"), ["wifi", "bluetooth", "ssh", "sd"])
         self.assertEqual(F.standard("pico2"), ["sd", "peripherals", "tabs"])
@@ -81,7 +81,7 @@ class Esp32(unittest.TestCase):
 class Resolve(unittest.TestCase):
     def test_leaving_out_bluetooth(self):
         chosen, notes = F.resolve("pico2_w", without="bluetooth")
-        self.assertEqual(chosen, ["wifi", "ssh", "sd", "peripherals", "tabs"])
+        self.assertEqual(chosen, ["wifi", "ssh", "tunnel", "sd", "peripherals", "tabs"])
         self.assertEqual(F.variant("pico2_w", chosen), "nobt")
         self.assertEqual(notes, [])
 
@@ -275,16 +275,17 @@ class BuildConf(unittest.TestCase):
 
     def test_leaving_out_bluetooth_on_a_pico_w(self):
         # board 2; keep Wi-Fi; no Bluetooth (so no Classic question); keep SSH; no
-        # drivers; no dev packages; do not build
-        cmd, out = self.answers("2\n\nn\n\n\nn\nn\n")
+        # package networking; no drivers; no dev packages; do not build
+        cmd, out = self.answers("2\n\nn\n\n\n\nn\nn\n")
         self.assertEqual(cmd, "./build.sh pico_w --without bluetooth")
         self.assertIn("rpcortex-v2-pico_w-nobt.uf2", out)
         self.assertIn("Keep SSH?", out)
         self.assertNotIn("Bluetooth Classic?", out)
 
     def test_adding_classic_on_a_pico_w(self):
-        # board; keep Wi-Fi; keep Bluetooth; add Classic; keep SSH; no drivers; no dev; do not build
-        cmd, _ = self.answers("pico_w\n\n\ny\n\n\n\nn\n")
+        # board; keep Wi-Fi; keep Bluetooth; add Classic; keep SSH; no package networking;
+        # no drivers; no dev; do not build
+        cmd, _ = self.answers("pico_w\n\n\ny\n\n\n\n\nn\n")
         self.assertEqual(cmd, "./build.sh pico_w --with btclassic")
 
     def test_an_image_that_will_not_fit_is_not_offered(self):
