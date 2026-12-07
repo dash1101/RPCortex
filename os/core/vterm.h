@@ -52,6 +52,13 @@ enum { VT_MOUSE_CLICK = 1, VT_MOUSE_DRAG = 2, VT_MOUSE_SGR = 4 };
 // goes back as if typed.
 typedef void (*VtReplyFn)(void *ctx, const char *s, uint32_t n);
 
+// A row leaving the top of the main screen, for whoever keeps history (`tabs`,
+// core/scrollback.h): scrolled off by a line feed or CSI S, or cut off the top
+// when the screen is made shorter. Not on the alternate screen, and not when
+// the scroll region starts below the top line, as on xterm: those lines are a
+// full-screen app's, and neither does CSI M (delete line) keep any.
+typedef void (*VtScrollOffFn)(void *ctx, const VtCell *row, uint16_t w);
+
 struct VTerm {
     uint16_t w, h;
     uint16_t cx, cy;
@@ -75,11 +82,17 @@ struct VTerm {
     uint32_t u8cp;
     uint8_t  u8need;
 
+    // APPEND-ONLY for the life of the terminal: vterm_init clears it,
+    // vterm_copy keeps it and nothing else (ESC c included) takes an entry
+    // back. History (core/scrollback.h) keeps cells by their glyph index and
+    // draws them with this same table, so an index must never change meaning.
     uint32_t glyph[VT_GLYPHS];
     uint8_t  nglyph;
 
     VtReplyFn reply;
     void     *reply_ctx;
+    VtScrollOffFn scrolloff;
+    void     *scrolloff_ctx;
 
     // What changed since the renderer last looked: per row, the columns
     // [lo, hi). lo == 0xFFFF for an untouched row.

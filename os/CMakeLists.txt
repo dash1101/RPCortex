@@ -330,7 +330,8 @@ set(RPC_PERIPHERALS_SOURCES
 set(RPC_TABS_SOURCES
     ${OS_ROOT}/shell/tabs.cpp
     ${OS_ROOT}/core/vterm.cpp
-    ${OS_ROOT}/core/tabbar.cpp)
+    ${OS_ROOT}/core/tabbar.cpp
+    ${OS_ROOT}/core/scrollback.cpp)
 if(RPC_FEATURE_TABS)
     target_sources(rpcortex_v2 PRIVATE ${RPC_TABS_SOURCES})
 else()
@@ -376,7 +377,7 @@ if(RPC_COLD_SIZE AND CMAKE_BUILD_TYPE STREQUAL "Release")
         ${OS_ROOT}/core/fat12.cpp ${OS_ROOT}/core/fatview.cpp ${OS_ROOT}/core/fatro.cpp
         ${OS_ROOT}/core/rps.cpp ${OS_ROOT}/core/repoindex.cpp ${OS_ROOT}/core/pkgindex.cpp
         ${OS_ROOT}/core/wasmcheck.cpp ${OS_ROOT}/core/iostat.cpp
-        ${OS_ROOT}/core/vterm.cpp ${OS_ROOT}/core/tabbar.cpp
+        ${OS_ROOT}/core/vterm.cpp ${OS_ROOT}/core/tabbar.cpp ${OS_ROOT}/core/scrollback.cpp
         ${OS_ROOT}/core/ducky.cpp ${OS_ROOT}/core/users.cpp
         ${OS_ROOT}/core/sudo.cpp ${OS_ROOT}/core/perms.cpp
         ${OS_ROOT}/core/httpfetch.cpp ${OS_ROOT}/core/httpparse.cpp ${OS_ROOT}/core/bridge.cpp

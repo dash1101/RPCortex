@@ -1604,6 +1604,10 @@ uint32_t apps_evict_one(void) {
     return bytes ? bytes : 1;
 }
 
+static bool (*volatile g_room_hook)(void);
+
+void apps_set_room_hook(bool (*fn)(void)) { g_room_hook = fn; }
+
 // One step of making room for an allocation that failed: the stacks and heaps
 // kept for packages first, then one idle package. False when there was nothing
 // left to give back. Callers retry their allocation after each step.
@@ -1612,7 +1616,11 @@ bool apps_make_room_step(void) {
     // Nothing is given up by it, so it comes before the pool and the packages.
     if (heap_compact_step()) return true;
     if (apps_pool_reclaim()) return true;
-    return apps_evict_one() != 0;
+    if (apps_evict_one() != 0) return true;
+    // Last, what a person would miss: a package comes back from flash unseen,
+    // a tab's history does not.
+    bool (*fn)(void) = g_room_hook;
+    return fn && fn();
 }
 
 void apps_pool_release_idle(uint32_t now_ms);

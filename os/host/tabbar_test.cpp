@@ -176,6 +176,22 @@ int main(void) {
         ck(r.bytes == "\x02", "and then Ctrl+B is an ordinary key");
     }
 
+    // --- the history: Ctrl+B [, Ctrl+B PgUp, Shift+PgUp / PgDn ---------------------------------
+    {
+        Run r = keys("\x02[");
+        ck(r.last.act == TA_HISTORY && r.last.arg == TH_MODE && r.bytes.empty(), "Ctrl+B [ is the scroll mode, as tmux");
+        r = keys("\x02\033[5~");
+        ck(r.last.act == TA_HISTORY && r.last.arg == TH_MODE_PAGE && r.bytes.empty(), "Ctrl+B PgUp, and a page up");
+        r = keys("\033[5;2~");
+        ck(r.nacts == 1 && r.last.act == TA_HISTORY && r.last.arg == TH_PAGE_UP && r.bytes.empty(), "Shift+PgUp");
+        r = keys("\033[6;2~");
+        ck(r.last.act == TA_HISTORY && r.last.arg == TH_PAGE_DOWN, "Shift+PgDn");
+        r = keys("\033[5~\033[6~\033[5;5~");
+        ck(r.bytes == "\033[5~\033[6~\033[5;5~" && r.nacts == 0, "PgUp, PgDn and Ctrl+PgUp alone are the tab's");
+        r = keys("\x02]");
+        ck(r.last.act == TA_NONE && r.bytes.empty(), "Ctrl+B ] is nothing now (it was the bar's scroll)");
+    }
+
     // --- Alt, in both forms terminals send it ---------------------------------------------------
     {
         Run r = keys("\033" "4");

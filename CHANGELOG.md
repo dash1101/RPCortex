@@ -21,12 +21,17 @@ Summary:
 ### Fixed
 
 - A `sudo` that cannot ask for its password (a line from `rpc exec`, RPC Studio or a script run by a program) now stops the rest of the line. The rest used to run without it before the computer sent the password and the line again, so `sudo pkg install x; rm x` deleted x before the install could use it. RPC Studio 1.7.1 also sends the password first for a line that says `sudo`, so nothing in it runs twice.
+- In `tabs`, the mouse wheel scrolls back through what a tab printed, as it does in a terminal without tabs. `tabs` draws on the terminal's alternate screen, which keeps no scrollback, and reads the mouse so a click can pick a tab, which sends the wheel to the board; there it was dropped. Each tab now keeps the lines that scroll off its screen, in its own history, and the wheel, Shift+PgUp and Shift+PgDn move through it, with the bar saying how far back the view is. Any other key, or new output in the tab, returns to the live screen. Ctrl+B [ (or Ctrl+B PgUp) is a scroll mode, as in tmux: Up, Down, PgUp, PgDn, g and G move, the view stays put while output arrives, and q or Escape leave. In a full-screen program that does not read the mouse, the wheel sends Up and Down, as xterm and GNOME Terminal do. The history is kept compactly (about 30 to 45 bytes a line, colours included) and grows only as lines arrive, up to `Tabs.Scrollback` KB per tab (also in `settings`): 16 KB on a Pico 2 W and Pico 2, a few hundred lines, and 4 KB on the RP2040 boards; 0 keeps none. It never takes memory a new tab or a command would need, and when memory runs short it is given back, half at a time, after idle packages.
 
 ### Security
 
 ### Changed
 
+- In `tabs`, Ctrl+B [ is the scroll mode now, as in tmux; Ctrl+B < and > still scroll the bar, and Ctrl+B ] does nothing.
+
 ### Known issues
+
+- Most terminals (xterm, GNOME Terminal, Konsole, PuTTY) keep Shift+PgUp and Shift+PgDn for their own scrollback and never send them, so in `tabs` they scroll the tab only in a terminal that passes them on. The wheel and Ctrl+B [ work everywhere.
 
 ## v2.0.864-beta, 2026-12-06
 

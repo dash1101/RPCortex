@@ -293,6 +293,26 @@ int main(void) {
            "making room takes the least recently used first");
         ck(apps_evict_one() != 0 && !apps_resident("new"), "then the next");
 
+        // The room hook (tabs' history) is the last step: asked only once
+        // there is no idle package left to give back.
+        static int s_hook_calls;
+        s_hook_calls = 0;
+        apps_set_room_hook([]() { s_hook_calls++; return s_hook_calls == 1; });
+        LoadedApp h1 = make_app("idle1");
+        h1.header.flags = RPC_APP_F_ON_DEMAND;
+        h1.bytes_allocated = 100;
+        memset(h1.data, 0, h1.data_size);
+        Command hc1{"idle1c", "i", noop, h1.image};
+        cmd_register(&hc1);
+        apps_store_for_use_test(&h1);
+        g_host_now_ms = 602000; apps_use_end("idle1");
+        ck(apps_make_room_step() && s_hook_calls == 0 && !apps_resident("idle1"),
+           "an idle package goes before the hook is asked");
+        ck(apps_make_room_step() && s_hook_calls == 1, "then the hook, which gave something back");
+        ck(!apps_make_room_step() && s_hook_calls == 2, "and when it has nothing either, nothing is left");
+        apps_set_room_hook(nullptr);
+        ck(!apps_make_room_step() && s_hook_calls == 2, "no hook: not asked");
+
         // Over the cache's share: a package that would not fit is unloaded.
         LoadedApp big = make_app("big");
         big.header.flags = RPC_APP_F_ON_DEMAND;

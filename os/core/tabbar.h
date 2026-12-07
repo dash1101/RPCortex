@@ -11,7 +11,11 @@
 //   the prefix key (Ctrl+B unless Tabs.Prefix says otherwise), then one of
 //     c new   x close   n / p or Right / Left  next / previous   0-9 jump
 //     l the last one used   , rename   < > scroll the strip   r redraw
+//     [ scroll back through the tab's history (PgUp: and up a page, as tmux)
 //     ? help   d leave tabs   and the prefix again sends it to the tab;
+//   Shift+PgUp / Shift+PgDn, which scroll the history (most terminals keep
+//     these for their own scrollback and never send them; the wheel is the
+//     way that works everywhere, as a mouse report);
 //   Alt+1..9 to jump, Alt+Left / Alt+Right for previous and next, in either of
 //     the forms terminals send them (xterm's CSI 1;3D, PuTTY's ESC ESC [ D);
 //   mouse reports, which are the multiplexer's to place (a click on the bar
@@ -66,7 +70,14 @@ enum TabAct {
     TA_SCROLL_LEFT, TA_SCROLL_RIGHT, TA_REDRAW, TA_HELP, TA_LEAVE,
     TA_MOUSE,          // a mouse report: button, x, y (0-based), release
     TA_SIZE,           // the terminal says it is x columns by y rows
+    TA_HISTORY,        // the tab's history: `arg` is one of TH_*
 };
+
+// TA_HISTORY's arg.
+enum { TH_MODE = 0,    // Ctrl+B [: the scroll mode, where it is
+       TH_MODE_PAGE,   // Ctrl+B PgUp: the scroll mode, a page up
+       TH_PAGE_UP,     // Shift+PgUp
+       TH_PAGE_DOWN }; // Shift+PgDn
 
 struct TabKeyOut {
     uint8_t  act;

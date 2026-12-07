@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <string>
+#include <vector>
 
 static int checks = 0, fails = 0;
 static void ck(bool c, const char *what) {
@@ -24,6 +25,21 @@ static std::string rowt(const VTerm *vt, int y) {
 
 static std::string g_reply;
 static void on_reply(void *, const char *s, uint32_t n) { g_reply.append(s, n); }
+
+// What scrolled off the top, as text, one line each.
+static std::vector<std::string> g_off;
+static void on_scrolloff(void *, const VtCell *row, uint16_t w) {
+    std::string s;
+    for (uint16_t x = 0; x < w; x++) s += (char)VT_CH(row[x]);
+    while (!s.empty() && s.back() == ' ') s.pop_back();
+    g_off.push_back(s);
+}
+static VTerm *with_history(uint16_t w, uint16_t h) {
+    VTerm *vt = vterm_new(w, h);
+    vt->scrolloff = on_scrolloff;
+    g_off.clear();
+    return vt;
+}
 
 int main(void) {
     printf("  vterm\n");
@@ -242,6 +258,56 @@ int main(void) {
         n = vterm_render(vt->cells, 5, vt->glyph, vt->nglyph, &pen, out, 8, &done);
         ck(done < 5 && n <= 8, "stops before overflowing, at a cell boundary");
         vterm_free(vt);
+    }
+
+    // --- what scrolls off the top goes to the history (tabs' scrollback) ---
+    {
+        VTerm *vt = with_history(20, 4);
+        for (int i = 1; i <= 10; i++) { char b[16]; snprintf(b, sizeof(b), "line %d\n", i); drip(vt, b); }
+        ck(g_off.size() == 7, "ten lines and the cursor's row on four rows: seven scrolled off");
+        ck(g_off.size() == 7 && g_off[0] == "line 1" && g_off[6] == "line 7", "the oldest first, in order");
+        ck(rowt(vt, 0) == "line 8", "and the screen kept the newest");
+        g_off.clear();
+        feed(vt, "abcdefghijklmnopqrstuvwxyz");                    // wraps past column 20
+        ck(g_off.size() == 1 && g_off[0] == "line 8", "a wrapped line scrolls the top off too");
+        g_off.clear();
+        feed(vt, "\033[2S");
+        ck(g_off.size() == 2 && g_off[0] == "line 9", "CSI S: the rows it scrolls off");
+        vterm_free(vt);
+    }
+    {
+        VTerm *vt = with_history(20, 4);
+        feed(vt, "top\n\033[2;4r\033[4;1H");
+        feed(vt, "\na\nb\nc");
+        ck(g_off.empty(), "a scroll region below the top line keeps nothing (a status line's app)");
+        feed(vt, "\033[r\033[1;1H\033[M");
+        ck(g_off.empty(), "nor does deleting the top line");
+        feed(vt, "\033[?1049h\033[4;1H\nx\ny\nz");
+        ck(g_off.empty(), "nor the alternate screen: a full-screen app's lines are its own");
+        feed(vt, "\033[?1049l\033[4;1H\nback");
+        ck(g_off.size() == 1, "back on the main screen, kept again");
+        vterm_free(vt);
+    }
+    {
+        VTerm *vt = with_history(20, 6);
+        feed(vt, "one\ntwo\nthree\nfour\nfive\n$ ");
+        vt = vterm_resize(vt, 20, 3);
+        ck(g_off.size() == 3 && g_off[0] == "one" && g_off[2] == "three",
+           "made shorter: the rows cut off the top go to the history");
+        ck(rowt(vt, 2) == "$", "and the prompt stays on screen");
+        vterm_free(vt);
+    }
+    {
+        // The glyph table only grows: an index kept in the history still means
+        // the same character after a reset.
+        VTerm *vt = vterm_new(20, 3);
+        feed(vt, "\xe2\x80\xa2");
+        uint8_t idx = VT_CH(vterm_at(vt, 0, 0));
+        feed(vt, "\033c\xc2\xb0");
+        ck(vt->nglyph == 2 && vt->glyph[idx - 0x80] == 0x2022, "ESC c leaves the glyph table as it was");
+        VTerm *big = vterm_resize(vt, 30, 4);
+        ck(big && big->nglyph == 2 && big->glyph[idx - 0x80] == 0x2022, "and so does a resize");
+        vterm_free(big);
     }
 
     printf("  vterm: %d checks, %d failed\n", checks, fails);

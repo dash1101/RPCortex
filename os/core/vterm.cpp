@@ -86,6 +86,10 @@ VTerm *vterm_copy(void *mem, VTerm *old, uint16_t w, uint16_t h) {
     // Keep the cursor's row on screen: a shell shrunk from the bottom keeps its
     // prompt, and loses the oldest lines instead.
     uint16_t shift = old->cy >= h ? (uint16_t)(old->cy - h + 1) : 0;
+    // The rows cut off the top go to the history, as if they had scrolled off.
+    if (old->scrolloff && !old->alt)
+        for (uint16_t y = 0; y < shift && y < old->h; y++)
+            old->scrolloff(old->scrolloff_ctx, old->cells + (uint32_t)y * old->w, old->w);
     for (uint16_t y = 0; y < h && y + shift < old->h; y++) {
         uint16_t n = w < old->w ? w : old->w;
         memcpy(vt->cells + (uint32_t)y * w, old->cells + (uint32_t)(y + shift) * old->w, n * sizeof(VtCell));
@@ -154,10 +158,19 @@ static void scroll_down(VTerm *vt, uint16_t top, uint16_t bot, uint16_t n) {
     mark_rows(vt, top, bot);
 }
 
+// The top n rows are about to scroll off: hand them to whoever keeps history.
+// Only the main screen with the region at the top, as xterm saves lines.
+static void scroll_off(VTerm *vt, uint16_t n) {
+    if (!vt->scrolloff || vt->alt || vt->top != 0) return;
+    uint16_t span = (uint16_t)(vt->bot - vt->top + 1);
+    if (n > span) n = span;
+    for (uint16_t y = 0; y < n; y++) vt->scrolloff(vt->scrolloff_ctx, row(vt, y), vt->w);
+}
+
 // Down a line, scrolling the region when at its bottom.
 static void line_feed(VTerm *vt) {
     vt->wrap_pending = false;
-    if (vt->cy == vt->bot) scroll_up(vt, vt->top, vt->bot, 1);
+    if (vt->cy == vt->bot) { scroll_off(vt, 1); scroll_up(vt, vt->top, vt->bot, 1); }
     else if (vt->cy + 1 < vt->h) vt->cy++;
 }
 
@@ -357,7 +370,7 @@ static void csi(VTerm *vt, uint8_t final) {
             mark(vt, vt->cy, x, vt->w);
             break;
         }
-        case 'S': scroll_up(vt, vt->top, vt->bot, (uint16_t)n); break;
+        case 'S': scroll_off(vt, (uint16_t)n); scroll_up(vt, vt->top, vt->bot, (uint16_t)n); break;
         case 'T': scroll_down(vt, vt->top, vt->bot, (uint16_t)n); break;
         case 'm': sgr(vt); break;
         case 'r': {

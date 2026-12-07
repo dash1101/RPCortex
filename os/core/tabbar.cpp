@@ -140,8 +140,9 @@ static bool command(TabKeys *k, uint8_t c, TabKeyOut *out) {
         case 'p': case 0x7f: case 0x08: return emit(out, TA_PREV);
         case 'l': return emit(out, TA_LAST);
         case ',': case 'A': return emit(out, TA_RENAME);
-        case '<': case '[': return emit(out, TA_SCROLL_LEFT);
-        case '>': case ']': return emit(out, TA_SCROLL_RIGHT);
+        case '<': return emit(out, TA_SCROLL_LEFT);
+        case '>': return emit(out, TA_SCROLL_RIGHT);
+        case '[': emit(out, TA_HISTORY); out->arg = TH_MODE; return true;
         case 'r': case 0x0c: return emit(out, TA_REDRAW);
         case '?': case 'h': return emit(out, TA_HELP);
         case 'd': case 'q': return emit(out, TA_LEAVE);
@@ -206,6 +207,14 @@ static bool classify(TabKeys *k, TabKeyOut *out) {
             emit(out, TA_SIZE);
             out->x = (uint16_t)v[1];
             out->y = (uint16_t)v[0];
+            return true;
+        }
+        if (final == '~' && b[1] == '[' && (v[0] == 5 || v[0] == 6) &&
+            ((nv == 2 && v[1] == 2) || (armed && nv == 1 && v[0] == 5))) {
+            // Shift+PgUp / Shift+PgDn (CSI 5;2~ 6;2~), or the prefix then PgUp.
+            k->len = 0;
+            emit(out, TA_HISTORY);
+            out->arg = nv == 1 ? TH_MODE_PAGE : v[0] == 5 ? TH_PAGE_UP : TH_PAGE_DOWN;
             return true;
         }
         if ((final == 'C' || final == 'D') &&

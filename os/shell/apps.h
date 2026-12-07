@@ -85,6 +85,10 @@ bool apps_in_use(const char *name);
 // give back; callers retry what failed after each true.
 bool apps_make_room_step(void);
 uint32_t apps_evict_one(void);
+// The last step, after every idle package: something that holds memory a
+// person would miss but can do without (the history `tabs` keeps). One step,
+// true when it gave something back. One hook; null to remove it.
+void apps_set_room_hook(bool (*fn)(void));
 // From the console prompt while it waits for keys: unload packages unused long
 // enough and give back pooled sandboxes nobody has used for a while.
 void apps_housekeep(void);

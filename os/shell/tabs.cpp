@@ -12,9 +12,9 @@
 // they are dropped from the right when the window is narrow).
 //
 // The keys are in core/tabbar.h: Ctrl+B then a letter (c new, x close, n/p next
-// and previous, 0-9, , rename, < > scroll the bar, d leave, ? help), Alt+1..9
-// and Alt+Left/Right, and the mouse on the bar. Ctrl+B is Tabs.Prefix=b; any
-// letter can be the prefix instead.
+// and previous, 0-9, , rename, < > scroll the bar, [ scroll back, d leave, ?
+// help), Alt+1..9 and Alt+Left/Right, and the mouse on the bar. Ctrl+B is
+// Tabs.Prefix=b; any letter can be the prefix instead.
 //
 // --- the shape --------------------------------------------------------------------
 //
@@ -37,10 +37,23 @@
 // The in-memory terminal is a movable block (heap_mh_*): a tab in the
 // background does not pin a hole in the heap.
 //
+// HISTORY. The real terminal is on its alternate screen and is repainted from
+// the tabs' grids, with mouse reporting on for the bar, so its own scrollback
+// never sees a line and its wheel arrives here as a mouse report. So each tab
+// keeps the lines that scroll off its screen itself (core/scrollback.h, fed by
+// vterm's scrolloff hook) in a second movable block, and the wheel, Ctrl+B [
+// and Shift+PgUp scroll the tab in front back through them. Scrolled by the
+// wheel, any key or new output returns to the live screen, as a terminal does;
+// in the scroll mode Ctrl+B [ starts, the view stays on its lines until q (as
+// tmux's copy mode). The ring starts at 1 KB at the first line that scrolls
+// off and doubles up to Tabs.Scrollback while that leaves TABS_RESERVE free;
+// when memory runs short it is given back, half at a time, after every idle
+// package (apps_set_room_hook).
+//
 // MEMORY: per tab, the 8 KB stack, the screen (2 bytes a cell: 3.6 KB at
-// 80x23) and about 0.6 KB of the rest - about 12.4 KB at 80x24. A new tab is
-// refused, saying so, when it would leave less than TABS_RESERVE free for the
-// commands the tabs run.
+// 80x23) and about 0.6 KB of the rest - about 12.4 KB at 80x24 - and the
+// history, up to Tabs.Scrollback. A new tab is refused, saying so, when it
+// would leave less than TABS_RESERVE free for the commands the tabs run.
 #include "command.h"
 #include "out.h"
 #include "task.h"
@@ -59,6 +72,7 @@
 #include "apps.h"
 #include "vterm.h"
 #include "tabbar.h"
+#include "scrollback.h"
 #include "help.h"
 
 #include <stdarg.h>
@@ -82,11 +96,17 @@
 #define TABS_MAX_W    100
 #define TABS_MAX_H    40
 #define TABS_RESERVE  (12 * 1024)
+#define TABS_LOW      (4 * 1024)
 #else
 #define TABS_MAX_W    132
 #define TABS_MAX_H    50
 #define TABS_RESERVE  (24 * 1024)
+#define TABS_LOW      (8 * 1024)
 #endif
+// TABS_LOW: free memory below this and the multiplexer gives history back by
+// itself, for allocations that never ask for room (a new login's stack).
+#define TABS_SB_FIRST 1024         // a tab's history starts at this, and doubles
+#define TABS_WHEEL    3            // lines a notch of the wheel moves
 
 struct Mux;
 
@@ -95,6 +115,8 @@ struct Tab {
     RpcLock  lock;                 // the screen below
     int      vt;                   // the in-memory terminal: a movable block
     volatile uint16_t cols, rows;  // its size, what the tab's terminal reports
+    int      sb;                   // its history: a movable block, or 0 (under `lock`)
+    uint32_t sb_cap;               // the ring's size in that block, 0 with none
     TaskTerm term;
     int      pid;
     uint16_t dom;
@@ -134,6 +156,14 @@ struct Mux {
     uint32_t msg_until;
     bool     armed_shown;
     bool     bar_dirty, full;
+    // The tab in front, scrolled back through its history.
+    uint32_t sb_max;               // Tabs.Scrollback, in bytes
+    bool     view;                 // scrolled back (or in the scroll mode)
+    bool     vmode;                // the scroll mode (Ctrl+B [): stays on its lines
+    bool     vdirty;               // the view is to be drawn again
+    uint32_t back;                 // lines above the live screen
+    uint32_t vlines;               // lines the tab keeps, when last looked at
+    uint32_t vtotal;               // the history's line count when last looked at
     uint32_t last_frame, last_widgets, last_probe, last_house;
     uint32_t seen_seq;
     // The widgets.
@@ -205,6 +235,95 @@ static void tab_sink(void *ctx, const char *d, uint32_t n) {
         vt_unlock(t);
     }
     if (!t->front) t->activity = true;
+}
+
+// --- the history, under the tab's lock -------------------------------------------------
+
+// The running multiplexers (the console's and SSH logins'), so memory running
+// short can take history back from any of them. Their tab lists change only
+// under this lock; a tab's ring only under the tab's own.
+#define TABS_MUXES 4
+static RpcLock g_mux_lock;
+static Mux    *g_muxes[TABS_MUXES];
+
+static SbRing *sb_lock(Tab *t) { return t->sb ? (SbRing *)heap_mh_lock(t->sb) : nullptr; }
+static void    sb_unlock(Tab *t) { if (t->sb) heap_mh_unlock(t->sb); }
+
+// The history in a ring of `cap` bytes (0: none), keeping the newest lines that
+// fit. False, and the old one kept, when there is no memory for the new one.
+static bool sb_resize(Tab *t, uint32_t cap) {
+    int nid = 0;
+    if (cap) {
+        nid = heap_mh_alloc(sb_bytes(cap));
+        if (!nid) return false;
+        SbRing *old = sb_lock(t);
+        sb_copy(heap_mh_lock(nid), sb_bytes(cap), old);    // a null old (paged out): empty
+        heap_mh_unlock(nid);
+        if (old) sb_unlock(t);
+    }
+    if (t->sb) heap_mh_free(t->sb);
+    t->sb = nid;
+    t->sb_cap = cap;
+    return true;
+}
+
+// A row leaving the top of the tab's screen (vterm's scrolloff), during
+// tab_sink or a resize: under the tab's lock, with the screen locked. Never
+// waits and never fails the output: with no memory the oldest lines go, or
+// this one does.
+static void tab_scrolled(void *ctx, const VtCell *row, uint16_t w) {
+    Tab *t = (Tab *)ctx;
+    uint32_t max = t->mux->sb_max;
+    if (!max) return;
+    uint32_t cost = sb_cost(row, w);
+    bool room = false;
+    if (SbRing *r = sb_lock(t)) { room = r->cap - r->used >= cost; sb_unlock(t); }
+    if (!room && t->sb_cap < max) {
+        // Grow while what it leaves is more than the tabs keep back for commands.
+        uint32_t next = t->sb_cap ? t->sb_cap * 2 : TABS_SB_FIRST;
+        if (next > max) next = max;
+        if (heap_free() > TABS_RESERVE + sb_bytes(next)) sb_resize(t, next);
+    }
+    if (SbRing *r = sb_lock(t)) { sb_push(r, row, w); sb_unlock(t); }
+}
+
+// How many lines the tab keeps, and how many it has ever kept.
+static void sb_count(Tab *t, uint32_t *lines, uint32_t *total) {
+    LockGuard g(&t->lock);
+    SbRing *r = sb_lock(t);
+    *lines = r ? r->lines : 0;
+    *total = r ? r->total : 0;
+    if (r) sb_unlock(t);
+}
+
+// Memory is short: give back half of the largest history there is, or all of
+// one that small. One step of apps_make_room_step, its last; true when
+// something went.
+static bool tabs_give_back(void) {
+    LockGuard g(&g_mux_lock);
+    Tab *big = nullptr;
+    for (int i = 0; i < TABS_MUXES; i++) {
+        Mux *m = g_muxes[i];
+        if (!m) continue;
+        for (uint8_t j = 0; j < m->n; j++)
+            if (m->tab[j]->sb_cap > (big ? big->sb_cap : 0)) big = m->tab[j];
+    }
+    if (!big) return false;
+    LockGuard tg(&big->lock);
+    if (!big->sb_cap) return false;
+    uint32_t was = big->sb_cap;
+    if (was / 2 < TABS_SB_FIRST / 2 || !sb_resize(big, was / 2)) sb_resize(big, 0);
+    log_addf(LOG_K_INFO, "tabs: history %lu KB -> %lu KB to make room",
+             (unsigned long)(was / 1024), (unsigned long)(big->sb_cap / 1024));
+    return true;
+}
+
+static void mux_register(Mux *m, bool on) {
+    LockGuard g(&g_mux_lock);
+    for (int i = 0; i < TABS_MUXES; i++) {
+        if (on && !g_muxes[i]) { g_muxes[i] = m; return; }
+        if (!on && g_muxes[i] == m) { g_muxes[i] = nullptr; return; }
+    }
 }
 
 // --- the tab's shell ---------------------------------------------------------------------
@@ -463,11 +582,17 @@ static void draw_bar(Mux *m) {
     if (m->mode == MODE_RENAME) { snprintf(b, sizeof(b), "Rename tab %u: %s_", m->front + 1, m->edit); msg = b; }
     else if (m->mode == MODE_CLOSE) { snprintf(b, sizeof(b), "A command is running in tab %u. Close it? (y/n)", m->front + 1); msg = b; }
     else if (m->mode == MODE_LEAVE) { snprintf(b, sizeof(b), "Close all %u tabs and leave? (y/n)", m->n); msg = b; }
-    else if (m->msg[0] && (int32_t)(m->msg_until - task_now_ms()) > 0) msg = m->msg;
     else if (m->keys.armed) {
-        snprintf(b, sizeof(b), "^%c: c new  x close  n p 0-9 switch  , rename  d leave  ? help", p);
+        snprintf(b, sizeof(b), "^%c: c new  x close  n p 0-9 switch  , rename  [ scroll  d leave  ? help", p);
         msg = b;
-    }
+    } else if (m->view) {
+        // Where the view is, while it is not the live screen: lines up, of how
+        // many. Before any message: what is on screen is not what is running.
+        snprintf(b, sizeof(b), m->vmode ? "[%lu/%lu] Scroll mode: Up Down PgUp PgDn g G, q leaves"
+                                        : "[%lu/%lu] Scrolled back: wheel Up Down PgUp PgDn, other keys return",
+                 (unsigned long)m->back, (unsigned long)m->vlines);
+        msg = b;
+    } else if (m->msg[0] && (int32_t)(m->msg_until - task_now_ms()) > 0) msg = m->msg;
     uint8_t front = m->front;
     uint8_t first = m->first;
     if (!m->follow) front = (uint8_t)(first < m->n ? first : 0);   // laid out as if the first
@@ -507,19 +632,22 @@ static void draw_bar(Mux *m) {
 
 static void draw_help(Mux *m) {
     char p = (char)('A' + m->prefix - 1);
-    char l[13][80];
+    char l[15][80];
     int n = 0;
     snprintf(l[n++], 80, "tabs - the keys (Ctrl+%c first, then):", p);
     snprintf(l[n++], 80, "  c        a new tab              x   close this tab");
     snprintf(l[n++], 80, "  n  p     next, previous         Right Left  the same");
     snprintf(l[n++], 80, "  1 .. 9   that tab, 0 the tenth  l   the last one used");
     snprintf(l[n++], 80, "  ,        rename this tab        < > scroll the bar");
+    snprintf(l[n++], 80, "  [  PgUp  scroll back through this tab: Up Down PgUp PgDn g G, q leaves");
     snprintf(l[n++], 80, "  r        redraw (and re-measure the window)");
     snprintf(l[n++], 80, "  d        close every tab and leave");
     snprintf(l[n++], 80, "  Ctrl+%c   send Ctrl+%c to the tab", p, p);
     snprintf(l[n++], 80, "Without the prefix: Alt+1..9 and Alt+Left/Right switch,");
-    snprintf(l[n++], 80, "and a click on the bar picks a tab (Shift+drag to select text).");
-    snprintf(l[n++], 80, "Tabs.Prefix, Tabs.Widgets, Tabs.Mouse in the registry. Any key closes this.");
+    snprintf(l[n++], 80, "a click on the bar picks a tab (Shift+drag to select text),");
+    snprintf(l[n++], 80, "and the wheel (or Shift+PgUp) scrolls back; any key returns.");
+    snprintf(l[n++], 80, "Tabs.Prefix, .Widgets, .Mouse, .Scrollback in the registry.");
+    snprintf(l[n++], 80, "Any key closes this.");
     for (int i = 0; i < n && i + 2 < m->H; i++) {
         tx_at(m, 1, i + 2);
         txs(m, i == 0 ? "\033[0;1;36m" : "\033[0m");
@@ -582,6 +710,57 @@ static void draw_tab(Mux *m, bool full) {
     txs(m, cur_on && m->mode != MODE_HELP ? "\033[?25h" : "\033[?25l");
 }
 
+// The tab in front, scrolled back `back` lines: its history above what is left
+// of its screen. Every row, each sent whole and cleared to its end.
+static void draw_view(Mux *m) {
+    Tab *t = m->tab[m->front];
+    uint16_t rows = (uint16_t)(m->H - 1);
+    uint16_t pen = VT_PEN_UNKNOWN;
+    VtCell cells[TABS_MAX_W];
+    uint32_t glyphs[VT_GLYPHS];
+    uint8_t nglyph = 0;
+    char out[TABS_TX];
+    for (uint16_t y = 0; y < rows; y++) {
+        int used = 0;
+        {
+            LockGuard g(&t->lock);
+            VTerm *vt = vt_lock(t);
+            if (!vt) return;
+            uint16_t vw = vt->w;
+            SbRing *r = sb_lock(t);
+            uint32_t lines = r ? r->lines : 0;
+            if (m->back > lines) m->back = lines;           // given back meanwhile
+            m->vlines = lines;
+            int32_t d = (int32_t)y - (int32_t)m->back;     // the screen's row, or above it
+            if (y >= vt->h) used = 0;
+            else if (d < 0) used = r ? sb_line(r, (uint32_t)(-d - 1), cells, vw) : 0;
+            else {
+                memcpy(cells, vt->cells + (uint32_t)d * vw, (size_t)vw * sizeof(VtCell));
+                used = vw;
+                while (used && cells[used - 1] == VT_BLANK) used--;
+            }
+            if (used < 0) used = 0;
+            if (r) sb_unlock(t);
+            if (vt->nglyph != nglyph) { memcpy(glyphs, vt->glyph, vt->nglyph * sizeof(uint32_t)); nglyph = vt->nglyph; }
+            m->seen_seq = vt->seq;
+            vt_unlock(t);
+        }
+        tx_at(m, 0, y + 1);
+        uint32_t at = 0;
+        while (at < (uint32_t)used) {
+            uint32_t done = 0;
+            uint32_t len = vterm_render(cells + at, (uint32_t)used - at, glyphs, nglyph, &pen, out, sizeof(out), &done);
+            tx(m, out, len);
+            if (!done) break;
+            at += done;
+        }
+        txs(m, "\033[0m\033[K");
+        pen = VT_PEN_UNKNOWN;
+    }
+    txs(m, "\033[?25l");             // no cursor in the past
+    m->vdirty = false;
+}
+
 static uint32_t tab_seq(Tab *t);
 static uint32_t tab_seq(Tab *t) {
     LockGuard g(&t->lock);
@@ -591,19 +770,103 @@ static uint32_t tab_seq(Tab *t) {
     return s;
 }
 
-static uint8_t tab_mouse(Tab *t) {
+static uint8_t tab_mouse(Tab *t, bool *alt = nullptr) {
     LockGuard g(&t->lock);
     VTerm *vt = vt_lock(t);
     uint8_t s = vt ? vt->mouse : 0;
+    if (alt) *alt = vt && vt->alt;
     if (vt) vt_unlock(t);
     return s;
+}
+
+// --- scrolled back ---------------------------------------------------------------------------
+
+static void view_end(Mux *m) {
+    if (!m->view) return;
+    m->view = m->vmode = false;
+    m->back = 0;
+    m->full = true;
+    m->bar_dirty = true;
+}
+
+static void say(Mux *m, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
+
+// Start looking back at the tab in front. False, saying why, when there is
+// nothing to look at.
+static bool view_begin(Mux *m, bool mode) {
+    if (!m->n) return false;
+    if (m->view) { m->vmode = m->vmode || mode; m->bar_dirty = true; return true; }
+    uint32_t lines, total;
+    sb_count(m->tab[m->front], &lines, &total);
+    if (!lines) {
+        if (!m->sb_max) say(m, "No history is kept: Tabs.Scrollback is 0.");
+        else say(m, "Nothing has scrolled off this tab yet.");
+        return false;
+    }
+    m->view = true;
+    m->vmode = mode;
+    m->back = 0;
+    m->vlines = lines;
+    m->vtotal = total;
+    m->vdirty = true;
+    m->bar_dirty = true;
+    return true;
+}
+
+// Move the view (SBN_*), `times` times. Back at the live screen, the wheel's
+// view ends; the scroll mode's stays until q.
+static void view_move(Mux *m, int nav, int times) {
+    if (!m->view && (nav != SBN_UP && nav != SBN_PAGE_UP && nav != SBN_TOP)) return;
+    if (!m->view && !view_begin(m, false)) return;
+    uint32_t lines, total;
+    sb_count(m->tab[m->front], &lines, &total);
+    uint32_t was = m->back;
+    for (int i = 0; i < times; i++) m->back = sb_nav_apply(nav, m->back, lines, (uint16_t)(m->H - 1));
+    m->vlines = lines;
+    if (!m->back && !m->vmode) { view_end(m); return; }
+    if (m->back != was) m->vdirty = true;
+    m->bar_dirty = true;
+}
+
+// New output in the tab in front while it is scrolled back.
+static void view_output(Mux *m) {
+    Tab *t = m->tab[m->front];
+    if (!m->vmode) {
+        // Scrolled by the wheel: back to the live screen, as a terminal does.
+        view_end(m);
+        return;
+    }
+    // The scroll mode: stay on the same lines while new ones arrive below.
+    uint32_t lines, total;
+    sb_count(t, &lines, &total);
+    m->back += total - m->vtotal;
+    m->vtotal = total;
+    if (m->back > lines) m->back = lines;
+    m->vlines = lines;
+    m->vdirty = true;
+    m->bar_dirty = true;
+}
+
+// A key while scrolled back. True when it was the view's; false and the view
+// ended when it is to be handled as usual (typed into the tab).
+static bool view_key(Mux *m, const TabKeyOut &k) {
+    if (k.act != TA_BYTES) return false;
+    int nav = sb_nav_key(k.bytes, k.n, m->vmode);
+    if (nav == SBN_OTHER) { view_end(m); return false; }
+    if (nav == SBN_QUIT || (nav == SBN_BOTTOM && !m->vmode)) { view_end(m); return true; }
+    view_move(m, nav, 1);
+    return true;
 }
 
 static void frame(Mux *m) {
     uint32_t now = task_now_ms();
     if ((uint32_t)(now - m->last_frame) < TABS_FRAME_MS && !m->full) return;
     bool tab_changed = m->n && tab_seq(m->tab[m->front]) != m->seen_seq;
-    if (!m->full && !m->bar_dirty && !tab_changed) return;
+    if (m->view && tab_changed && m->mode != MODE_HELP) {
+        view_output(m);
+        tab_changed = false;
+    }
+    if (!m->full && !m->bar_dirty && !tab_changed && !m->vdirty) return;
     txs(m, "\033[?25l");
     if (m->full) txs(m, "\033[0m\033[2J");
     draw_bar(m);
@@ -615,7 +878,11 @@ static void frame(Mux *m) {
         m->last_frame = now;
         return;
     }
-    draw_tab(m, m->full);
+    if (m->view) {
+        if (m->full || m->vdirty) draw_view(m);
+    } else {
+        draw_tab(m, m->full);
+    }
     tx_flush(m);
     m->full = false;
     m->last_frame = now;
@@ -634,6 +901,7 @@ static void say(Mux *m, const char *fmt, ...) {
 
 static void switch_to(Mux *m, uint8_t i) {
     if (i >= m->n) return;
+    view_end(m);
     if (i != m->front) m->last = m->front;
     if (m->front < m->n) m->tab[m->front]->front = false;
     m->front = i;
@@ -668,6 +936,8 @@ static bool tab_new(Mux *m) {
     VTerm *vt = vterm_init(heap_mh_lock(t->vt), w, h);
     vt->reply = tab_reply;
     vt->reply_ctx = t;
+    vt->scrolloff = tab_scrolled;
+    vt->scrolloff_ctx = t;
     heap_mh_unlock(t->vt);
     t->cols = w;
     t->rows = h;
@@ -696,7 +966,10 @@ static bool tab_new(Mux *m) {
     }
     t->pid = pid;
     m->created++;
-    m->tab[m->n++] = t;
+    {
+        LockGuard g(&g_mux_lock);
+        m->tab[m->n++] = t;
+    }
     switch_to(m, (uint8_t)(m->n - 1));
     return true;
 }
@@ -714,6 +987,7 @@ static void tab_free(Tab *t) {
     {
         LockGuard g(&t->lock);
         if (VTerm *vt = vt_lock(t)) { vterm_drop(vt); vt_unlock(t); }
+        sb_resize(t, 0);
     }
     heap_mh_free(t->vt);
     free(t);
@@ -726,9 +1000,13 @@ static void reap(Mux *m) {
         const TaskInfo *ti = task_find(t->pid);
         if (ti && ti->state != TASK_DONE) { i++; continue; }   // on its way out
         bool was_front = i == m->front;
+        {
+            // Out of the list first, so memory running short no longer looks at it.
+            LockGuard g(&g_mux_lock);
+            for (uint8_t j = i; j + 1 < m->n; j++) m->tab[j] = m->tab[j + 1];
+            m->n--;
+        }
         tab_free(t);
-        for (uint8_t j = i; j + 1 < m->n; j++) m->tab[j] = m->tab[j + 1];
-        m->n--;
         if (m->last > i) m->last--;
         if (m->front > i) m->front--;
         if (m->last >= m->n) m->last = 0;
@@ -798,6 +1076,7 @@ static void act(Mux *m, const TabKeyOut &k) {
         return;
     }
     if (m->armed_shown && k.act != TA_PREFIX) { m->armed_shown = false; m->bar_dirty = true; }
+    if (m->view && view_key(m, k)) return;
     switch (k.act) {
         case TA_BYTES: to_tab(m, k.bytes, k.n); break;
         case TA_PREFIX: m->armed_shown = true; m->bar_dirty = true; break;
@@ -833,10 +1112,23 @@ static void act(Mux *m, const TabKeyOut &k) {
             break;
         }
         case TA_SIZE: if (m->console) resize(m, k.x, k.y); break;
+        case TA_HISTORY:
+            if (k.arg == TH_MODE || k.arg == TH_MODE_PAGE) {
+                if (view_begin(m, true) && k.arg == TH_MODE_PAGE) view_move(m, SBN_PAGE_UP, 1);
+            } else {
+                view_move(m, k.arg == TH_PAGE_UP ? SBN_PAGE_UP : SBN_PAGE_DOWN, 1);
+            }
+            break;
         case TA_MOUSE: {
+            // The wheel: SGR buttons 64 and 65, with Shift, Alt and Ctrl in 4, 8, 16.
+            uint16_t wb = (uint16_t)(k.button & ~(4 | 8 | 16));
+            bool wheel = wb == 64 || wb == 65;
+            if (m->view && !wheel && !k.release) view_end(m);   // a click: back to the live screen
             if (k.y == 0) {
-                // The bar's: a press picks a tab or scrolls; the wheel scrolls.
+                // The bar's: a press picks a tab or scrolls; the wheel scrolls
+                // the tabs, or the history while it is shown (the bar says so).
                 if (k.release) break;
+                if (wheel && m->view) { view_move(m, wb == 64 ? SBN_UP : SBN_DOWN, TABS_WHEEL); break; }
                 if (k.button == 64) { act(m, TabKeyOut{TA_SCROLL_LEFT, 0, 0, 0, 0, false, 0, {0}}); break; }
                 if (k.button == 65) { act(m, TabKeyOut{TA_SCROLL_RIGHT, 0, 0, 0, 0, false, 0, {0}}); break; }
                 if ((k.button & 3) != 0 || k.x >= m->bar.width) break;
@@ -849,7 +1141,21 @@ static void act(Mux *m, const TabKeyOut &k) {
             if (!m->n) break;
             // Below the bar: the tab's, if it asked for the mouse, a row up.
             Tab *t = m->tab[m->front];
-            uint8_t mm = tab_mouse(t);
+            bool alt = false;
+            uint8_t mm = tab_mouse(t, &alt);
+            if (wheel && !(mm & (VT_MOUSE_CLICK | VT_MOUSE_DRAG))) {
+                if (k.release) break;
+                if (alt && !m->view) {
+                    // A full-screen app that did not ask for the mouse: the wheel as
+                    // arrow keys, as xterm (alternateScroll) and VTE do.
+                    const char *a = wb == 64 ? "\033[A" : "\033[B";
+                    for (int i = 0; i < TABS_WHEEL; i++) in_put(t, a, 3);
+                    break;
+                }
+                // The shell: back through the tab's history.
+                view_move(m, wb == 64 ? SBN_UP : SBN_DOWN, TABS_WHEEL);
+                break;
+            }
             bool drag = (k.button & 32) != 0;
             if (!(mm & VT_MOUSE_CLICK) && !(mm & VT_MOUSE_DRAG)) break;
             if (drag && !(mm & VT_MOUSE_DRAG)) break;
@@ -925,6 +1231,10 @@ static int cmd_tabs(int argc, char **argv) {
     if (m->prefix == 0x03 || m->prefix == 0x08 || m->prefix == 0x09 || m->prefix == 0x0a ||
         m->prefix == 0x0d) m->prefix = 0x02;           // Ctrl+C, Backspace, Tab, Enter stay theirs
     m->mouse = strcmp(reg_get("Tabs.Mouse", "true"), "false") != 0;
+    int32_t kb = reg_get_int("Tabs.Scrollback", SB_DEFAULT_KB);
+    if (kb < 0) kb = 0;
+    if (kb > SB_MAX_KB) kb = SB_MAX_KB;
+    m->sb_max = (uint32_t)kb * 1024;
     tabkeys_init(&m->keys, m->prefix);
     widgets_choose(m);
     m->cpu_busy = task_busy_ms();
@@ -955,8 +1265,10 @@ static int cmd_tabs(int argc, char **argv) {
         out_console_divert(divert, m);
     }
 
+    mux_register(m, true);
     if (!tab_new(m)) {
         // Not even one: say why on the normal screen.
+        mux_register(m, false);
         if (m->console) out_console_divert(nullptr, nullptr);
         txs(m, "\033[?1000l\033[?1002l\033[?1006l\033[0m\033[?25h\033[?1049l");
         tx_flush(m);
@@ -977,7 +1289,10 @@ static int cmd_tabs(int argc, char **argv) {
 
         // A login's Ctrl+C arrives as this task's interrupt, not a byte: it is
         // the tab's, never ours.
-        if (intr_pending()) { intr_clear(); if (m->n && m->mode == MODE_NORMAL) ctrl_c(m->tab[m->front]); }
+        if (intr_pending()) {
+            intr_clear();
+            if (m->n && m->mode == MODE_NORMAL) { view_end(m); ctrl_c(m->tab[m->front]); }
+        }
 
         // Keys, while the tab in front has room for them: a paste waits on the
         // wire rather than being dropped.
@@ -1015,9 +1330,13 @@ static int cmd_tabs(int argc, char **argv) {
 
         // What the console's prompt does while waiting for a key, since it is
         // not waiting for one now: the memory of finished jobs, idle packages.
-        if (m->console && (uint32_t)(now - m->last_house) >= 500) {
-            task_release_finished();
-            apps_housekeep();
+        if ((uint32_t)(now - m->last_house) >= 500) {
+            if (m->console) {
+                task_release_finished();
+                apps_housekeep();
+            }
+            // Memory nearly gone: the history goes before anything is refused.
+            if (heap_free() < TABS_LOW) tabs_give_back();
             m->last_house = now;
         }
         if (busy) task_yield();
@@ -1025,6 +1344,7 @@ static int cmd_tabs(int argc, char **argv) {
     }
 
     // Back to the terminal as it was.
+    mux_register(m, false);
     if (m->console) out_console_divert(nullptr, nullptr);
     txs(m, "\033[?1000l\033[?1002l\033[?1006l\033[0m\033[?25h\033[?1049l");
     tx_flush(m);
@@ -1044,4 +1364,5 @@ void tabs_register(void) {
     static const Command c{"tabs", "Several shells in this terminal, with a bar of tabs",
                            cmd_tabs, nullptr};
     cmd_register(&c);
+    apps_set_room_hook(tabs_give_back);
 }

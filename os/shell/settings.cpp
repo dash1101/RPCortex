@@ -21,6 +21,7 @@ namespace { struct ScreenFree { void *p; ~ScreenFree() { free(p); } }; }
 #include "tuilist.h"
 #include "tuiterm.h"
 #include "registry.h"
+#include "scrollback.h"         // Tabs.Scrollback's default, which is per board
 #include "persist.h"
 #include "task.h"
 #include "users.h"
@@ -67,6 +68,7 @@ static const Row kRows[] = {
     {ROW_TEXT, "Bar widgets",   "Tabs.Widgets", "clock,cpu,mem,free,io", "Right of the tabs, in order; the last go first"},
     {ROW_TEXT, "Prefix key",    "Tabs.Prefix",         "b",      "Ctrl+this letter, then a command"},
     {ROW_BOOL, "Mouse",         "Tabs.Mouse",          "true",   "Clicks pick tabs; Shift+drag selects text"},
+    {ROW_INT,  "Scrollback",    "Tabs.Scrollback",     SB_DEFAULT_KB_STR, "KB of history each tab keeps, up to 64; 0 is off"},
 };
 #define N_ROWS ((int)(sizeof(kRows) / sizeof(kRows[0])))
 
