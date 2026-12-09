@@ -286,6 +286,9 @@ def comparable(v, build):
 
 
 def title_for(v, build):
+    """A milestone carries its codename: 'RPCortex v2.0.990 "Vela II"'. A beta or rc does not."""
+    if not v["suffix"]:
+        return 'RPCortex %s "%s"' % (display(v, build), v["codename"])
     return "RPCortex %s" % display(v, build)
 
 
@@ -324,10 +327,15 @@ def relabel(v, what, last_published=None):
 
 def next_after(v):
     """The version to carry once `v` has been published. The build number moves on
-    its own, so only a release candidate's count changes: -rc becomes -rc2."""
+    its own, so only the label changes: -rc becomes -rc2, and after a milestone (no
+    label) the line goes back to -beta. Without that, the next cut would be another
+    milestone by accident: on the stable channel, and "Latest" on GitHub. A
+    milestone is only ever made on purpose, with `label final`."""
     n = dict(v)
     if (v["suffix"] or "").startswith("-rc"):
         n["suffix"] = rc_after(v["suffix"])
+    elif not v["suffix"]:
+        n["suffix"] = "-beta"
     return n
 
 
@@ -384,7 +392,15 @@ def check_notes(notes):
     stray = notes.get("_unknown_headings", [])
     if stray:
         problems.append("Unreleased has headings that are not categories: " + ", ".join(stray))
+    # The notes describe what the OS does, not what the reader should do.
+    addressed = [t for t in [notes["summary"]] + [i for k, _ in SECTIONS for i in notes[k]] if YOU.search(t)]
+    if addressed:
+        problems.append("Unreleased speaks to the reader ('you', 'your'); say what the OS does instead: "
+                        + "; ".join(t[:60] for t in addressed[:3]))
     return problems
+
+
+YOU = re.compile(r"\byou(?:r|rs|rself|'re|'ll|'ve|'d)?\b", re.I)
 
 
 def roll_changelog(text, heading):
@@ -394,27 +410,81 @@ def roll_changelog(text, heading):
     return text[:m.start()] + fresh + "## " + heading + "\n" + text[m.end():]
 
 
+# What each part of a variant's name means, for the release page: what the image has
+# or leaves out compared with the board's standard one.
+SUFFIXES = (("nobt", "no Bluetooth at all: more memory for packages and TLS"),
+            ("btc", "Bluetooth Classic (speaker audio) beside SSH"),
+            ("nobta", "no Bluetooth audio player"),
+            ("nosd", "no microSD driver"),
+            ("noperiph", "no add-on drivers (NFC, iButton, sub-GHz, LoRa)"),
+            ("drv", "the display hub and display drivers (`display`, `driver`)"))
+
+
+def variant_trades(var):
+    meaning = dict(SUFFIXES)
+    return "; ".join(meaning.get(p, p) for p in var.split("-"))
+
+
 def render_notes(entry, boards):
     """The GitHub release body."""
     n = entry["notes"]
     lines = [entry["summary"], ""]
     for key, label in SECTIONS:
-        if n[key]:
+        if not n[key]:
+            continue
+        if key == "issues":
+            lines += ["<details><summary><b>Known issues</b> (%d)</summary>" % len(n[key]), ""] + \
+                     ["- " + i for i in n[key]] + ["", "</details>", ""]
+        else:
             lines += ["### " + label, ""] + ["- " + i for i in n[key]] + [""]
-    lines += ["### Install", "",
-              "Hold BOOTSEL, plug the board in, and copy the `.uf2` for it onto the drive that "
-              "appears. A running v2 device updates itself with `update install`.", "",
-              "| Board | Image | Size | Run on hardware |", "|---|---|---|---|"]
     status = {b["id"]: b for b in boards.get("boards", [])}
-    for a in entry["assets"]:
-        if a["kind"] != "uf2":
+    uf2s = [a for a in entry["assets"] if a["kind"] == "uf2"]
+    lines += ["### Which file", "",
+              "One image per board. The `.uf2` is for a board held in BOOTSEL: hold the button, plug "
+              "it in, and copy the file onto the drive that appears. The `.bin` of the same name is for "
+              "`update` and `rpc flash`.", "",
+              "| Board | Image | Size | Run on hardware |", "|---|---|---|---|"]
+    for a in uf2s:
+        if a.get("variant"):
             continue
         b = status.get(a["board"], {})
         ran = ("yes, build %s" % b["verified_build"]) if b.get("verified_build") else "not yet"
         lines.append("| %s | `%s` | %d KB | %s |" % (b.get("name", a["board"]), a["file"],
                                                     a["size"] // 1024, ran))
-    lines += ["", "Checksums are in `SHA256SUMS`. The full history is in the "
-              "[changelog](%s/blob/main/CHANGELOG.md)." % REPO_URL]
+    variants = [a for a in entry["assets"] if a.get("variant") and a["kind"] in ("uf2", "bin")]
+    seen, vrows = set(), []
+    for a in variants:
+        key = (a["board"], a["variant"])
+        if key in seen:
+            continue
+        seen.add(key)
+        stem = a["file"].rsplit(".", 1)[0]
+        vrows.append("| %s | `%s` | %s |" % (status.get(a["board"], {}).get("name", a["board"]), stem,
+                                             variant_trades(a["variant"])))
+    if vrows:
+        lines += ["", "<details><summary>Variants: the same release with a different set of features</summary>", "",
+                  "A board running a variant is offered the same variant by `update`, and "
+                  "`update --variant <name>` moves a board onto one or back (`standard`).", "",
+                  "| Board | Image (.uf2 and .bin) | Compared with the standard image |", "|---|---|---|"] + vrows + \
+                 ["", "The parts of a name: " + "; ".join("`%s` %s" % s for s in SUFFIXES) + ".", "", "</details>"]
+    lines += ["", "### Upgrading", "",
+              "- From a beta or release candidate: `update install`, or flash the `.uf2`.",
+              "- From v2.00-beta to v2.05-beta: `sudo update online --force` once (those builds number "
+              "themselves differently and see this one as older); after that, updates are offered as usual.",
+              "- To get milestones only: `sudo update channel stable`. `update channel` shows which list a "
+              "board follows; changing it installs nothing.",
+              "- From v1 (MicroPython): v2 is a new firmware, flashed with the `.uf2`. Copy anything worth "
+              "keeping off the board first. `.rps` scripts carry over unchanged; v1's Python packages do not "
+              "run on v2.",
+              "", "### Checking the download", "",
+              "`sha256sum -c SHA256SUMS --ignore-missing` checks whatever was downloaded beside it. "
+              "`SHA256SUMS.sig` is its Ed25519 signature by the release key, the same key boards check "
+              "`update` against.", ""]
+    tail = "The full history is in the [changelog](%s/blob/main/CHANGELOG.md)." % REPO_URL
+    if entry.get("previous") and entry.get("tag"):
+        tail = "Full changelog: [%s...%s](%s/compare/%s...%s). %s" % (
+            entry["previous"], entry["tag"], REPO_URL, entry["previous"], entry["tag"], tail)
+    lines.append(tail)
     return "\n".join(lines) + "\n"
 
 
@@ -719,6 +789,8 @@ def cmd_cut(a):
              "notes": {k: notes[k] for k, _ in SECTIONS},
              "assets": [{k: x[k] for k in x if k != "_src"} for x in assets],
              "url": "%s/releases/tag/%s" % (REPO_URL, tag)}
+    if hist0["releases"]:
+        entry["previous"] = hist0["releases"][0]["tag"]
     boards = load_json(os.path.join(RELEASES, "boards.json"), {"boards": []})
     body = render_notes(entry, boards)
 
@@ -760,6 +832,7 @@ def cmd_cut(a):
             open(os.path.join(outdir, name), "wb").write(data)
             sums.append("%s  %s" % (hashlib.sha256(data).hexdigest(), name))
     open(os.path.join(outdir, "SHA256SUMS"), "w").write("\n".join(sums) + "\n")
+    open(os.path.join(outdir, "SHA256SUMS.sig"), "w").write(sign_file(os.path.join(outdir, "SHA256SUMS")))
     for b, var in targets():
         # A variant only in its board's list is downloaded over the air as its .bin;
         # its .uf2 is on the GitHub release, not in the repository, which every
@@ -815,8 +888,10 @@ def cmd_cut(a):
     sh(["git", "push", "origin", "main"])
     sh(["git", "push", "origin", tag])
     gh = ["gh", "release", "create", tag, "--title", title, "--notes-file", os.path.join(outdir, "NOTES.md")]
+    # Only a milestone is "Latest" on GitHub; a beta or rc is a pre-release and says
+    # so, so that it never takes Latest from the stable release before it.
     if v["suffix"]:
-        gh.append("--prerelease")
+        gh += ["--prerelease", "--latest=false"]
     else:
         gh.append("--latest")
     files = release_assets(outdir, tag)

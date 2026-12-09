@@ -30,6 +30,7 @@ Summary:
 
 - `tools/release.py cut --publish` refuses unless `releases/boards.json` shows every board passing pretest on the build being cut, or on an earlier one whose images it shares (only notes, the record and host tools changed since). `boards.py pretest --all --record` writes it. The build goes through `./check`.
 - CI runs the host suites once instead of once per board, through `./check`, on every branch.
+- The GitHub release page: a "Which file" table with the standard image for each board and the variants folded under it with what each one trades, an Upgrading section, how to check the download (`SHA256SUMS`, now with `SHA256SUMS.sig` signed by the release key), a link to the full comparison with the previous release, and Known issues folded. A milestone's title carries its codename (`RPCortex v2.0.990 "Vela II"`) and only a milestone is GitHub's Latest. After a milestone is cut, the next release is a beta again unless `release.py label final` is run.
 ### Known issues
 
 ## v2.0.971-beta, 2026-12-07

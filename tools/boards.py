@@ -126,8 +126,13 @@ def ensure_pyserial(cfg, argv=None):
         return
     except ImportError:
         pass
+    # Compared and started by the path as written, not where it leads: a venv's
+    # python is usually a link to the system one, and only its own path finds the
+    # venv's packages. The marker stops a second attempt from going round again.
     py = os.path.expanduser(cfg["host"].get("python") or "")
-    if py and os.path.exists(py) and os.path.realpath(py) != os.path.realpath(sys.executable):
+    if py and os.path.exists(py) and os.path.abspath(py) != os.path.abspath(sys.executable) \
+            and not os.environ.get("RPC_BOARDS_REEXEC"):
+        os.environ["RPC_BOARDS_REEXEC"] = "1"
         os.execv(py, [py] + (argv or sys.argv))
     raise SystemExit("pyserial is not installed for %s; run this with a Python that has it, or name "
                      "one as python = \"...\" under [host] in the board config" % sys.executable)

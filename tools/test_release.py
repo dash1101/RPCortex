@@ -50,7 +50,7 @@ class Version(unittest.TestCase):
     def test_final_drops_the_label(self):
         v = r.relabel(r.read_version(KH), "final")
         self.assertEqual(r.tag_for(v, 1203), "v2.0.1203")
-        self.assertEqual(r.title_for(v, 1203), "RPCortex v2.0.1203")
+        self.assertEqual(r.title_for(v, 1203), 'RPCortex v2.0.1203 "Vela II"')    # a milestone: its codename
     def test_minor_steps_and_does_not_stop_at_nine(self):
         v = r.read_version(KH)
         self.assertEqual(r.display(r.bump(v, "minor"), 700), "v2.1.700-beta")
@@ -74,13 +74,14 @@ class Labels(unittest.TestCase):
         self.assertEqual(r.display(r.relabel(self.v("-rc"), "rc", "-rc")), "v2.0-rc2")
         self.assertEqual(r.display(r.relabel(self.v("-rc2"), "rc", "-rc2")), "v2.0-rc3")
         self.assertEqual(r.display(r.relabel(self.v("-rc3"), "rc", None)), "v2.0-rc")
-    def test_after_a_release_only_an_rc_changes(self):
+    def test_after_a_release_only_an_rc_or_a_milestone_changes(self):
         b = self.v("-beta")
         self.assertEqual(r.next_after(b), b)                      # nothing to commit
         self.assertEqual(r.display(r.next_after(self.v("-rc"))), "v2.0-rc2")
         self.assertEqual(r.display(r.next_after(self.v("-rc2"))), "v2.0-rc3")
-        f = self.v("")
-        self.assertEqual(r.next_after(f), f)
+        # After a milestone the line is a beta again: the next cut is not a second
+        # milestone (stable channel, GitHub's Latest) unless `label final` says so.
+        self.assertEqual(r.display(r.next_after(self.v(""))), "v2.0-beta")
     def test_the_label_of_the_last_published_release(self):
         self.assertEqual(r.last_label({"releases": [{"display": "v2.0.702-rc2"}]}), "-rc2")
         self.assertEqual(r.last_label({"releases": [{"display": "v2.0.731"}]}), "")
@@ -124,6 +125,58 @@ class Notes(unittest.TestCase):
         body = r.render_notes(e, {"boards": [{"id": "pico2_w", "name": "Pico 2 W", "verified_build": 486}]})
         self.assertIn("### Fixed", body); self.assertIn("- A hang", body)
         self.assertIn("| Pico 2 W | `f.uf2` | 2 KB | yes, build 486 |", body)
+
+class ReleasePage(unittest.TestCase):
+    ASSETS = [{"kind": "uf2", "board": "pico_w", "file": "rpcortex-v2.0.990-pico_w.uf2", "size": 2048},
+              {"kind": "bin", "board": "pico_w", "file": "rpcortex-v2.0.990-pico_w.bin", "size": 1024},
+              {"kind": "uf2", "board": "pico_w", "variant": "btc-nosd",
+               "file": "rpcortex-v2.0.990-pico_w-btc-nosd.uf2", "size": 2048},
+              {"kind": "bin", "board": "pico_w", "variant": "btc-nosd",
+               "file": "rpcortex-v2.0.990-pico_w-btc-nosd.bin", "size": 1024}]
+
+    def body(self, **kw):
+        n = r.parse_unreleased(LOG)
+        e = dict({"summary": n["summary"], "notes": n, "assets": self.ASSETS}, **kw)
+        return r.render_notes(e, {"boards": [{"id": "pico_w", "name": "Pico W", "verified_build": 990}]})
+
+    def test_the_standard_images_are_one_table_and_the_variants_are_folded(self):
+        b = self.body()
+        table = b[b.index("### Which file"):b.index("<details><summary>Variants")]
+        self.assertIn("`rpcortex-v2.0.990-pico_w.uf2`", table)
+        self.assertNotIn("btc-nosd", table)
+        folded = b[b.index("<details><summary>Variants"):]
+        self.assertIn("`rpcortex-v2.0.990-pico_w-btc-nosd`", folded)
+        self.assertIn("Bluetooth Classic", folded)
+        self.assertIn("no microSD driver", folded)
+        self.assertEqual(folded.count("btc-nosd`"), 1)        # once, not once per .uf2 and .bin
+        self.assertIn("BOOTSEL", b)
+        self.assertIn("`update` and `rpc flash`", b)
+
+    def test_known_issues_are_folded_and_upgrading_and_checking_are_there(self):
+        b = self.body()
+        self.assertIn("<details><summary><b>Known issues</b> (1)</summary>", b)
+        self.assertNotIn("### Known issues", b)
+        self.assertIn("update online --force", b)
+        self.assertIn("update channel stable", b)
+        self.assertIn("sha256sum -c SHA256SUMS --ignore-missing", b)
+
+    def test_the_full_changelog_links_the_comparison(self):
+        b = self.body(tag="v2.0.990", previous="v2.0.971-beta")
+        self.assertIn("/compare/v2.0.971-beta...v2.0.990", b)
+        self.assertNotIn("/compare/", self.body())
+
+    def test_every_variant_part_is_explained(self):
+        for board, vs in r.VARIANTS.items():
+            for var in vs:
+                for part in var.split("-"):
+                    self.assertIn(part, dict(r.SUFFIXES), "%s-%s" % (board, var))
+
+    def test_notes_that_speak_to_the_reader_are_refused(self):
+        n = r.parse_unreleased(LOG.replace("- A hang", "- Your board no longer hangs"))
+        self.assertTrue(any("'you'" in p for p in r.check_notes(n)))
+        n = r.parse_unreleased(LOG.replace("- A hang", "- A hang in layout code"))   # "you" inside a word is fine
+        self.assertEqual(r.check_notes(n), [])
+
 
 class Categories(unittest.TestCase):
     STD = LOG.replace("### Added", "### New").replace("### Known limitations", "### Known issues")
