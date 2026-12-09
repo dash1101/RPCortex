@@ -30,8 +30,9 @@ the boundaries the OS does claim, and a way around any of them is a security
 problem:
 
 - **Accounts and sudo.** An ordinary account cannot read or change system files
-  (`/os`, `/etc`), and the commands that change the system ask for the admin's
-  password each time ([PERMISSIONS.md](PERMISSIONS.md)).
+  (`/os`, `/etc`). The commands that change the system run only through `sudo`,
+  by an admin, after that admin's own password, which counts for 5 minutes in
+  that session only ([PERMISSIONS.md](PERMISSIONS.md)).
 - **Network logins.** SSH is off until `sudo ssh server on`; it then takes a
   password or a key listed in the account's `authorized_keys` ([SSH.md](SSH.md)).
   The Bluetooth link is off until `sudo bt link on` and accepts only hosts paired
