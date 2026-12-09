@@ -44,10 +44,18 @@ done
 # os/esp32, with the build directory and the generated sdkconfig in
 # os/build_esp32s3, never in the source tree. Needs ESP-IDF: idf.py on the path
 # (`. <esp-idf>/export.sh`), or IDF_PATH set, in which case this sources it, and
-# the Pico SDK checkout in ./sdk for Mbed TLS 3.6 and lwIP's TLS layer. The
-# result is one merged image for offset 0, which `rpc flash` writes with
-# esptool. Built only when asked for by name, and on its own; the RP2 boards
-# are not affected.
+# the Pico SDK checkout in ./sdk for Mbed TLS 3.6 and lwIP's TLS layer. With
+# neither, ESP-IDF's default place, $HOME/esp/esp-idf, is tried. Two files come
+# out, as a Pico's .bin and .uf2 do:
+#
+#   out/rpcortex-v2-esp32s3.bin           the app alone: what an update writes
+#                                         and what latest.json's checksum covers
+#   out/rpcortex-v2-esp32s3.factory.bin   bootloader, partition table and app in
+#                                         one, for offset 0: what `rpc flash`
+#                                         writes (the filesystem is not in it)
+#
+# Built only when asked for by name, and on its own; the RP2 boards are not
+# affected.
 #
 #   ./build.sh esp32s3                     the standard image (wifi, ssh)
 #   ./build.sh esp32s3 --without ssh       a custom one: rpcortex-v2-esp32s3-nossh.bin
@@ -77,6 +85,9 @@ for arg in "$@"; do
     VARIANT="${FEAT_TAG:+-$FEAT_TAG}"
     expect="${FEAT_TAG:-standard}"
     if ! command -v idf.py >/dev/null 2>&1; then
+        if [ -z "${IDF_PATH:-}" ] && [ -f "$HOME/esp/esp-idf/export.sh" ]; then
+            IDF_PATH="$HOME/esp/esp-idf"
+        fi
         if [ -n "${IDF_PATH:-}" ] && [ -f "$IDF_PATH/export.sh" ]; then
             # shellcheck disable=SC1091
             . "$IDF_PATH/export.sh" >/dev/null
@@ -105,11 +116,14 @@ for arg in "$@"; do
         rm -f "$dir/sdkconfig"
     fi
     idf build || { tail -40 "$dir/build.log" >&2; exit 1; }
-    idf merge-bin -o "$PWD/out/$name.bin" || { tail -20 "$dir/build.log" >&2; exit 1; }
-    app=$(stat -c%s "$dir/rpcortex_v2.bin")
-    bsize=$(stat -c%s "out/$name.bin")
-    printf '    out/%s.bin  (%s KB, merged: write it at offset 0)  sha256 %s...\n' \
-        "$name" "$((bsize / 1024))" "$(sha256sum "out/$name.bin" | cut -c1-16)"
+    idf merge-bin -o "$PWD/out/$name.factory.bin" || { tail -20 "$dir/build.log" >&2; exit 1; }
+    cp "$dir/rpcortex_v2.bin" "out/$name.bin"
+    app=$(stat -c%s "out/$name.bin")
+    bsize=$(stat -c%s "out/$name.factory.bin")
+    printf '    out/%s.bin  (%s KB, the app: for updates)  sha256 %s...\n' \
+        "$name" "$((app / 1024))" "$(sha256sum "out/$name.bin" | cut -c1-16)"
+    printf '    out/%s.factory.bin  (%s KB, the whole image: rpc flash writes it at offset 0)\n' \
+        "$name" "$((bsize / 1024))"
     printf '    features: %s\n' "${FEAT_LIST:-none}"
     # Does it fit the app partition it runs from (ota_0, os/esp32/partitions.csv)?
     slot=$((0x3f0000))

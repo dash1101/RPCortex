@@ -149,6 +149,7 @@ idf_component_register(
                  ${OS}/include ${SPIKE} ${LFS}
     REQUIRES esp_partition spi_flash esp_driver_uart esp_timer esp_system
              esp_hw_support esp_psram app_update bootloader_support efuse esp_rom
+             esp_driver_usb_serial_jtag
              freertos heap log vfs esp_wifi esp_netif esp_event nvs_flash lwip
              esp_driver_gpio)
 

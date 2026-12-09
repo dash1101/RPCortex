@@ -21,6 +21,8 @@
 #include "bootloader_random.h"
 #include "driver/uart.h"
 #include "driver/uart_vfs.h"
+#include "driver/usb_serial_jtag.h"
+#include "driver/usb_serial_jtag_vfs.h"
 #include "soc/rtc_cntl_reg.h"
 #include "esp_debug_helpers.h"
 #include "esp_private/panic_internal.h"
@@ -47,36 +49,142 @@ void busy_wait_us(uint64_t us) {
 
 // --- the console --------------------------------------------------------------
 //
-// UART0 with the driver installed and stdio routed through it, so printf and the
-// key reader below share one driver. Keys are read from the driver directly:
-// the line editor wants the bytes as typed, with no CR->LF translation.
+// Two ports, either of which may be the one with a cable in it: UART0 (the
+// board's USB-serial chip, a CH343 or CP210x on most boards) and the S3's own
+// USB, its USB Serial/JTAG controller (the only port on some boards). Both have
+// their drivers installed. Keys are read from whichever has them, and the port
+// a key last came from is the console: output goes there alone, so a transfer
+// over the fast USB port is not held to the UART's 115200. Until the first key,
+// and whenever the USB port loses its host, output goes to both.
 //
-// The receive buffer holds two whole link D lines (LINK_PUT_WINDOW of them,
-// 1027 bytes each, linkreq.h) and then some: there is no flow control on this
+// UART0's receive buffer holds two whole link D lines (LINK_PUT_WINDOW of them,
+// 1027 bytes each, linkreq.h) and then some: there is no flow control on that
 // port, so what the host sends while the shell is busy writing flash has to fit
 // here. The driver's interrupt runs during flash writes (CONFIG_UART_ISR_IN_IRAM
 // in sdkconfig.defaults), which is what keeps the 128-byte FIFO from overflowing.
+// The USB port has flow control (the host is told to wait), so its buffers are
+// only for speed.
+//
+// Keys are read from the drivers directly: the line editor wants the bytes as
+// typed, with no CR->LF translation. stdout is a stream of our own (con_write)
+// that turns "\n" into "\r\n", as ESP-IDF's console did and the Pico SDK's does.
 #define CONSOLE_RX_BUF 4096
+#define USJ_BUF        2048
+// The most one write hands the USB driver: its ring takes a write whole or not
+// at all, so a write longer than the ring would never go.
+#define USJ_CHUNK      512
+enum { CON_BOTH = 0, CON_UART = 1, CON_USB = 2 };
 static bool g_console_up;
+static bool g_usj_up;
+static volatile int g_con = CON_BOTH;
+// The USB port's host stopped reading (a program that had the port open has
+// gone, or the port was never opened): writes stop waiting for room until one
+// gets through whole, so the shell is never held up by a port nobody reads.
+static volatile bool g_usj_stalled;
+
+static bool usj_live(void) { return g_usj_up && usb_serial_jtag_is_connected(); }
+
+static void usj_out(const char *p, size_t n) {
+    if (!usj_live()) return;
+    // Up to 100 ms for room while somebody reads; none once nobody has.
+    TickType_t wait = g_usj_stalled ? 0 : pdMS_TO_TICKS(100);
+    while (n) {
+        size_t k = n > USJ_CHUNK ? USJ_CHUNK : n;
+        if (usb_serial_jtag_write_bytes(p, k, wait) <= 0) {
+            g_usj_stalled = true;          // dropped: a host that is not reading
+            return;
+        }
+        p += k;
+        n -= k;
+    }
+    g_usj_stalled = false;
+}
+
+static void con_out(const char *p, size_t n) {
+    int to = g_con;
+    if (to == CON_USB && !usj_live()) to = g_con = CON_BOTH;  // its host has gone
+    if (to != CON_USB) uart_write_bytes(CONSOLE, p, n);
+    if (to != CON_UART) usj_out(p, n);
+}
+
+// stdout and stderr: "\n" goes out as "\r\n".
+static int con_write(void *, const char *buf, int len) {
+    char tmp[256];
+    int k = 0;
+    for (int i = 0; i < len; i++) {
+        if (buf[i] == '\n') tmp[k++] = '\r';
+        tmp[k++] = buf[i];
+        if (k >= (int)sizeof(tmp) - 1) { con_out(tmp, (size_t)k); k = 0; }
+    }
+    if (k) con_out(tmp, (size_t)k);
+    return len;
+}
 
 bool stdio_init_all(void) {
     if (g_console_up) return true;
     if (uart_driver_install(CONSOLE, CONSOLE_RX_BUF, 0, 0, nullptr, 0) != ESP_OK) return false;
     uart_vfs_dev_use_driver(CONSOLE);
-    // Unbuffered, as the Pico SDK's stdio is: a prompt or an echoed key does not
-    // end in a newline, and the shell does not flush after every one of them.
-    // newlib still formats a whole printf before writing it (__sbprintf).
-    setvbuf(stdout, nullptr, _IONBF, 0);
+    usb_serial_jtag_driver_config_t uc = { USJ_BUF, USJ_BUF };
+    if (usb_serial_jtag_driver_install(&uc) == ESP_OK) {
+        // Anything still written to the console device (ESP-IDF's secondary
+        // console) goes through the driver now, not around it.
+        usb_serial_jtag_vfs_use_driver();
+        g_usj_up = true;
+    }
+    FILE *f = funopen(nullptr, nullptr, con_write, nullptr, nullptr);
+    if (f) {
+        // Unbuffered, as the Pico SDK's stdio is: a prompt or an echoed key does not
+        // end in a newline, and the shell does not flush after every one of them.
+        // newlib still formats a whole printf before writing it (__sbprintf).
+        setvbuf(f, nullptr, _IONBF, 0);
+        // Every task made from here on starts with the global streams
+        // (esp_reent_init); this one has its own copy of the pointers.
+        _REENT_STDOUT(_GLOBAL_REENT) = f;
+        _REENT_STDERR(_GLOBAL_REENT) = f;
+        stdout = f;
+        stderr = f;
+    } else {
+        setvbuf(stdout, nullptr, _IONBF, 0);
+    }
     g_console_up = true;
     return true;
 }
 
 void stdio_flush(void) { fflush(stdout); }
 
+// Up to `len` bytes from whichever port has some, waiting at most `ticks` on
+// the console port (the other is looked at without waiting).
+static int con_read(uint8_t *buf, int len, TickType_t ticks) {
+    bool usb_first = g_con == CON_USB;
+    for (int pass = 0; pass < 2; pass++) {
+        bool usb = (pass == 0) == usb_first;
+        TickType_t t = pass == 0 ? ticks : 0;
+        int n;
+        if (usb) {
+            if (!g_usj_up) continue;
+            n = usb_serial_jtag_read_bytes(buf, (uint32_t)len, t);
+        } else {
+            n = uart_read_bytes(CONSOLE, buf, (uint32_t)len, t);
+        }
+        if (n > 0) {
+            g_con = usb ? CON_USB : CON_UART;
+            if (usb) g_usj_stalled = false;    // a host that types is reading too
+            return n;
+        }
+    }
+    return 0;
+}
+
 int getchar_timeout_us(uint32_t timeout_us) {
     uint8_t c;
-    TickType_t ticks = timeout_us ? pdMS_TO_TICKS((timeout_us + 999) / 1000) : 0;
-    return uart_read_bytes(CONSOLE, &c, 1, ticks) == 1 ? (int)c : PICO_ERROR_TIMEOUT;
+    if (con_read(&c, 1, 0) == 1) return (int)c;
+    if (!timeout_us) return PICO_ERROR_TIMEOUT;
+    uint64_t end = time_us_64() + timeout_us;
+    // A millisecond at a time on the console port, looking at the other between.
+    do {
+        if (con_read(&c, 1, 1) == 1) return (int)c;
+    } while (time_us_64() < end);
+    return PICO_ERROR_TIMEOUT;
 }
 
 int putchar_raw(int c) {
@@ -84,14 +192,21 @@ int putchar_raw(int c) {
     // it was written in.
     fflush(stdout);
     char b = (char)c;
-    uart_write_bytes(CONSOLE, &b, 1);
+    con_out(&b, 1);
     return c;
 }
 
 int stdio_get_until(char *buf, int len, absolute_time_t until) {
     (void)until;                           // only ever called with "now"
-    int n = uart_read_bytes(CONSOLE, buf, (uint32_t)len, 0);
+    int n = con_read((uint8_t *)buf, len, 0);
     return n > 0 ? n : PICO_ERROR_TIMEOUT;
+}
+
+// Whatever is still on its way out of both ports, before a restart.
+static void con_drain(void) {
+    fflush(stdout);
+    if (g_console_up) uart_wait_tx_done(CONSOLE, pdMS_TO_TICKS(200));
+    if (usj_live() && !g_usj_stalled) usb_serial_jtag_wait_tx_done(pdMS_TO_TICKS(200));
 }
 
 // --- the watchdog's scratch registers ----------------------------------------
@@ -138,10 +253,9 @@ extern "C" void rpc_platform_early_init(void) {
 }
 
 // Every deliberate restart, as on the Picos: the console is drained first, so
-// the last line before a reboot is not lost in the UART's FIFO.
+// the last line before a reboot is not lost in a port's FIFO.
 void watchdog_reboot(uint32_t, uint32_t, uint32_t delay_ms) {
-    fflush(stdout);
-    if (g_console_up) uart_wait_tx_done(CONSOLE, pdMS_TO_TICKS(200));
+    con_drain();
     if (delay_ms) esp_rom_delay_us(delay_ms * 1000);
     esp_restart();
 }
@@ -355,8 +469,7 @@ void pico_get_unique_board_id(pico_unique_board_id_t *id) {
 // The ROM's serial download mode on the next start: what esptool talks to.
 // DEVICE-UNCONFIRMED.
 void rom_reset_usb_boot(uint32_t, uint32_t) {
-    fflush(stdout);
-    if (g_console_up) uart_wait_tx_done(CONSOLE, pdMS_TO_TICKS(200));
+    con_drain();
     REG_WRITE(RTC_CNTL_OPTION1_REG, RTC_CNTL_FORCE_DOWNLOAD_BOOT);
     esp_restart();
 }

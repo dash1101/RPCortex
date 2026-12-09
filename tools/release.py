@@ -28,7 +28,8 @@ WHAT IT WRITES
                            standard image, every variant (VARIANTS) and the modules.
                            latest.json keeps only the standard images and LATEST_VARIANTS,
                            because firmware already released reads 4 KB of it at most
-  releases/*.bin, *.uf2    the images that manifest points at
+  releases/*.bin, *.uf2    the images that manifest points at; for an ESP32 board the .bin is
+                           its app and *.factory.bin the whole image (ESP_BOARDS, below)
   releases/sys/<build>/<target>.json (and .sig), and <target>/<name>.app beside it
                            the system packages of this build (os/core/sysapps.h): commands of
                            the OS kept out of the firmware, one list per build and processor,
@@ -78,7 +79,30 @@ ROOT = os.path.dirname(HERE)
 KERNEL_H = os.path.join(ROOT, "os", "kernel", "kernel.h")
 CHANGELOG = os.path.join(ROOT, "CHANGELOG.md")
 RELEASES = os.path.join(ROOT, "releases")
-BOARDS = ("pico2_w", "pico_w", "pico2", "pico")
+BOARDS = ("pico2_w", "pico_w", "pico2", "pico", "esp32s3")
+# The boards flashed from a computer with esptool rather than through a BOOTSEL
+# drive. Each has two images: <stem>.bin, the app alone, which is what an update
+# writes and what latest.json's size and checksum cover (as a Pico's .bin), and
+# <stem>.factory.bin, bootloader, partition table and app together for offset 0,
+# which `rpc flash` writes (as a Pico's .uf2). Their system packages are built into
+# the firmware (RPC_SYSAPPS_BUILTIN), so none are published for them.
+ESP_BOARDS = ("esp32s3",)
+# The processor each board's packages and images are for (PACKAGES.md).
+ARCH = {"pico": "armv6m", "pico_w": "armv6m", "pico2": "armv8m", "pico2_w": "armv8m",
+        "esp32s3": "xtensa"}
+
+
+def board_arch(board):
+    return ARCH[board]
+
+
+def flash_kind(board):
+    """What a computer writes to the board, as a release asset's kind."""
+    return "factory" if board in ESP_BOARDS else "uf2"
+
+
+def flash_ext(board):
+    return ".factory.bin" if board in ESP_BOARDS else ".uf2"
 
 # The custom images a release publishes beside the standard ones, by board: the
 # variant's name (what the image carries inside it, tools/features.py) and the
@@ -242,12 +266,12 @@ def release_assets(outdir, tag):
 
 def published_files():
     """The image files a release keeps in releases/: every target's .bin, and the .uf2
-    of those latest.json lists."""
+    (an ESP32 board's .factory.bin) of those latest.json lists."""
     names = set()
     for b, v in targets():
         names.add(image_stem(b, v) + ".bin")
         if in_latest(b, v):
-            names.add(image_stem(b, v) + ".uf2")
+            names.add(image_stem(b, v) + flash_ext(b))
     return names
 
 
@@ -264,6 +288,13 @@ def stale_images(directory):
 
 def image_stem(board, variant):
     return "rpcortex-v2-%s%s" % (board, "-" + variant if variant else "")
+
+
+def image_files(board, variant, root=None):
+    """[(kind, path)] of one built image in out/: the .bin, then what a computer
+    flashes (the .uf2, or an ESP32 board's .factory.bin)."""
+    stem = os.path.join(root or ROOT, "out", image_stem(board, variant))
+    return [("bin", stem + ".bin"), (flash_kind(board), stem + flash_ext(board))]
 RAW = "https://raw.githubusercontent.com/dash1101/RPCortex/main/releases/"
 REPO_URL = "https://github.com/dash1101/RPCortex"
 # The release-note categories, in the order a release shows them. RELEASING.md
@@ -462,15 +493,16 @@ def render_notes(entry, boards):
         else:
             lines += ["### " + label, ""] + ["- " + i for i in n[key]] + [""]
     status = {b["id"]: b for b in boards.get("boards", [])}
-    uf2s = [a for a in entry["assets"] if a["kind"] == "uf2"]
     lines += ["### Which file", "",
-              "One image per board. The `.uf2` is what goes on from a computer: hold BOOTSEL, plug the "
-              "board in and copy the file onto the drive that appears, or `rpc flash` it with RPCortex "
-              "Studio, which keeps the board's files. The `.bin` of the same name is what `update` "
-              "installs over the air, and what `update from-file` takes.", "",
+              "One image per board. On a Pico the `.uf2` is what goes on from a computer: hold BOOTSEL, "
+              "plug the board in and copy the file onto the drive that appears, or `rpc flash` it with "
+              "RPCortex Studio, which keeps the board's files. On an ESP32-S3 it is the `.factory.bin`, "
+              "written at offset 0 by `rpc flash` (RPCortex Studio, through esptool) or by esptool; its "
+              "files are kept too. The `.bin` of the same name is what `update` installs over the air, "
+              "and what `update from-file` takes.", "",
               "| Board | Image | Size | Run on hardware |", "|---|---|---|---|"]
-    for a in uf2s:
-        if a.get("variant"):
+    for a in entry["assets"]:
+        if a["kind"] not in ("uf2", "factory") or a.get("variant"):
             continue
         b = status.get(a["board"], {})
         ran = ("yes, build %s" % b["verified_build"]) if b.get("verified_build") else "not yet"
@@ -495,12 +527,15 @@ def render_notes(entry, boards):
     lines += ["", "### Upgrading", "",
               "- From a beta or release candidate: `sudo update install` on a Pico 2 W, a Pico 2 or a Pico "
               "(the Pico through the computer it is plugged into). A Pico W's filesystem is too small to "
-              "hold an image, so it takes the `.uf2`, by BOOTSEL or `rpc flash`.",
+              "hold an image, so it takes the `.uf2`, by BOOTSEL or `rpc flash`. An ESP32-S3 that ran a "
+              "build from before it was published flashes the `.factory.bin` once; from then on, "
+              "`sudo update install`.",
               "- From v2.00-beta to v2.05-beta: `sudo update online --force` once (those builds number "
               "themselves differently and see this one as older); after that, updates are offered as usual.",
               "- To get milestones only: `sudo update channel stable`. `update channel` shows which list a "
               "board follows; changing it installs nothing.",
-              "- From v1 (MicroPython): v2 is a new firmware, flashed with the `.uf2`. Copy anything worth "
+              "- From v1 (MicroPython): v2 is a new firmware, flashed with the `.uf2` (the `.factory.bin` "
+              "on an ESP32-S3). Copy anything worth "
               "keeping off the board first. `.rps` scripts carry over unchanged; v1's Python packages do not "
               "run on v2.",
               "", "### Checking the download", "",
@@ -606,6 +641,69 @@ def sign_file(path):
     return "ed25519 %s %s\n" % (kid, base64.b64encode(raw).decode())
 
 
+def gather_images(v, build, root=None, lenient=False):
+    """(assets, ota) for every target built in out/: the GitHub release's files and
+    latest.json's entries. Each image must carry this version and build and be the
+    variant it is published as. `lenient` (a dry run before anything is built) skips
+    what is missing or stale instead of stopping."""
+    root = root or ROOT
+    want = comparable(v, build).encode()
+    tag = tag_for(v, build)
+    assets, ota = [], []
+    for b, var in targets():
+        files = image_files(b, var, root)
+        binp = files[0][1]
+        if not all(os.path.exists(p) for _, p in files):
+            if lenient:
+                continue
+            raise SystemExit("out/ has no image %s" % image_stem(b, var))
+        data = open(binp, "rb").read()
+        if want not in data:
+            if lenient:
+                continue
+            raise SystemExit("out/%s.bin was not built as %s; rebuild it" % (image_stem(b, var), want.decode()))
+        # And the image must be the STANDARD one, whatever its file is called: a
+        # custom build (built without Bluetooth, with the development packages,
+        # for the emulator) carries its variant inside it, and a release publishes
+        # one image per board for everybody.
+        bad = None
+        for _, path in files:
+            bad = bad or not_standard(b, path, var or "standard")
+        if bad:
+            if lenient:
+                continue
+            raise SystemExit(bad)
+        for kind, path in files:
+            ext = ".bin" if kind == "bin" else flash_ext(b)
+            name = "rpcortex-%s-%s%s%s" % (tag, b, "-" + var if var else "", ext)
+            asset = {"board": b, "kind": kind, "file": name,
+                     "size": os.path.getsize(path), "sha256": sha256(path),
+                     "url": "%s/releases/download/%s/%s" % (REPO_URL, tag, name), "_src": path}
+            if var:
+                asset["variant"] = var
+            assets.append(asset)
+        # A variant's entry is "<board>-<variant>": what `update` looks for on a board
+        # running that variant, and never what a standard board's lookup matches.
+        ota.append({"name": b + ("-" + var if var else ""), "ver": comparable(v, build),
+                    "desc": "%s %s for %s%s" % (title_for(v, build), v["codename"], b, " (%s)" % var if var else ""),
+                    "author": "dash1101", "arch": board_arch(b),
+                    "size": len(data), "sha256": hashlib.sha256(data).hexdigest(),
+                    "url": RAW + image_stem(b, var) + ".bin"})
+    return assets, ota
+
+
+def esp_idf_found():
+    """Where build.sh will find ESP-IDF (its rules: idf.py on the path, $IDF_PATH,
+    $HOME/esp/esp-idf), or None."""
+    import shutil
+    if shutil.which("idf.py"):
+        return "the path (idf.py)"
+    for d in (os.environ.get("IDF_PATH"), os.path.join(os.path.expanduser("~"), "esp", "esp-idf")):
+        if d and os.path.exists(os.path.join(d, "export.sh")):
+            return d
+    return None
+
+
 def plan(msg, dry):
     print(("  would: " if dry else "  doing: ") + msg)
 
@@ -639,8 +737,8 @@ def cmd_notes(_a):
     v = read_version()
     notes = parse_unreleased(open(CHANGELOG).read())
     entry = {"summary": notes["summary"], "notes": notes,
-             "assets": [{"kind": "uf2", "board": b, "file": "rpcortex-%s-%s.uf2" % (tag_for(v, "N"), b), "size": 0}
-                        for b in BOARDS]}
+             "assets": [{"kind": flash_kind(b), "board": b, "size": 0,
+                         "file": "rpcortex-%s-%s%s" % (tag_for(v, "N"), b, flash_ext(b))} for b in BOARDS]}
     print(render_notes(entry, load_json(os.path.join(RELEASES, "boards.json"), {})))
 
 
@@ -707,58 +805,27 @@ def cmd_cut(a):
     # 1. images, through the same code as ./check: every image a release publishes,
     # several at once, then the host suites once (they prove the source, which is
     # the same for every image).
+    # The ESP32 board is built with ESP-IDF (build.sh esp32s3): found before the
+    # Pico builds have taken their half hour, not after.
+    if any(b in ESP_BOARDS for b, _ in targets()) and not a.skip_build:
+        idf = esp_idf_found()
+        if not idf:
+            raise SystemExit("ESP-IDF was not found (idf.py on the path, $IDF_PATH, or $HOME/esp/esp-idf), "
+                             "and the release builds the ESP32-S3 with it. Source its export.sh first.")
+        plan("build the ESP32-S3 with ESP-IDF from %s" % idf, dry)
     if a.skip_build:
         plan("use the images already in out/ (they must be for build %s)" % build, dry)
     else:
-        plan("tools/check.py --no-esp32: the %d images (%s), the host suites, the room table" % (
+        plan("tools/check.py: the %d images (%s), the host suites, the room table" % (
             len(targets()), ", ".join(image_stem(b, v)[len("rpcortex-v2-"):] for b, v in targets())), dry)
         if not dry:
             import check
-            if not check.check(targets(), host=True, jobs=a.jobs):
+            if not check.check(targets(), host=True, jobs=a.jobs, require_esp32=True):
                 raise SystemExit("the check failed (above); nothing was published")
 
     # 2. the images must be this version and build
-    want = comparable(v, build).encode()
-    assets, ota = [], []
+    assets, ota = gather_images(v, build, lenient=dry and not a.skip_build)
     outdir = os.path.join(ROOT, "out", "release-" + tag)
-    for b, var in targets():
-        stem = image_stem(b, var)
-        binp = os.path.join(ROOT, "out", stem + ".bin")
-        uf2p = os.path.join(ROOT, "out", stem + ".uf2")
-        if not os.path.exists(binp) or not os.path.exists(uf2p):
-            if dry and not a.skip_build:
-                continue
-            raise SystemExit("out/ has no image %s" % stem)
-        data = open(binp, "rb").read()
-        if want not in data:
-            if dry and not a.skip_build:
-                continue
-            raise SystemExit("out/%s.bin was not built as %s; rebuild it" % (stem, want.decode()))
-        # And the image must be the STANDARD one, whatever its file is called: a
-        # custom build (built without Bluetooth, with the development packages,
-        # for the emulator) carries its variant inside it, and a release publishes
-        # one image per board for everybody.
-        for path in (binp, uf2p):
-            problem = not_standard(b, path, var or "standard")
-            if problem:
-                if dry and not a.skip_build:
-                    break
-                raise SystemExit(problem)
-        for kind, path in (("bin", binp), ("uf2", uf2p)):
-            name = "rpcortex-%s-%s%s.%s" % (tag, b, "-" + var if var else "", kind)
-            asset = {"board": b, "kind": kind, "file": name,
-                     "size": os.path.getsize(path), "sha256": sha256(path),
-                     "url": "%s/releases/download/%s/%s" % (REPO_URL, tag, name), "_src": path}
-            if var:
-                asset["variant"] = var
-            assets.append(asset)
-        # A variant's entry is "<board>-<variant>": what `update` looks for on a board
-        # running that variant, and never what a standard board's lookup matches.
-        ota.append({"name": b + ("-" + var if var else ""), "ver": comparable(v, build),
-                    "desc": "%s %s for %s%s" % (title, v["codename"], b, " (%s)" % var if var else ""),
-                    "author": "dash1101", "arch": "armv6m" if b in ("pico", "pico_w") else "armv8m",
-                    "size": len(data), "sha256": hashlib.sha256(data).hexdigest(),
-                    "url": RAW + stem + ".bin"})
     latest_ota = latest_entries(ota)
     lists = {b: images_manifest(b, ota) for b in BOARDS}
 
@@ -867,10 +934,10 @@ def cmd_cut(a):
         # A variant only in its board's list is downloaded over the air as its .bin;
         # its .uf2 is on the GitHub release, not in the repository, which every
         # release would otherwise grow by another megabyte or two.
-        for kind in ("bin", "uf2") if in_latest(b, var) else ("bin",):
-            src = os.path.join(ROOT, "out", "%s.%s" % (image_stem(b, var), kind))
+        for ext in (".bin", flash_ext(b)) if in_latest(b, var) else (".bin",):
+            src = os.path.join(ROOT, "out", image_stem(b, var) + ext)
             if os.path.exists(src):
-                open(os.path.join(RELEASES, "%s.%s" % (image_stem(b, var), kind)), "wb").write(open(src, "rb").read())
+                open(os.path.join(RELEASES, image_stem(b, var) + ext), "wb").write(open(src, "rb").read())
     for p in stale:
         os.remove(p)
     latest = os.path.join(RELEASES, "latest.json")
@@ -898,8 +965,8 @@ def cmd_cut(a):
         sdir = os.path.join(RELEASES, "stable")
         os.makedirs(sdir, exist_ok=True)
         for b, var in targets():
-            for kind in ("bin", "uf2"):
-                src = os.path.join(RELEASES, "%s.%s" % (image_stem(b, var), kind))
+            for ext in (".bin", flash_ext(b)):
+                src = os.path.join(RELEASES, image_stem(b, var) + ext)
                 if os.path.exists(src):
                     open(os.path.join(sdir, os.path.basename(src)), "wb").write(open(src, "rb").read())
         stable = os.path.join(RELEASES, "stable.json")

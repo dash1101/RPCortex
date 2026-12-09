@@ -382,8 +382,10 @@ class SystemPackages(unittest.TestCase):
             self.assertEqual(e["url"], r.RAW + "sys/2.0.950/armv8m/%s.app" % n)
 
     def test_each_processor_reads_from_its_own_boards(self):
+        # The ESP32-S3's are built into its firmware (RPC_SYSAPPS_BUILTIN): none to publish.
         self.assertEqual(set(r.SYS_TARGETS), {"armv6m", "armv8m"})
-        self.assertEqual(sorted(r.SYS_TARGETS["armv6m"] + r.SYS_TARGETS["armv8m"]), sorted(r.BOARDS))
+        self.assertEqual(sorted(r.SYS_TARGETS["armv6m"] + r.SYS_TARGETS["armv8m"]),
+                         sorted(b for b in r.BOARDS if b not in r.ESP_BOARDS))
         self.assertTrue(r.sys_app_path("pico", "armv6m", "top", "/x").endswith("os/build_pico/apps/top.app"))
         self.assertTrue(r.sys_app_path("pico2_w", "armv8m", "top", "/x").endswith("os/build_pico2_w/apps/armv8m/top.app"))
 
@@ -421,7 +423,7 @@ def _boards(**builds):
 
 
 class PretestRecord(unittest.TestCase):
-    ALL = dict(pico2_w=975, pico_w=975, pico2=975, pico=975)
+    ALL = dict(pico2_w=975, pico_w=975, pico2=975, pico=975, esp32s3=975)
 
     def test_every_board_on_this_build_passes(self):
         self.assertEqual(r.pretest_record(975, _boards(**self.ALL), lambda vb: self.fail("no diff needed")), [])
@@ -459,6 +461,10 @@ class PretestRecord(unittest.TestCase):
 
 
 class StaleImages(unittest.TestCase):
+    def test_the_esp32_whole_image_is_kept(self):
+        self.assertIn("rpcortex-v2-esp32s3.factory.bin", r.published_files())
+        self.assertIn("rpcortex-v2-esp32s3.bin", r.published_files())
+
     def test_an_image_no_target_produces_is_found_and_the_rest_are_kept(self):
         with tempfile.TemporaryDirectory() as d:
             keep = sorted(r.published_files())
@@ -476,6 +482,119 @@ class Criteria(unittest.TestCase):
         self.assertEqual([n for n, *_ in rows], list(range(1, len(rows) + 1)))
         self.assertGreaterEqual(len(rows), 10)
         self.assertIn("host suites", rows[0][1])
+
+
+def fake_image(var, build="999", esp=False):
+    """Bytes that pass for a built image: the version string release.py looks for and
+    the variant marker, after an ESP image header when `esp`."""
+    head = b"\xe9\x05\x02\x40" + b"\0" * 8 + b"\x09\x00" if esp else b""
+    return head + b"\0" * 300 + ("2.0.%s\0" % build).encode() + ("rpcimage:%s\0" % (var or "standard")).encode() + b"\xff" * 64
+
+
+class Esp32Board(unittest.TestCase):
+    """The ESP32-S3 is a board of the release: flashed from a computer with esptool,
+    from its whole image (bootloader, partition table and app: .factory.bin at offset
+    0), and updated from the app alone (.bin), as a Pico has its .uf2 and .bin."""
+    V = {"major": "2", "minor": "0", "suffix": "-beta", "codename": "Vela II"}
+
+    def test_it_is_a_board_of_the_release(self):
+        self.assertIn("esp32s3", r.BOARDS)
+        self.assertEqual(r.ESP_BOARDS, ("esp32s3",))
+        self.assertIn(("esp32s3", ""), r.targets())
+
+    def test_each_board_says_its_processor(self):
+        self.assertEqual([r.board_arch(b) for b in ("pico", "pico_w", "pico2", "pico2_w", "esp32s3")],
+                         ["armv6m", "armv6m", "armv8m", "armv8m", "xtensa"])
+
+    def test_the_files_of_each_board(self):
+        self.assertEqual(r.image_files("esp32s3", "", "/x"),
+                         [("bin", "/x/out/rpcortex-v2-esp32s3.bin"),
+                          ("factory", "/x/out/rpcortex-v2-esp32s3.factory.bin")])
+        self.assertEqual(r.image_files("pico_w", "nobt", "/x"),
+                         [("bin", "/x/out/rpcortex-v2-pico_w-nobt.bin"),
+                          ("uf2", "/x/out/rpcortex-v2-pico_w-nobt.uf2")])
+        self.assertEqual(r.flash_ext("esp32s3"), ".factory.bin")
+        self.assertEqual(r.flash_ext("pico2"), ".uf2")
+
+    def write_out(self, d, build="999"):
+        os.makedirs(os.path.join(d, "out"))
+        for b, var in r.targets():
+            for kind, path in r.image_files(b, var, d):
+                data = fake_image(var, build, esp=b in r.ESP_BOARDS)
+                if kind == "uf2":
+                    data = uf2(data)
+                open(path, "wb").write(data)
+
+    def test_gather_lists_the_esp_app_for_updates_and_the_whole_image_for_computers(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.write_out(d)
+            assets, ota = r.gather_images(self.V, "999", root=d)
+            app = open(os.path.join(d, "out", "rpcortex-v2-esp32s3.bin"), "rb").read()
+            whole = open(os.path.join(d, "out", "rpcortex-v2-esp32s3.factory.bin"), "rb").read()
+        e = [x for x in ota if x["name"] == "esp32s3"]
+        self.assertEqual(len(e), 1)
+        e = e[0]
+        self.assertEqual(e["arch"], "xtensa")
+        self.assertEqual(e["url"], r.RAW + "rpcortex-v2-esp32s3.bin")
+        self.assertEqual((e["size"], e["sha256"]), (len(app), hashlib.sha256(app).hexdigest()))
+        self.assertEqual(e["ver"], "2.0.999")
+        mine = {a["kind"]: a for a in assets if a["board"] == "esp32s3"}
+        self.assertEqual(sorted(mine), ["bin", "factory"], "no .uf2 for the ESP32-S3")
+        self.assertEqual(mine["factory"]["file"], "rpcortex-v2.0.999-beta-esp32s3.factory.bin")
+        self.assertEqual(mine["factory"]["sha256"], hashlib.sha256(whole).hexdigest())
+        self.assertEqual(mine["factory"]["url"], r.REPO_URL + "/releases/download/v2.0.999-beta/"
+                         "rpcortex-v2.0.999-beta-esp32s3.factory.bin")
+        self.assertEqual(mine["bin"]["file"], "rpcortex-v2.0.999-beta-esp32s3.bin")
+        # And the Picos are as they were.
+        arch = {x["name"]: x["arch"] for x in ota}
+        self.assertEqual((arch["pico"], arch["pico_w"], arch["pico2"], arch["pico2_w"]),
+                         ("armv6m", "armv6m", "armv8m", "armv8m"))
+        self.assertEqual(sorted(a["kind"] for a in assets if a["board"] == "pico2" and "variant" not in a), ["bin", "uf2"])
+        self.assertIn("esp32s3", [x["name"] for x in r.latest_entries(ota)])
+
+    def test_gather_refuses_an_esp_image_of_another_build_or_variant(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.write_out(d)
+            open(os.path.join(d, "out", "rpcortex-v2-esp32s3.factory.bin"), "wb").write(fake_image("nossh", esp=True))
+            with self.assertRaises(SystemExit) as cm:
+                r.gather_images(self.V, "999", root=d)
+            self.assertIn("nossh", str(cm.exception))
+        with tempfile.TemporaryDirectory() as d:
+            self.write_out(d)
+            open(os.path.join(d, "out", "rpcortex-v2-esp32s3.bin"), "wb").write(fake_image("", "998", esp=True))
+            with self.assertRaises(SystemExit) as cm:
+                r.gather_images(self.V, "999", root=d)
+            self.assertIn("esp32s3", str(cm.exception))
+        with tempfile.TemporaryDirectory() as d:
+            self.write_out(d)
+            os.remove(os.path.join(d, "out", "rpcortex-v2-esp32s3.factory.bin"))
+            with self.assertRaises(SystemExit):
+                r.gather_images(self.V, "999", root=d)
+            # A dry run before anything is built skips what is not there yet.
+            assets, ota = r.gather_images(self.V, "999", root=d, lenient=True)
+            self.assertNotIn("esp32s3", [x["name"] for x in ota])
+
+    def test_the_notes_say_how_each_board_is_flashed(self):
+        e = {"summary": "S.", "notes": {k: [] for k, _ in r.SECTIONS},
+             "assets": [{"kind": "uf2", "board": "pico2_w", "file": "p.uf2", "size": 2048},
+                        {"kind": "bin", "board": "esp32s3", "file": "e.bin", "size": 1024},
+                        {"kind": "factory", "board": "esp32s3", "file": "e.factory.bin", "size": 4096}]}
+        boards = {"boards": [{"id": "pico2_w", "name": "Pico 2 W", "verified_build": 990},
+                             {"id": "esp32s3", "name": "ESP32-S3", "verified_build": 990}]}
+        body = r.render_notes(e, boards)
+        self.assertIn("| ESP32-S3 | `e.factory.bin` | 4 KB | yes, build 990 |", body)
+        self.assertNotIn("`e.bin`", body)
+        self.assertIn("rpc flash", body)
+        self.assertIn("esptool", body)
+
+    def test_the_marker_is_read_out_of_the_whole_image(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "rpcortex-v2-esp32s3.factory.bin")
+            open(p, "wb").write(b"\xe9" + b"\xff" * 0x10000 + fake_image("nossh", esp=True))
+            self.assertIn("custom image (nossh)", r.not_standard("esp32s3", p))
+            self.assertIn("./build.sh esp32s3", r.not_standard("esp32s3", p))
+            open(p, "wb").write(b"\xe9" + b"\xff" * 0x10000 + fake_image("", esp=True))
+            self.assertIsNone(r.not_standard("esp32s3", p))
 
 
 if __name__ == "__main__":

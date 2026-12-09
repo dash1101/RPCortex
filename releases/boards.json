@@ -44,6 +44,18 @@
       "status": "verified",
       "verified_build": 970,
       "notes": "Pretest passes, packages and HTTPS through the network bridge, and SSH through rpc gateway. No package sandbox."
+    },
+    {
+      "id": "esp32s3",
+      "name": "ESP32-S3",
+      "chip": "ESP32-S3",
+      "radio": "Wi-Fi (Bluetooth not yet)",
+      "filesystem_kb": 8192,
+      "sandbox": false,
+      "flash": "esptool",
+      "requires": "16 MB flash and 8 MB PSRAM (an N16R8)",
+      "status": "untested",
+      "notes": "Flashed from a computer with esptool (rpc flash the .factory.bin), on its USB-serial port or its own USB. Shell, files, Wi-Fi, HTTPS, SSH and WebAssembly apps; native packages and Bluetooth are not on it yet."
     }
   ]
 }

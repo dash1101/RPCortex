@@ -44,7 +44,7 @@ void sleep_us(uint64_t us);
 void busy_wait_us(uint64_t us);
 static inline void tight_loop_contents(void) {}
 
-// --- the console (UART0, through the CH343 on the board) ----------------------
+// --- the console (UART0 and the S3's own USB: platform_esp32.cpp) -----------
 bool stdio_init_all(void);
 void stdio_flush(void);
 int  getchar_timeout_us(uint32_t timeout_us);
