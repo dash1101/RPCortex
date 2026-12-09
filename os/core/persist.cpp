@@ -8,9 +8,18 @@
 #include <stdlib.h>
 #include <stdio.h>
 
-// Config files are small; a few KB each is generous. The read helper caps at
-// this, so a corrupted oversized file is truncated rather than eating the heap.
+// Config files are small: the registry at its fullest (REG_MAX keys, each with
+// the longest name and value) is under 9 KB, the accounts about 3 KB. A file is
+// read into CFG_BUF first and, if it fills that, again into twice as much, up to
+// CFG_MAX; a corrupted file larger than that is cut there rather than eating the
+// heap.
+//
+// THE BUFFER WAS ONLY EVER CFG_BUF. A registry past 4095 bytes (about 40 long
+// settings) lost everything after that point at the next boot, the key the cut
+// fell in read back with a shorter value, and the shadow copy was then written
+// from that table, so the loss was saved twice. powercut_test fills the table.
 #define CFG_BUF 4096
+#define CFG_MAX (16u * 1024u)
 // The OS's own data lives under /os, away from anything a user creates. The
 // paths were at the root before; load_one falls back to the old name so an
 // existing device keeps its accounts across the move, and the next save writes
@@ -41,13 +50,17 @@
 // Returns false when the file held nothing, so the caller can try the pre-/os
 // location instead of loading an empty table over a perfectly good one.
 static bool load_one(const char *file, void (*loader)(const char *, uint32_t)) {
-    uint8_t *buf = (uint8_t *)malloc(CFG_BUF);
-    if (!buf) return false;
-    uint32_t n = storage_read_file(file, buf, CFG_BUF - 1);
-    buf[n] = 0;
-    if (n) loader((const char *)buf, n);
-    free(buf);
-    return n > 0;
+    for (uint32_t cap = CFG_BUF; ; cap *= 2) {
+        uint8_t *buf = (uint8_t *)malloc(cap);
+        if (!buf) return false;
+        uint32_t n = storage_read_file(file, buf, cap - 1);
+        // Filled to the brim: there may be more. Read it again, whole.
+        if (n == cap - 1 && cap < CFG_MAX) { free(buf); continue; }
+        buf[n] = 0;
+        if (n) loader((const char *)buf, n);
+        free(buf);
+        return n > 0;
+    }
 }
 
 // One save at a time. Each save takes a snapshot and writes it; two at once
