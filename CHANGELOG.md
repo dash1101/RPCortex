@@ -31,6 +31,7 @@ Summary: The ESP32-S3 joins the Picos as a supported board, with updates over th
 
 ### Fixed
 
+- On a Pico W, `update check` ended with "'sudo update install' to fetch and apply it", which that board cannot do (its filesystem cannot hold an image). It now says to `rpc flash` the release's `.uf2` from a computer.
 - A package's own User-Agent now reaches the server through RPC Studio's bridge, as it does over Wi-Fi. The board dropped it before sending, so `browse`'s agent for DuckDuckGo's text version never arrived and the page could turn the request away.
 - On a Pico 2 or Pico 2 W, `download` warns and asks before it uses the other firmware partition when the previous firmware is kept there to roll back to. The USB drive lives in that partition, and opening it used to give up the rollback copy without a word; `update rollback` then pointed at a partition that held a USB volume. `-y` skips the question.
 - `help` had a few commands wrong. `cd` with no path goes to the home folder, not `/`; `update rollback` on its own only shows what is kept, and `update rollback --now` goes back to it; `fscheck` on its own only checks, and `fscheck --fix` puts back what is missing; and the `alias` example no longer makes a name that is already taken. `regreset`, `factoryreset` and `failboot` now say what they do and what they take.

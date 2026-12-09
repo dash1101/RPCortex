@@ -569,7 +569,11 @@ int update_check(bool quiet) {
         return 0;
     }
 
-    out_info("An update is available. 'sudo update install' to fetch and apply it.");
+    // A board that cannot download an image (a Pico W) is told what it can do.
+    if (!update_can_download_image())
+        out_info("An update is available. 'rpc flash' its .uf2 from the release page, from a computer.");
+    else
+        out_info("An update is available. 'sudo update install' to fetch and apply it.");
     return 0;
 }
 
