@@ -14,14 +14,15 @@ command and `/sd` routed through `storage_*`. Three things changed the answer.
 **The flash cost is a fifth of what this note assumed.** It estimated 20–30 KB
 for FatFs. A read-only FAT12/16/32 reader written for this device is 3 KB, and
 the whole card stack — block layer, filesystem, mount, command — is **9 KB**
-compiled for size. Against 85 KB of Pico 2 W headroom that is affordable in a
-way FatFs was not.
+compiled for size (12 to 14 KB as the `sd` feature now measures). Against the
+85 KB of Pico 2 W headroom there was then, that was affordable in a way FatFs was not.
 
 **Not everything has to be on every board.** The note weighed the cost against
 "83 KB of headroom on a Pico W" as though the choice were all-or-nothing. It is
-not: `RPC_HAS_SD` builds this for the RP2350 boards only, which are the ones
-Nova D1 targets and the only ones with a slot wired to them. A Pico W's
-headroom is untouched.
+not: microSD is the `sd` build feature (`tools/features.py`). It started on the
+RP2350 boards only and is now in every Pico's standard image; an image that needs
+the room leaves it out with `--without sd`, as the release's `pico_w-btc-nosd` and
+`pico-nosd-drv` variants do. It is not on the ESP32-S3 yet.
 
 **A package cannot be a mount.** The note's own argument — that a driver in a
 package reaches files "not to `ls`, not to `cat`, not to a script, not to
@@ -53,7 +54,7 @@ firmware. An SD card is gigabytes, removable, and readable on a computer without
 the device being involved — which covers logging, captures, media, and moving
 data off a device that has no network.
 
-It is also the last hardware capability v1 did not have and v2 does not either.
+It was also the last hardware capability v1 did not have and v2 did not either, when this was written.
 
 ## What already exists
 
