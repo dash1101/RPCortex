@@ -320,7 +320,7 @@ static bool setup_wifi(void) {
 #if defined(RPC_PORT_PENDING)
         // A port that has the radio but does not drive it yet, and cannot bridge
         // through the host either (esp32_off.cpp): no way online at all.
-        out_ok("  Wi-Fi is not on the ESP32 yet - skipping.");
+        out_ok("  This image was built without Wi-Fi - skipping.");
         return false;
 #endif
         // A W board built without Wi-Fi has the hardware; it is the image that
