@@ -14,6 +14,7 @@
 #include "residency.h"
 #include "sbxladder.h"
 #include "pkgcache.h"
+#include "task.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -1657,7 +1658,14 @@ __attribute__((weak)) void swap_housekeep(void) {}
 // kept for packages first, then one idle package. False when there was nothing
 // left to give back. Callers retry their allocation after each step.
 bool apps_make_room_step(void) {
-    // Cheapest first: move a movable block so free space joins up (kernel.h).
+    // Cheapest of all: the stacks of tasks that have finished. They are given
+    // back from the prompts' idle wait (task_release_finished), and a command
+    // that runs for a while never reaches one: on a Pico W, `selftest`'s two
+    // finished helper tasks held 20 KB (10 KB each, unboxed: the package's 2 KB
+    // and the firmware's reserve) through its HTTPS check, and the largest free
+    // block was 4.7 KB. Nothing is lost by it; the slots stay for their status.
+    if (task_release_finished() > 0) return true;
+    // Then move a movable block so free space joins up (kernel.h).
     // Nothing is given up by it, so it comes before the pool and the packages.
     if (heap_compact_step()) return true;
     if (apps_pool_reclaim()) return true;

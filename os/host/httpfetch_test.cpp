@@ -138,6 +138,36 @@ static void px_close(void *c) {
     if (p->fd >= 0) { close(p->fd); p->fd = -1; }
 }
 
+
+// --- memory: what a fetch holds, and making room ---------------------------------
+//
+// A counting allocator: how many bytes the fetch holds at each moment, the most
+// it held while the transport was opening a connection, and a budget that
+// refuses allocations until make-room has given something back. Blocks are
+// filled with 0xA5, the device's stack fill, so a field read before it is set
+// shows up as garbage instead of zero.
+static uint32_t g_held, g_held_at_open, g_refuse_left, g_rooms;
+static void *cnt_alloc(size_t n) {
+    if (g_refuse_left) { g_refuse_left--; return nullptr; }
+    uint32_t *p = (uint32_t *)malloc(n + 8);
+    if (!p) return nullptr;
+    p[0] = (uint32_t)n;
+    memset(p + 2, 0xA5, n);
+    g_held += (uint32_t)n;
+    return p + 2;
+}
+static void cnt_free(void *v) {
+    if (!v) return;
+    uint32_t *p = (uint32_t *)v - 2;
+    g_held -= p[0];
+    free(p);
+}
+static bool cnt_room(void) { g_rooms++; return g_rooms <= 4; }
+static int cnt_open(void *c, const char *host, uint16_t port, bool tls) {
+    if (g_held > g_held_at_open) g_held_at_open = g_held;
+    return fk_open(c, host, port, tls);
+}
+
 // --- helpers ----------------------------------------------------------------
 
 static const char *R200 =
@@ -624,6 +654,57 @@ int main(void) {
         while (http_add_header(two, sizeof(two), "X-Fill: 0123456789")) added++;
         ok(added > 5 && strlen(two) <= HTTP_EXTRA_MAX, "-H: the block stops growing at the limit");
         ok(strlen(two) % 20 == 0, "-H: and holds only whole headers when full");
+    }
+    // --- memory ---------------------------------------------------------------
+    {
+        http_fetch_set_memory(cnt_room, cnt_alloc, cnt_free);
+
+        // Opening a connection is when memory is shortest (a TLS handshake), so
+        // the fetch holds only its URL then; the parser and the request come after.
+        Fake f{}; f.responses[0] = R200; f.count = 1;
+        HttpTransport t = fake_transport(&f);
+        t.open = cnt_open;
+        Buf b{}; b.refuse_after = -1;
+        FetchResult r;
+        g_held = g_held_at_open = 0; g_rooms = 0;
+        bool good = http_fetch(&t, "http://example.com/x", sink, &b, nullptr, &r);
+        ok(good && b.n == 11, "memory: a fetch through the counting allocator works");
+        ok(g_held_at_open > 0 && g_held_at_open <= sizeof(HttpUrl) + 16,
+           "memory: only the URL is held while the connection opens");
+        ok(g_held == 0, "memory: everything is given back");
+
+        // Short of memory: room is made, and the fetch goes ahead.
+        Fake f2{}; f2.responses[0] = R200; f2.count = 1;
+        HttpTransport t2 = fake_transport(&f2);
+        Buf b2{}; b2.refuse_after = -1;
+        g_held = 0; g_rooms = 0; g_refuse_left = 2;
+        good = http_fetch(&t2, "http://example.com/x", sink, &b2, nullptr, &r);
+        ok(good && b2.n == 11, "memory: refused twice, room made, then it works");
+        ok(g_rooms == 2, "memory: one make-room step per refusal");
+        ok(g_held == 0, "memory: everything is given back after making room");
+
+        // Nothing more to give back: a memory error that says what it wanted.
+        Fake f3{}; f3.responses[0] = R200; f3.count = 1;
+        HttpTransport t3 = fake_transport(&f3);
+        Buf b3{}; b3.refuse_after = -1;
+        g_held = 0; g_rooms = 0; g_refuse_left = 1000;
+        good = http_fetch(&t3, "http://example.com/x", sink, &b3, nullptr, &r);
+        ok(!good && r.error == FETCH_ERR_MEMORY, "memory: no room at all is a memory error");
+        ok(strstr(r.detail, "byte block") != nullptr, "memory: which says how much it wanted");
+        ok(g_held == 0, "memory: nothing held after a refusal");
+        g_refuse_left = 0;
+
+        // A connection that never opened has no status: 0, not the allocation's fill.
+        Fake f4{}; f4.fail_open = true;
+        HttpTransport t4 = fake_transport(&f4);
+        Buf b4{}; b4.refuse_after = -1;
+        g_held = 0;
+        good = http_fetch(&t4, "http://example.com/x", sink, &b4, nullptr, &r);
+        ok(!good && r.error == FETCH_ERR_CONNECT && r.status == 0,
+           "memory: a failed open reports status 0");
+        ok(g_held == 0, "memory: nothing held after a failed open");
+
+        http_fetch_set_memory(nullptr, nullptr, nullptr);
     }
     printf("  %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;

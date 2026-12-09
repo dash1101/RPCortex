@@ -7,6 +7,19 @@
 #define DEFAULT_REDIRECTS  5
 #define DEFAULT_UA         "RPCortex/2.0"
 #define RECV_CHUNK         512      // one TCP segment's worth; see below
+#define ROOM_STEPS         16       // as many tries as an HTTPS open gets
+
+// Set once at start (http_fetch_set_memory), read by every fetch after.
+static bool (*volatile g_make_room)(void);
+static void *(*volatile g_alloc)(size_t) = malloc;
+static void (*volatile g_release)(void *) = free;
+
+void http_fetch_set_memory(bool (*make_room)(void),
+                           void *(*alloc)(size_t), void (*release)(void *)) {
+    g_make_room = make_room;
+    g_alloc = alloc ? alloc : malloc;
+    g_release = release ? release : free;
+}
 
 const char *fetch_error_str(int err) {
     switch (err) {
@@ -172,14 +185,50 @@ static int guarded_sink(void *ctx, const uint8_t *data, uint32_t len) {
 }
 
 // One request/response exchange. Redirects are handled by the caller looping.
+// The fetch's working state, on the heap for its length: two URLs and a request
+// of up to 1 KB of path each, and the parser, are about 5 KB, and a fetch runs
+// on whatever task asked for it (the shell's, an SSH session's, a package's),
+// none of which has 5 KB of stack to spare.
+//
+// IN TWO PIECES, and the larger one only once a connection is open. Opening an
+// HTTPS connection is the moment memory is shortest: the TLS handshake wants its
+// 17 KB record buffer and the certificate chain's arithmetic on top. The URL is
+// all it needs from here; the parser, the request and the redirect's URL (4 KB)
+// were held through it for nothing. On a Pico W inside `selftest`, the handshake
+// failed its signature check for want of memory with 27 KB free; the handshake's
+// own working memory is given back when it ends, before these are asked for.
+struct FetchState {
+    HttpParser p;
+    HttpUrl    next;
+    char       req[HTTP_PATH_MAX + HTTP_HOST_MAX + HTTP_EXTRA_MAX + 224];
+};
+
+static void *alloc_room(size_t n) {
+    void *w = g_alloc(n);
+    bool (*room)(void) = g_make_room;
+    for (int k = 0; !w && room && k < ROOM_STEPS && room(); k++) w = g_alloc(n);
+    return w;
+}
+
 static int one_hop(const HttpTransport *t, const HttpUrl *u, const FetchOpts *o,
-                   SinkGuard *guard, HttpParser *p, FetchResult *res,
-                   char *req, uint32_t req_cap) {
+                   SinkGuard *guard, FetchState **state, FetchResult *res) {
     int opened = t->open(t->ctx, u->host, u->port, u->tls);
     if (opened != 0) {
         snprintf(res->detail, sizeof(res->detail), "%s:%u", u->host, u->port);
         return opened == HTTP_OPEN_NOMEM ? FETCH_ERR_MEMORY : FETCH_ERR_CONNECT;
     }
+    if (!*state) {
+        *state = (FetchState *)alloc_room(sizeof(FetchState));
+        if (!*state) {
+            t->close(t->ctx);
+            snprintf(res->detail, sizeof(res->detail), "no %u-byte block for the request",
+                     (unsigned)sizeof(FetchState));
+            return FETCH_ERR_MEMORY;
+        }
+    }
+    HttpParser *p = &(*state)->p;
+    char *req = (*state)->req;
+    const uint32_t req_cap = sizeof((*state)->req);
 
     int n = http_build_request_ex(req, req_cap, u, o);
     if (n < 0) { t->close(t->ctx); return FETCH_ERR_URL; }
@@ -263,19 +312,20 @@ bool http_fetch(const HttpTransport *t, const char *url,
 
     uint32_t max_redirects = opts->max_redirects ? opts->max_redirects : DEFAULT_REDIRECTS;
 
-    // The fetch's working state, on the heap for its length: two URLs and a
-    // request of up to 1 KB of path each, and the parser, are about 5 KB, and
-    // a fetch runs on whatever task asked for it (the shell's, an SSH
-    // session's, a package's), none of which has 5 KB of stack to spare.
-    struct Work {
-        HttpUrl    u, next;
-        HttpParser p;
-        char       req[HTTP_PATH_MAX + HTTP_HOST_MAX + HTTP_EXTRA_MAX + 224];
-    };
-    Work *w = (Work *)malloc(sizeof(Work));
-    if (!w) { res->error = FETCH_ERR_MEMORY; return false; }
-    struct Free { Work *w; ~Free() { free(w); } } freer{w};
-    HttpUrl &u = w->u;
+    // The URL first, and alone (FetchState says why).
+    HttpUrl *up = (HttpUrl *)alloc_room(sizeof(HttpUrl));
+    if (!up) {
+        res->error = FETCH_ERR_MEMORY;
+        snprintf(res->detail, sizeof(res->detail), "no %u-byte block for the URL",
+                 (unsigned)sizeof(HttpUrl));
+        return false;
+    }
+    FetchState *st = nullptr;
+    struct Free {
+        HttpUrl *u; FetchState **st;
+        ~Free() { g_release(*st); g_release(u); }
+    } freer{up, &st};
+    HttpUrl &u = *up;
     if (!http_parse_url(url, &u)) {
         res->error = FETCH_ERR_URL;
         snprintf(res->detail, sizeof(res->detail), "%.80s", url);
@@ -298,17 +348,19 @@ bool http_fetch(const HttpTransport *t, const char *url,
             return false;
         }
 
-        HttpParser &p = w->p;
-        int err = one_hop(t, &u, opts, &guard, &p, res, w->req, sizeof(w->req));
+        int err = one_hop(t, &u, opts, &guard, &st, res);
         if (opts->final_url) http_format_url(&u, opts->final_url, opts->final_url_cap);
-        res->status = p.status;
+        // No state means no connection was made, and so no status: it stays 0
+        // rather than whatever the allocation held before.
+        res->status = st ? st->p.status : 0;
         res->bytes = guard.seen;
         res->redirects = hop;
 
         if (err != FETCH_OK) { res->error = err; return false; }
+        HttpParser &p = st->p;
 
         if (guard.follow && http_is_redirect(&p)) {
-            HttpUrl &next = w->next;
+            HttpUrl &next = st->next;
             if (!http_resolve_redirect(&u, p.location, &next)) {
                 res->error = FETCH_ERR_REDIRECT;
                 snprintf(res->detail, sizeof(res->detail), "%.80s", p.location);

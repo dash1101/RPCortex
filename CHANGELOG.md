@@ -16,6 +16,8 @@ Summary:
 
 ### Fixed
 
+- On a Pico W, an HTTPS request made from inside a package failed with "not enough memory" while that package and a link session from a computer were both loaded, over Wi-Fi and through the computer alike (`selftest`'s https check, a regression in 2.0.970). Besides the hole above the package (above), the stacks of tasks a package had started were given back only at the prompt, 20 KB in `selftest`, and a request held 4 KB of its working state through the TLS handshake, when memory is shortest. Finished tasks now give their memory back before every request and whenever something is short of memory, and a request takes that 4 KB only once it is connected. `selftest` passes on a Pico W over Wi-Fi with a full TLS handshake (about 1.9 s) and through the computer with the radio off.
+
 - On a Pico or Pico W, a package running from RAM left a hole of about 15 KB above itself for as long as it ran, cut out of the free memory: the loader's working buffers were taken from the top of the heap first and the package under them. They now come from the other end and go back into the free space they came from. In `selftest` on a Pico W, the largest free block went from 15 KB to 34 KB of 37 KB free.
 
 ### Security
