@@ -682,9 +682,11 @@ bool storage_open_source(const char *name, AppSource *src, void **handle) {
 #define SINK_BUF 4096
 struct SinkHandle {
     lfs_file_t f;
-    // The whole path, because the close stamps the time on it by name. At 64 a
-    // longer path (a redirect's can be 127) stamped some other file, or none.
-    char       name[128];
+    // The whole path, because the close stamps the time on it by name. It was
+    // 64 bytes, and a longer path (a redirect's can be 127, a littlefs name
+    // 255) stamped some other file, or none. Now it follows the handle in the
+    // same allocation, as long as it is.
+    char      *name;
     bool       ok;
     uint8_t    buf[SINK_BUF];
     uint32_t   held;
@@ -761,15 +763,16 @@ void storage_set_sink_hook(StorageSinkHook fn) { g_sink_hook = fn; }
 
 static void *open_sink(const char *name, int flags) {
     if (SD_ROUTE(name)) return nullptr;
-    if (strlen(name) >= sizeof(((SinkHandle *)0)->name)) return nullptr;
     LockGuard _fs(&g_fs_lock);
     if (!g_mounted) return nullptr;
     // The length is not known here, so this only refuses a filesystem that is
     // already past the line. Each sink_write checks again as it goes.
     if (!room_for(0)) return nullptr;
-    SinkHandle *h = (SinkHandle *)malloc(sizeof(SinkHandle));
+    size_t nlen = strlen(name);
+    SinkHandle *h = (SinkHandle *)malloc(sizeof(SinkHandle) + nlen + 1);
     if (!h) return nullptr;
-    snprintf(h->name, sizeof(h->name), "%s", name);
+    h->name = (char *)(h + 1);
+    memcpy(h->name, name, nlen + 1);
     h->ok = true;
     h->held = 0;
     h->written = 0;
@@ -819,8 +822,14 @@ bool storage_sink_write(void *handle, const uint8_t *data, uint32_t len) {
         }
         ok = h->ok;
     }
-    // Outside the filesystem lock: the hook may ask how much is free, and print.
-    if (StorageSinkHook f = g_sink_hook) if (ok) f(STORAGE_SINK_WRITE, h->written, asked);
+    // Outside the filesystem lock: the hook may ask how much is free, take the
+    // swap's lock, and print. Unless the CALLER still holds the filesystem lock:
+    // a redirect spilling from inside storage_walk (`ls > f`). The swap's lock is
+    // taken before the filesystem's elsewhere (a page-in reads its file holding
+    // it), so the hook is told of the write with a length of 0, which it takes
+    // as nothing new to say: the other order would be a deadlock.
+    if (StorageSinkHook f = g_sink_hook)
+        if (ok) f(STORAGE_SINK_WRITE, h->written, lock_held_by_me(&g_fs_lock) ? 0 : asked);
     return ok;
 }
 

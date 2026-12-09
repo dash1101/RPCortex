@@ -48,7 +48,9 @@ void    *storage_open_sink_append(const char *name);   // the same, adding to th
 bool     storage_write_safe_here(void);
 // One hook told of every sink opening and closing (under the filesystem lock)
 // and every write (after it, outside the lock, with the sink's total so far and
-// this write's length). shell/swappage.cpp uses it; null removes it.
+// this write's length; 0 when the writer still holds the filesystem lock, which
+// a redirect spilling from inside storage_walk does, as a sign not to take any
+// lock). shell/swappage.cpp uses it; null removes it.
 enum { STORAGE_SINK_OPEN = 0, STORAGE_SINK_WRITE, STORAGE_SINK_CLOSE };
 typedef void (*StorageSinkHook)(int event, uint32_t written, uint32_t len);
 void     storage_set_sink_hook(StorageSinkHook fn);

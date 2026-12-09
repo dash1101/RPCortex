@@ -853,6 +853,14 @@ static void print_lines(uint32_t count, uint32_t seed) {
 
 static RpcLock g_other_lock;
 
+// A stand-in for Swap.Auto's sink hook, which takes the swap's lock.
+static uint32_t g_hook_held, g_hook_bad;
+static void hook_fn(int ev, uint32_t, uint32_t len) {
+    if (ev != STORAGE_SINK_WRITE || !lock_held_by_me(&g_fs_lock)) return;
+    g_hook_held++;
+    if (len) g_hook_bad++;
+}
+
 static void walk_print(void *, const char *name, bool is_dir, uint32_t size) {
     out_multi("  %s%-5s%s %6u  %s", C_CYAN, is_dir ? "DIR" : "FILE", C_RESET, (unsigned)size, name);
 }
@@ -931,7 +939,12 @@ static void test_redirect(void) {
         ck(write_file(p, pattern(10 + i, 6)), "a file to list");
         names.insert(p + 3);
     }
+    // The sink's hook (Swap.Auto's) takes the swap's lock, which elsewhere is
+    // held while the filesystem's is taken: from inside the walk it must not be.
+    storage_set_sink_hook(hook_fn);
     o = redirect_run("/d/listing", false, CAP, [] { storage_walk("/d", walk_print, nullptr); });
+    storage_set_sink_hook(nullptr);
+    ck(g_hook_held > 0 && g_hook_bad == 0, "the sink hook hears of writes made inside the walk, with nothing to say");
     std::string got = file_text("/d/listing");
     uint32_t found = 0, lines = 0;
     for (size_t at = 0; at < got.size(); ) {

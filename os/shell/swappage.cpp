@@ -120,6 +120,8 @@ static void sink_event(int ev, uint32_t written, uint32_t len) {
     if (ev == STORAGE_SINK_CLOSE) { if (g_sinks) g_sinks--; return; }
     g_sink_ms = task_now_ms();
     if (ev == STORAGE_SINK_OPEN) { g_sinks++; return; }
+    // A length of 0: the writer still holds the filesystem lock (storage.h), and
+    // sink_note takes the swap's, so nothing is said this time.
     if (written / 32768u != (written - len) / 32768u) sink_note();
 }
 
