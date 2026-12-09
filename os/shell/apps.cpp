@@ -15,6 +15,9 @@
 #include "sbxladder.h"
 #include "pkgcache.h"
 #include "task.h"
+#include "fatapp.h"
+#include "sha256.h"
+#include "pkgrepo.h"      // MY_ARCH
 
 #include <stdio.h>
 #include <string.h>
@@ -1919,6 +1922,60 @@ static int launch_loaded(LoadedApp *appp, int arg, bool quiet, uint32_t before) 
     return ret;
 }
 
+static int fat_slice_read(void *ctx, uint32_t off, void *dst, uint32_t len) {
+    FatSliceSrc *f = (FatSliceSrc *)ctx;
+    return f->whole.read(f->whole.ctx, f->base + off, dst, len);
+}
+
+__attribute__((noinline)) int apps_fat_slice(const AppSource *whole, const char *arch, FatSliceSrc *ctx, AppSource *out,
+                   char *why, size_t cap) {
+    if (why && cap) why[0] = 0;
+    uint8_t head[FATAPP_HEAD_MAX];
+    uint32_t n = whole->size < sizeof(head) ? whole->size : (uint32_t)sizeof(head);
+    int got = whole->read(whole->ctx, 0, head, n);
+    if (got < 4 || !fatapp_is(head, (uint32_t)got)) return 0;
+    FatSlice s[FATAPP_MAX];
+    int count = fatapp_parse(head, (uint32_t)got, whole->size, s, FATAPP_MAX);
+    if (count <= 0) { snprintf(why, cap, "a damaged fat package"); return -1; }
+    int pick = fatapp_pick(s, count, arch);
+    if (pick < 0) {
+        int w = snprintf(why, cap, "it has no build for this board (%s): it has", arch);
+        for (int i = 0; i < count && w > 0 && (size_t)w < cap; i++)
+            w += snprintf(why + w, cap - w, "%s %s", i ? "," : "", s[i].target);
+        return -1;
+    }
+    const FatSlice &f = s[pick];
+    if (!strcmp(f.target, "wasm")) {
+        snprintf(why, cap, "its build for this board is WebAssembly: install it with pkg install");
+        return -1;
+    }
+    // The slice's hash before a byte of it is loaded: the loader trusts what
+    // it reads, and a fat file is checked slice by slice, not as a whole.
+    uint8_t buf[256];
+    Sha256Ctx c; sha256_init(&c);
+    for (uint32_t at = 0; at < f.size; ) {
+        uint32_t want = f.size - at < sizeof(buf) ? f.size - at : (uint32_t)sizeof(buf);
+        if (whole->read(whole->ctx, f.offset + at, buf, want) != (int)want) {
+            snprintf(why, cap, "could not read its %s build", f.target);
+            return -1;
+        }
+        sha256_update(&c, buf, want);
+        at += want;
+    }
+    uint8_t dg[SHA256_DIGEST_LEN];
+    sha256_final(&c, dg);
+    if (memcmp(dg, f.sha256, sizeof(dg)) != 0) {
+        snprintf(why, cap, "its %s build does not match its checksum", f.target);
+        return -1;
+    }
+    ctx->whole = *whole;
+    ctx->base  = f.offset;
+    out->ctx   = ctx;
+    out->read  = fat_slice_read;
+    out->size  = f.size;
+    return 1;
+}
+
 int apps_launch(const char *file, int arg, bool quiet) {
     AppSource src;
     void *handle = nullptr;
@@ -1927,6 +1984,17 @@ int apps_launch(const char *file, int arg, bool quiet) {
         if (!quiet) out_err("No such app: %s", file);
         return -1;
     }
+    // A fat package runs the slice for this board, read where it is.
+    FatSliceSrc fat;
+    AppSource slice;
+    char why[96];
+    int f = apps_fat_slice(&src, MY_ARCH, &fat, &slice, why, sizeof(why));
+    if (f < 0) {
+        storage_close_source(handle);
+        if (!quiet) out_err("Cannot run %s: %s.", file, why);
+        return -1;
+    }
+    if (f > 0) src = slice;
     uint32_t before = heap_free();
     LoadedApp app;
     LoadResult rc;

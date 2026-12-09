@@ -131,6 +131,16 @@ const void *apps_owner_of(const char *name);
 // the per-run chatter (used for boot loading).
 int apps_launch(const char *file, int arg, bool quiet);
 
+// A FAT PACKAGE (core/fatapp.h) read in place: if `whole` is one, `out` reads
+// the build `arch` runs best, its SHA-256 checked first, through `ctx` (which
+// must outlive `out`). 1 when `out` is set, 0 when `whole` is not a fat
+// package (use it as it is), -1 when it is one this board cannot run, with the
+// reason in `why`. apps_launch uses it, so `run x.app` takes a fat package as
+// `pkg install` does, without copying the slice out first.
+struct FatSliceSrc { AppSource whole; uint32_t base; };
+int apps_fat_slice(const AppSource *whole, const char *arch, FatSliceSrc *ctx, AppSource *out,
+                   char *why, size_t cap);
+
 // The same, for a package whose read-only half is already in a flash slot.
 //
 // `blob` is where that half is mapped and `m` the manifest read out of the slot
