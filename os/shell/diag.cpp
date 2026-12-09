@@ -21,6 +21,7 @@
 #include "persist.h"
 #include "kernel.h"
 #include "rollback.h"
+#include "update.h"
 #include "session.h"
 #include "users.h"
 #include "logring.h"
@@ -503,8 +504,21 @@ static int cmd_failboot(int argc, char **argv) {
     else if (n + 1 == 3)
         out_multi("    a maintenance start: no packages, services or startup items.");
     else {
+        // The ladder's own order (rollback_try_at_boot): the other partition on
+        // an A/B board, then a copy in the filesystem. Asking only for the copy
+        // said "no firmware is saved" on a Pico 2 that then switched back.
         RollbackInfo info;
-        if (rollback_read(&info))
+        char ver[48] = "";
+        int part = -1;
+#if RPC_AB
+        bool ab = storage_ab_part() >= 0 && update_ab_prev(&part, ver, sizeof(ver), false);
+#else
+        bool ab = false;
+#endif
+        if (ab)
+            out_multi("    the firmware restore — %s, in partition %c, would be started again.",
+                      ver, 'A' + part);
+        else if (rollback_read(&info))
             out_multi("    the firmware restore — %s would be written back.", info.ver);
         else
             out_multi("    another start with nothing loaded: no firmware is saved to restore,\n"
