@@ -231,23 +231,11 @@ leave features out (for more RAM) or add ones the standard image skips:
 ```
 ./build.sh --features                  every feature, and what it costs on each board
 ./build.sh pico_w --without wifi       a Pico W with no radio at all
-./build.sh pico_w --with btclassic     Bluetooth Classic beside SSH
-./build.sh pico --with tabs --without sd
 tools/buildconf.py                     asks which board and which features, then builds it
 ```
 
-The features are `wifi` (and everything that needs the network: Bluetooth and SSH
-run on the same radio), `bluetooth` (LE), `btclassic`, `btaudio`, `ssh`, `tunnel`
-(networking for packages, which `tailnet` needs), `sd`, `peripherals` (the NFC,
-iButton, sub-GHz and LoRa drivers), `tabs`, `drivers` (`driver` and `display`) and
-`devpkgs` (the test packages). Leaving one out takes its code out of the image; its
-commands stay behind to explain (`wifi` on an image without Wi-Fi says "This image was
-built without Wi-Fi."), and `ver` lists what the image has.
-
-A custom image is named for how it differs, like `rpcortex-v2-pico_w-nobt.uf2`, and the
-release tool won't publish one. The flash layout stays the same, so a board can go from
-a standard image to a custom one and back without losing its files. `update install`
-always brings back the standard image.
+[docs/FEATURES.md](docs/FEATURES.md), "Building an image with other features", lists
+them and says what a custom image can and can't do.
 
 ## Writing packages
 
