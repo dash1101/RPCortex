@@ -74,6 +74,12 @@
 // hundred bytes, and SHA-256 runs over every certificate in a chain — the same
 // path that could not finish in time. The curve trim above gave back far more
 // flash than this costs.
+//
+// SHA-512 is another matter: it hashes a few kilobytes once per handshake on a
+// SHA-384 suite, a certificate signed with ECDSA-SHA384, or an SSH login's key
+// check, next to seconds of curve arithmetic. Unrolled it is 2.8 KB of a Pico W
+// slot that had under 8 KB left (build 1083); rolled, about 1.1 KB.
+#define MBEDTLS_SHA512_SMALLER
 #define MBEDTLS_SSL_SERVER_NAME_INDICATION
 // Session tickets, client side: what most servers resume a session with now
 // (shell/httptransport.cpp keeps the last session per host and offers it again).
