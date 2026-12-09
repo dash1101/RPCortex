@@ -49,6 +49,10 @@ Summary:
 - Inside anything that was itself capturing output (a command sent by RPC Studio, an SSH login, a package running a command), a pipe that ran out of room passed on part of its input without "Output truncated", and a redirect that lost output counted as written: the check asked about the capture underneath instead of the one that had just ended.
 - `tail` of a file over 16 KB showed lines from inside its first 16 KB as though they were its last; it reads the end of the file now. `wc` and `grep` of a named file read it a piece at a time and are no longer cut off at 16 KB (`grep` of a line over 511 bytes searches its first 511 and says so). Piped input is still held whole, up to the pipe's limit.
 - On a Pico W with an SSH session open, HTTPS from the board (`wget`, `pkg`, a package's request) failed for memory, "no 4080-byte block for the request", with 33 KB free. The request's working state was one 4 KB block, and the memory allocator takes a block of 2 KB or more in one piece from the top of the heap, where the TLS connection had left nothing that size. It is in pieces under 2 KB now, and the part kept for a redirect is taken only when there is one. On a Pico W with a session open, `wget` (three times), `pkg update`, and `wget` run as an SSH command all work.
+- An HTTPS handshake no longer stops the board while it runs. On a Pico W one held core 0 for 3.1 s (github.com) or 1.6 s (raw.githubusercontent.com, rpc.novalabs.app) in the radio's interrupt, where nothing else ran: keys typed at the console waited that long, and `ps -s` put it down to "interrupt handler 47". A task now works through it and gives the core up every 10 ms; on a Pico W the longest stretch is 31 ms, and the console answers within 61 ms through `curl`, `update check` and `pkg update`. A full handshake with github.com takes longer for it, 5.2 to 5.6 s against 3.6 s, because the rest of the board gets its turns; one that resumes a session is quick as before. `ps -s` says what the handshakes cost and where the longest stretch ran.
+- Ctrl+C during an HTTPS handshake stops it at once, and the next request works. On a Pico W, every request after one stopped that way failed ("handshake NOT DONE").
+- `update check`, `pkg update` and an SSH login with an Ed25519 key no longer hold a core for about 2 s while the signature is checked (1.8 s on a Pico W's core 0, 2.4 s on core 1). The check gives the core up every 10 ms; `update check` now holds one for 51 ms at most.
+- HTTPS no longer stays off until a restart after one failure to set it up ("the TLS configuration could not be made", seen on a Pico W with an SSH session open, and `pkg certs install` did not clear it). The next request tries again.
 
 ### Security
 
@@ -80,6 +84,7 @@ Summary:
 - A crash report and the boot banner are printed straight to the console, under `tabs` rather than through it: they must not depend on the part of the system that may have failed. Ctrl+B r redraws.
 - Run on the computer only so far: a power cut during an RP2040 update's final copy, and during a rollback's erase on the Pico 2 and Pico 2 W; the automatic recovery putting back a same-build switch (`update rollback --now` has been tried, on a Pico 2).
 - Moved to v2.1: the display and `oled` on a real panel (with Nova D1); `tailnet`'s MagicDNS, exit nodes, subnet routes, IPv6, Tailscale SSH, Tailnet Lock and WireGuard cookies, and a Pico W built `--with tunnel`; native packages on the ESP32-S3.
+- On the ESP32-S3 an HTTPS handshake still runs in one piece in the network's own thread, holding the network's lock, so any task that uses the network waits for it to finish.
 
 ## v2.0.971-beta, 2026-12-07
 
