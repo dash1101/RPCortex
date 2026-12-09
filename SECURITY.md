@@ -2,7 +2,7 @@
 
 ## Reporting a problem
 
-Email **support@novalabs.app** with "security" in the subject. Please don't open
+Report it privately on GitHub with **Report a vulnerability** under this repository's Security tab (https://github.com/dash1101/RPCortex/security/advisories/new), or email **support@novalabs.app** with "security" in the subject. Please don't open
 a public issue for it. A useful report has:
 
 - the board and the output of `ver`;
