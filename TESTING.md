@@ -1,5 +1,16 @@
 # Testing RPCortex v2
 
+```
+./check                                     every image, the host suites, the room left
+./check --quick                             the Pico W image and the host suites
+tools/boards.py pretest --all --flash       this build on every board, then pretest
+tools/soak.py --all --hours 8 --load        a soak on every board at once
+```
+
+These four are the usual way in: each runs what the sections below describe, with the
+options, accounts and order already worked out (AGENTS.md, section 3). The rest of
+this file says what each check covers.
+
 One command runs everything that can be run without hardware:
 
 ```

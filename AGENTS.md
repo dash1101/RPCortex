@@ -93,21 +93,45 @@ sdk/ littlefs/  Vendored Pico SDK and littlefs. Do not edit.
 ## 3. Building and proving a change
 
 ```
+./check                       is this build good: every release image (standard and
+                              VARIANTS), the ESP32-S3, the host suites, the room table
+./check --quick               the Pico W image and the host suites (a few minutes)
+./check --board pico2         one board's images; --board pico_w-nobt one variant
+tools/boards.py list          the attached boards: which is which, claims, open ports
+tools/boards.py pretest --all --flash --owner <you>
+                              this build on every board the config allows, then pretest
+tools/soak.py --all --hours 8 --load --owner <you>
+                              a soak on every board at once, one log each, an END table
+tools/release.py criteria     RELEASING.md's stable list, the checkable items checked
+tools/worktree.sh <branch>    a new worktree that builds (sdk, littlefs, picotool linked)
+
 ./build.sh pico2_w            build one board AND run every host suite
-./build.sh                    every board
 ./build.sh pico --emu         the emulator image (console on UART0)
-os/host/run_all.sh            host suites only (a few minutes)
 os/host/run_all.sh perms sd   only the suites with those words in their names (seconds)
 emu/run-tests.sh [suite]      emulator suites (each takes 10 s to 3 min)
-tools/pretest.py --flash      put this build on every attached board, then check each
 tools/flashuse.py pico_w      where an image's flash goes, by component and object
 ```
 
-**The everyday loop**, with boards attached: edit; `os/host/run_all.sh <suite>` while
-working on it; `./build.sh` (every board, every suite); `tools/pretest.py --flash`
-(each board gets the image for what it says it is, found again by its serial number
-after the restart). That is the whole check a change needs before a commit; a
-release adds RELEASING.md's steps.
+**The everyday loop:** edit; `os/host/run_all.sh <suite>` while working on it;
+`./check --quick` before a commit, `./check` before a merge or a release (every image,
+every suite; a failing build is shown as the end of its own log, out/check/). With
+boards attached, `tools/boards.py pretest --all --flash` puts the build on each board
+that may be flashed and checks it, one at a time, and prints one table. A release adds
+RELEASING.md's steps.
+
+**A new worktree** is `tools/worktree.sh <branch> [<dir>/RPCortex-v2]`: without the
+sdk, littlefs and picotool links a worktree cannot build, and without
+../RPCortex-repo beside it the Pico 2 images embed the fallback package index.
+`./check --setup` links an existing one.
+
+**Boards and passwords** come from a config outside the repository,
+`~/.config/rpcortex/boards.toml` (mode 600; `tools/boards.py --help` shows the form):
+each board by its USB serial, its account and password, and what it may be put
+through (`flash = false`, `soak = false`, `wifi_off = true` for the Pico W's pretest).
+The tools that drive boards claim each one first, in a shared lock directory, and leave
+alone a board someone else has claimed or whose port is open; say who you are with
+`--owner` or `RPC_CLAIM_OWNER`. They need pyserial: the config's `[host] python`
+names a Python that has it, and they restart under it.
 
 A board running a build of your own has no published system packages (`top`, `fetch`,
 `settings`: PACKAGES.md, "System packages"): `update system install`, and `rpc flash`
@@ -667,10 +691,12 @@ a console.
   asks, taking it from `$RPC_PASSWORD` or a prompt; `tools/benchmark.py` and
   `tools/devsmoke.py` take `--password-file`. Never store a password in a file in
   the repository.
-- `tools/pretest.py` runs the `selftest` package and a transfer check on every
-  attached board (run it on new images before publishing; see RELEASING.md);
-  `tools/devsmoke.py` is a few-second console health check; `tools/soak.py` runs
-  for days.
+- `tools/pretest.py` runs the `selftest` package and a transfer check on a board
+  (run it on new images before publishing; see RELEASING.md), and
+  `tools/boards.py pretest --all` runs it on every board with the right account and
+  options; `--record` writes each pass into releases/boards.json, which `release.py
+  cut --publish` checks. `tools/devsmoke.py` is a few-second console health check;
+  `tools/soak.py` runs for days, and `tools/soak.py --all` on every board at once.
 
 ---
 
