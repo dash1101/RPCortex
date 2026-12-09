@@ -8,7 +8,7 @@ good notes is in `RELEASING.md`.
 
 ## Unreleased
 
-Summary: The ESP32-S3 joins the Picos as a supported board, with updates over the air; HTTPS from packages works on the Pico W again, a power cut at any point of a write or an update no longer loses data, and redirects keep all of a command's output.
+Summary: The ESP32-S3 joins the Picos as a supported board, with updates over the air; HTTPS from packages works on the Pico W again, a TLS handshake no longer freezes the board for seconds, a power cut at any point of a write or an update no longer loses data, and redirects keep all of a command's output.
 
 ### New
 
