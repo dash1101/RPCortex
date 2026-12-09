@@ -16,6 +16,9 @@ Summary:
 
 ### Fixed
 
+- `help` had a few commands wrong. `cd` with no path goes to the home folder, not `/`; `update rollback` on its own only shows what is kept, and `update rollback --now` goes back to it; `fscheck` on its own only checks, and `fscheck --fix` puts back what is missing; and the `alias` example no longer makes a name that is already taken. `regreset`, `factoryreset` and `failboot` now say what they do and what they take.
+- On an ESP32-S3 image built without Wi-Fi, first-run setup says the image has no Wi-Fi, instead of that Wi-Fi is not on the ESP32 yet.
+
 ### Security
 
 ### Changed
