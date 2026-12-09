@@ -4,12 +4,14 @@ RPCortex boots on an emulated RP2040 under [Renode](https://renode.io), using
 the community platform at [matgla/Renode_RP2040](https://github.com/matgla/Renode_RP2040).
 
 ```
-emu/run.sh          boot it and print the console
-emu/run-tests.sh    run the assertions in tests/
+emu/run.sh [seconds]                    boot it and print the console
+emu/run-tests.sh                        run every suite in tests/
+emu/run-tests.sh emu/tests/boot.robot   run one
 ```
 
-The first run fetches the platform, builds its peripherals (needs
-`dotnet-sdk-8.0`), and builds the emulator image.
+It needs [Renode](https://renode.io) installed. The first run fetches the platform,
+builds its peripherals (needs `dotnet-sdk-8.0`), and builds the emulator image
+(`./build.sh pico --emu`).
 
 ## What it can and cannot do
 
@@ -17,12 +19,9 @@ The model is an RP2040, so there is **no CYW43** — no WiFi, no Bluetooth — a
 264 KB of RAM rather than the RP2350's 520. That leaves about 163 KB free at
 boot. There is no USB either.
 
-Nova D1 is the package that will not fit comfortably in that. The flash slot
-that lets a package execute in place, and keeps only its writable half resident,
-is an RP2350 feature — `RPC_PKG_SLOT_COUNT` is 0 for `pico` and `pico_w`, and an
-RP2040 runs direct veneers and could not use a slot if it had one. So here it
-takes the copy-to-RAM path and needs well over a hundred kilobytes in one
-unbroken block: tight against 163 KB, and it may not load.
+Packages run from RAM here: the flash slot that lets a large package execute in
+place is an RP2350 feature (`RPC_PKG_SLOT_COUNT` is 0 for `pico` and `pico_w`), so a
+package needs its whole working set in one unbroken block of the 163 KB.
 
 What it does cover is the scheduler on both cores, littlefs on real emulated
 flash, the loader, the package system and the shell — which is where three of
@@ -47,18 +46,24 @@ minutes. This cost most of an afternoon to notice.
 
 ## Where this stops today
 
-**Input works.** The note that used to stand here said nothing sent to the UART
-reached the OS. That was measured against a boot that had already wedged before
-the shell started (the RTC stall below), so there was nothing reading. Once a
-boot reaches a prompt, `Write Line To Uart` and a Monitor `WriteChar` both land:
-`fs_concurrency.robot` answers the first-run wizard, logs in and types commands.
-The suites are `boot`, `fs_concurrency` (two tasks on littlefs), `bg_script` (a
-looping script in a background task, which used to silence the machine),
-`service_restart` (the supervisor restarting a failing service) and `features`
-(`ver` lists what the image was built with, and a command whose feature was left
-out says so). A custom image runs under the same suites by naming its ELF:
-`emu/run-tests.sh emu/tests/boot.robot --variable
-ELF:$PWD/os/build_pico-noperiph-emu/rpcortex_v2.elf`. Each is one test
+**The suites.** Input reaches the OS once a boot gets to a prompt (`Write Line To
+Uart` and a Monitor `WriteChar` both land), so a suite answers the first-run wizard,
+logs in and types commands.
+
+| Suite | What it checks |
+|---|---|
+| `boot` | boot gets as far as the first-run wizard's own header |
+| `fs_concurrency` | two tasks on littlefs at once |
+| `bg_script` | a looping script in a background task, which used to silence the machine |
+| `service_restart` | the supervisor restarting a failing service |
+| `features` | `ver` lists what the image was built with; a command whose feature was left out says so |
+| `features_sizes` | `features` lists each feature's measured cost; on a Pico, `features available` says the image is changed from a computer |
+| `swapauto` | Swap.Auto is on by default and says what it can do; `meminfo` and `fetch` show swap; `sudo swap auto off` |
+| `sysapps` | `top` and `fetch` as packages: typed like built-ins, listed as the OS's own, removable, and a missing one says what it is |
+
+A custom image runs under the same suites by naming its ELF:
+`./build.sh pico --emu --without sd`, then `emu/run-tests.sh emu/tests/boot.robot
+--variable ELF:$PWD/os/build_pico-nosd-emu/rpcortex_v2.elf`. Each is one test
 in its own file: a second boot in the same Renode, after `Reset Emulation`,
 stalled at the login prompt, and nothing here has needed to explain that yet.
 The same stall turns up now and then when suites run back to back (a suite
