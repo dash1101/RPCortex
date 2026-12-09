@@ -187,8 +187,12 @@ static bool header_is(const char *line, uint32_t n, const char *name) {
     return true;
 }
 
+// User-Agent goes through: the host uses the board's own agent, so a site answers
+// the bridge as it answers the board on Wi-Fi (DuckDuckGo's text version turns
+// away an agent it does not know, and browse sets one for it). Stripping it here
+// left fw_http_request's user_agent working on Wi-Fi only.
 static bool hop_by_hop(const char *line, uint32_t n) {
-    return header_is(line, n, "host") || header_is(line, n, "user-agent") ||
+    return header_is(line, n, "host") ||
            header_is(line, n, "accept-encoding") || header_is(line, n, "connection") ||
            header_is(line, n, "content-length");
 }

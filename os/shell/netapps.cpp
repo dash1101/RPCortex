@@ -749,7 +749,7 @@ void netapps_register(void) {
     static const Command cmds[] = {
         {"ping",     "does a host answer, and how fast",     cmd_ping,     nullptr},
         {"nslookup", "look up a name's address",         cmd_nslookup, nullptr},
-        {"ntp",      "sync the clock over NTP", cmd_ntp,      nullptr},
+        {"ntp",      "sync the clock over NTP", cmd_ntp,      nullptr, LEVEL_USER, FORMS_NTP},
         {"lanscan",  "devices on this network", cmd_lanscan,  nullptr},
     };
     for (const auto &c : cmds) cmd_register(&c);

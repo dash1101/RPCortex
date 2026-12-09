@@ -158,6 +158,26 @@ static CmdLevel lv_run(int argc, char **argv, const char *) {
     return LEVEL_USER;
 }
 
+// Reading the clock is anyone's; setting it is an admin's.
+static CmdLevel lv_date(int argc, char **argv, const char *) {
+    return (argc >= 2 && is(argv[1], "set")) ? LEVEL_ADMIN : LEVEL_USER;
+}
+
+// `ntp` and `ntp sync` set the clock, as `date set` does; `ntp server <host>`
+// changes a System setting. Showing the time it would set, or the server, reads.
+static CmdLevel lv_ntp(int argc, char **argv, const char *) {
+    if (argc >= 2 && is(argv[1], "show")) return LEVEL_USER;
+    if (argc >= 2 && is(argv[1], "server")) return argc >= 3 ? LEVEL_ADMIN : LEVEL_USER;
+    return LEVEL_ADMIN;
+}
+
+// An alias is expanded in everyone's shell before any command is looked up, so
+// defining or removing one is a change to the system: the same rule as
+// `reg set Alias.*`, which needed sudo while `alias` needed only an admin.
+static CmdLevel lv_alias(int argc, char **, const char *) {
+    return argc >= 2 ? LEVEL_SYSTEM : LEVEL_USER;
+}
+
 static CmdLevel lv_network(int argc, char **argv, const char *) {
     // Off closes every way in and out; on reopens them. Both are the system's.
     return (argc < 2 || is(argv[1], "status")) ? LEVEL_USER : LEVEL_SYSTEM;
@@ -186,7 +206,7 @@ struct FormsRule {
 static const FormsRule kForms[FORMS_COUNT] = {
     /* NONE     */ { nullptr, 1, nullptr },
     /* PKG      */ { lv_pkg, 2, "install, remove, upgrade, repo add|remove, certs install" },
-    /* UPDATE   */ { lv_update, 2, "install, from-file, rollback --now|--save|--forget, system install" },
+    /* UPDATE   */ { lv_update, 2, "install, from-file, rollback --now|--save|--forget, system install, channel <name>" },
     /* SSH      */ { lv_ssh, 3, "server on|off|port|rekey" },
     /* STARTUP  */ { lv_list_only, 2, "add, remove, clear, run" },
     /* TASK     */ { lv_list_only, 2, "add, remove, clear, start, stop, reload" },
@@ -197,13 +217,17 @@ static const FormsRule kForms[FORMS_COUNT] = {
     /* SAFEBOOT */ { lv_safeboot, 1, "with a command to run at the next start" },
     /* STOCK    */ { lv_stock, 1, "everything but list" },
     /* REG      */ { lv_reg, 2, "set of System.Autonomous, System.Setup, System.Active_User, "
-                                 "System.SafeBoot*, SSH.*, Alias.*, Pkg.Repos" },
+                                 "System.SafeBoot*, System.NetworkLock, SSH.*, BT.Link, Alias.*, "
+                                 "Pkg.Repos, Driver.*, Board.*, Update.Pending" },
     /* RUN      */ { lv_run, 1, "of a package (on this board packages run with the OS's privileges)" },
     /* BT       */ { lv_bt, 3, "link on|off" },
     /* NETWORK  */ { lv_network, 2, "off, on" },
     /* SWAP     */ { lv_swap, 2, "on, off, auto on|off" },
     /* FEATURES */ { lv_features, 2, "add, remove, cancel" },
     /* DRIVER   */ { lv_driver, 2, "install, remove, use" },
+    /* DATE     */ { lv_date, 2, nullptr },               // an admin's, not sudo: nothing for sudo -l
+    /* NTP      */ { lv_ntp, 2, nullptr },
+    /* ALIAS    */ { lv_alias, 1, "defining or removing one" },
 };
 
 CmdLevel perms_level(CmdLevel base, uint8_t forms, int argc, char **argv, const char *user) {

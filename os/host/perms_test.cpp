@@ -110,6 +110,20 @@ int main(void) {
     // reboot writes over the firmware: each needs sudo to set by hand.
     for (const char *k : {"Driver.Display", "Driver.Sensor", "Board.I2C", "Update.Pending"})
         ck(perms_reg_key_system(k), k);
+    // --- date and ntp: reading the clock is anyone's, setting it an admin's -----------
+    for (const char *l : {"date"})
+        ck(lv(LEVEL_USER, FORMS_DATE, l) == LEVEL_USER, l);
+    ck(lv(LEVEL_USER, FORMS_DATE, "date set 2026-12-09 12:00") == LEVEL_ADMIN, "date set");
+    for (const char *l : {"ntp show", "ntp server"})
+        ck(lv(LEVEL_USER, FORMS_NTP, l) == LEVEL_USER, l);
+    for (const char *l : {"ntp", "ntp sync", "ntp server time.example.org", "ntp frobnicate"})
+        ck(lv(LEVEL_USER, FORMS_NTP, l) == LEVEL_ADMIN, l);
+    // --- alias: listing is anyone's; defining or removing one needs sudo, as
+    // `reg set Alias.*` does (an alias runs in everyone's shell) ------------------------
+    ck(lv(LEVEL_USER, FORMS_ALIAS, "alias") == LEVEL_USER, "alias (list)");
+    for (const char *l : {"alias ll=ls -l", "unalias ll"})
+        ck(lv(LEVEL_USER, FORMS_ALIAS, l) == LEVEL_SYSTEM, l);
+    ck(perms_reg_key_system("Alias.ll"), "reg set Alias.* needs sudo too");
     // --- network: the switch for every network -----------------------------------------
     for (const char *l : {"network", "network status"})
         ck(lv(LEVEL_ADMIN, FORMS_NETWORK, l) == LEVEL_ADMIN, l);
@@ -243,6 +257,10 @@ int main(void) {
 
     // --- and each rule is attached to its command --------------------------------------------------
     registered("../shell/pkg.cpp", "pkg", "LEVEL_ADMIN", "FORMS_PKG");
+    registered("../shell/sys.cpp", "date", "LEVEL_USER", "FORMS_DATE");
+    registered("../shell/netapps.cpp", "ntp", "LEVEL_USER", "FORMS_NTP");
+    registered("../shell/shell.cpp", "alias", "LEVEL_USER", "FORMS_ALIAS");
+    registered("../shell/shell.cpp", "unalias", "LEVEL_USER", "FORMS_ALIAS");
     registered("../shell/update.cpp", "update", "LEVEL_ADMIN", "FORMS_UPDATE");
     registered("../shell/sshc.cpp", "ssh", "LEVEL_USER", "FORMS_SSH");
     registered("../shell/bt.cpp", "bt", "LEVEL_ADMIN", "FORMS_BT");

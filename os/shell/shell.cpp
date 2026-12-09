@@ -741,8 +741,8 @@ void shell_register_builtins(void) {
         {"run", "run an app or script without installing it", cmd_run, nullptr, LEVEL_USER, FORMS_RUN},
         {"put", "receive a file over the serial port", cmd_put, nullptr, LEVEL_ADMIN},
         {"reg", "read or change one setting",  cmd_reg, nullptr, LEVEL_ADMIN, FORMS_REG},
-        {"alias",   "a short name for a command line",         cmd_alias,   nullptr},
-        {"unalias", "remove a short name",             cmd_unalias, nullptr},
+        {"alias",   "a short name for a command line",         cmd_alias,   nullptr, LEVEL_USER, FORMS_ALIAS},
+        {"unalias", "remove a short name",             cmd_unalias, nullptr, LEVEL_USER, FORMS_ALIAS},
         {"bg",      "run a command in the background", cmd_bg,  nullptr},
         // sudo <command> is taken apart in run_one before dispatch; this entry
         // is for help, Tab completion and sudo's own options (-v, -k, -l).
