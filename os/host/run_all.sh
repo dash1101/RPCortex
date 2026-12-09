@@ -47,6 +47,7 @@ declare -A SRC=(
     [fatapp_test]="$CORE/fatapp.cpp"
     [preempt_test]="$CORE/preempt.cpp"
     [joinguard_test]="$CORE/joinguard.cpp"
+    [tlsq_test]="$CORE/tlsq.cpp"
     [httpdetail_test]="$CORE/httpdetail.cpp"
     [mpu_test]="$CORE/mpu.cpp"
     # The package source is INCLUDED by the test rather than linked: its scanners
@@ -293,7 +294,31 @@ FLAGS[ed25519_test]="$SSH_FLAGS"
 # WebCrypto, every bad record and handshake, framing, and a short fuzz.
 SRC[blechan_test]="$CORE/blechan.cpp $CORE/sha256.cpp $OUT/libmbed.a"
 FLAGS[blechan_test]="$SSH_FLAGS"
-NEEDS_MBED="ssh_test ssh_fuzz_test ed25519_test blechan_test"
+# The TLS pump's yield points (shell/tlspump.cpp): Mbed TLS as the firmware builds
+# it, with os/patches/mbedtls-yield.patch applied to a copy of bignum_core.c,
+# linked with the firmware's wraps. Not under the sanitizers: what the suite
+# checks is how finely the work is cut, which is a timing, and ASan's cost per
+# memory access is not spread evenly over the code.
+TLSY_OK=0
+if [ "$MBED_OK" -eq 1 ]; then
+    rm -rf "$OUT/tlsy"; mkdir -p "$OUT/tlsy/core" "$OUT/tlsy/o"
+    cp "$SDK_DIR/lib/mbedtls/library/bignum_core.c" "$OUT/tlsy/core/"
+    tlsy_one() {
+        gcc -c -O2 -w -DRPC_HAS_SSH=1 "$MBED_CFG" -I "$SDK_DIR/lib/mbedtls/include" \
+            -I "$SDK_DIR/lib/mbedtls/library" -o "$OUT/tlsy/o/$(basename "$1" .c).o" "$1"
+    }
+    export -f tlsy_one
+    TLSY_PATCH="$PWD/../patches/mbedtls-yield.patch"
+    if (cd "$OUT/tlsy/core" && patch -s -p1 -N -t -F 0 -i "$TLSY_PATCH") >"$OUT/tlsy/gen.out" 2>&1 &&
+       { ls "$SDK_DIR"/lib/mbedtls/library/*.c | grep -v '/bignum_core\.c$'; echo "$OUT/tlsy/core/bignum_core.c"; } |
+            xargs -P "$(nproc)" -I{} bash -c 'tlsy_one "$1"' _ {} 2>>"$OUT/tlsy/gen.out" &&
+       ar rcs "$OUT/libmbed_plain.a" "$OUT"/tlsy/o/*.o; then
+        TLSY_OK=1
+    fi
+fi
+SRC[tlsyield_test]="$OUT/libmbed_plain.a"
+FLAGS[tlsyield_test]="-O2 $SSH_FLAGS ${TLSYIELD_WRAP--Wl,--wrap=mbedtls_mpi_mul_mpi -Wl,--wrap=mbedtls_mpi_exp_mod -Wl,--wrap=mbedtls_mpi_exp_mod_unsafe -Wl,--wrap=mbedtls_mpi_inv_mod}"
+NEEDS_MBED="ssh_test ssh_fuzz_test ed25519_test blechan_test tlsyield_test"
 # help's packed records (tools_helppack.py): unpacked with the firmware's uzlib,
 # byte for byte the compiler's table, with and without the longer pages.
 python3 ../tools_helppack.py ../shell/help_db.inc 1 "$OUT/helppack1.h" kFullPacked
@@ -469,7 +494,13 @@ for t in "${!SRC[@]}"; do
         fi
         continue
     fi
-    if ! $CXX $INC ${FLAGS[$t]:-} "$t.cpp" ${SRC[$t]} -o "$OUT/$t" 2>"$OUT/$t.err"; then
+    if [ "$t" = tlsyield_test ] && [ "$TLSY_OK" -ne 1 ]; then
+        echo "FAILED (building Mbed TLS with the yield patch)"; sed 's/^/      /' "$OUT/tlsy/gen.out" | tail -8
+        fail=$((fail+1)); continue
+    fi
+    CXX_T="$CXX"
+    [ "$t" = tlsyield_test ] && CXX_T="${CXX%% -std*} -std=c++17 -Wall -Wextra -Wno-unused-parameter"
+    if ! $CXX_T $INC ${FLAGS[$t]:-} "$t.cpp" ${SRC[$t]} -o "$OUT/$t" 2>"$OUT/$t.err"; then
         echo "BUILD FAILED"; sed 's/^/      /' "$OUT/$t.err" | head -15
         fail=$((fail+1)); continue
     fi

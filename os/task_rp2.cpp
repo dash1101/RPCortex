@@ -140,15 +140,12 @@ uint32_t task_now_ms(void) {
 // flash erase-and-write at under 200 ms. That was written before this OS could
 // speak TLS.
 //
-// A handshake is driven from the cyw43 background context, which is an
-// interrupt on core 0 — and core 0 is the only core that feeds this. While the
-// crypto runs there nothing reaches the scheduler, so the gap is however long
-// the handshake takes, and no timeout in the calling task can shorten it
-// because the task is not running either.
-//
-// The curve list is cut down so that gap should now be well under a second.
-// This is the margin for the case where it is not: a slow handshake should be
-// a slow connection, not a reboot.
+// A handshake used to be driven from the cyw43 background context, an
+// interrupt on core 0 (the only core that feeds this), and nothing reached the
+// scheduler for as long as it took. It runs in a task now that yields every
+// 10 ms (shell/tlspump.cpp), but the radio's interrupt still decrypts records
+// and the margin costs nothing: a slow interrupt should be a slow connection,
+// not a reboot.
 #define WATCHDOG_MS   16000
 #define STALL_WARN_MS 3000
 #define STALL_KILL_MS 6000
@@ -389,9 +386,9 @@ extern "C" void preempt_tick(uint32_t *frame) {
     uint32_t held = task_slice_us();
     // Ticks of this hold that landed in an interrupt handler: the stacked xPSR's
     // exception number is nonzero when the tick preempted one. The tick is
-    // above the radio's low-priority interrupt, so its lwIP work (a TLS
-    // handshake is 1.7 s on a Pico W) is seen here instead of being put down to
-    // whichever task it interrupted. Plain statics: core 0's tick only.
+    // above the radio's low-priority interrupt, so its lwIP work (TLS handshakes
+    // ran there, 1.7 s on a Pico W, until shell/tlspump.cpp) is seen here instead
+    // of being put down to whichever task it interrupted. Plain statics: core 0's tick only.
     static uint32_t s_isr_ticks, s_isr_exc;
     if (held < 100000u || !frame) { s_isr_ticks = 0; s_isr_exc = 0; }
     else {

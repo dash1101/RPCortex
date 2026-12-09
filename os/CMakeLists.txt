@@ -586,6 +586,8 @@ set(RPC_WIFI_SOURCES
     ${OS_ROOT}/shell/netapps.cpp
     ${OS_ROOT}/shell/nettcp.cpp
     ${OS_ROOT}/shell/httptransport.cpp
+    ${OS_ROOT}/shell/tlspump.cpp
+    ${OS_ROOT}/core/tlsq.cpp
     ${OS_ROOT}/core/scanlist.cpp
     ${OS_ROOT}/core/joinguard.cpp
     ${OS_ROOT}/core/httpdetail.cpp)
@@ -622,6 +624,69 @@ if(RPC_FEATURE_WIFI)
     target_compile_definitions(rpcortex_v2 PRIVATE
         RPC_HAS_TLS=1
         MBEDTLS_CONFIG_FILE="${OS_ROOT}/mbedtls_config.h")
+
+    # The TLS handshake runs in a task, not in lwIP's callbacks (shell/tlspump.cpp
+    # says why: they are an interrupt on core 0 here, and a handshake held that
+    # core for up to 3.6 s). os/patches/altcp-tls-task.patch is applied to a COPY
+    # of the SDK's altcp_tls_mbedtls.c in this build directory, as the radio
+    # driver's patch is below, and swapped into pico_lwip_mbedtls's own sources; a
+    # patch that no longer applies, or a library that stopped listing the file,
+    # stops the configure rather than building the handshake back into the
+    # interrupt.
+    find_program(RPC_PATCH_TOOL patch)
+    if(NOT RPC_PATCH_TOOL)
+        message(FATAL_ERROR "The 'patch' program is needed (os/patches/altcp-tls-task.patch).")
+    endif()
+    # Patch a copy of the one source of `target` whose path matches `pattern`, in
+    # `dir`, and put the copy in its place in the library's own list.
+    function(rpc_swap_patched target pattern patch dir why)
+        get_target_property(_srcs ${target} INTERFACE_SOURCES)
+        set(_at -1)
+        set(_i 0)
+        foreach(_s IN LISTS _srcs)
+            if(_s MATCHES "${pattern}")
+                set(_at ${_i})
+                set(_sdk ${_s})
+            endif()
+            math(EXPR _i "${_i} + 1")
+        endforeach()
+        if(_at EQUAL -1)
+            message(FATAL_ERROR "${target} no longer builds a file matching ${pattern}; "
+                "os/CMakeLists.txt cannot swap in the copy patched with ${patch}, and ${why}.")
+        endif()
+        get_filename_component(_name ${_sdk} NAME)
+        file(REMOVE_RECURSE ${dir}/work)
+        configure_file(${_sdk} ${dir}/work/${_name} COPYONLY)
+        execute_process(
+            COMMAND ${RPC_PATCH_TOOL} -p1 -N -t -F 0 -i ${patch}
+            WORKING_DIRECTORY ${dir}/work
+            RESULT_VARIABLE rc OUTPUT_VARIABLE out ERROR_VARIABLE out)
+        if(NOT rc EQUAL 0)
+            message(FATAL_ERROR "${patch} does not apply to ${_sdk}:\n${out}\n"
+                "The SDK has probably changed; bring the patch up to date.")
+        endif()
+        # Copied on only when it changed, so a configure does not rebuild it.
+        configure_file(${dir}/work/${_name} ${dir}/${_name} COPYONLY)
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${patch})
+        list(REMOVE_AT _srcs ${_at})
+        list(INSERT _srcs ${_at} ${dir}/${_name})
+        set_property(TARGET ${target} PROPERTY INTERFACE_SOURCES ${_srcs})
+    endfunction()
+    rpc_swap_patched(pico_lwip_mbedtls "/pico_lwip/altcp_tls_mbedtls\\.c$"
+        ${OS_ROOT}/patches/altcp-tls-task.patch ${CMAKE_BINARY_DIR}/altcp_tls
+        "the TLS handshake would run in the radio's interrupt again")
+    # An RSA exponentiation and a modular inverse are each one call into
+    # bignum_core.c, so the wraps below cannot cut them: this puts yield points
+    # in their loops instead.
+    rpc_swap_patched(pico_mbedtls_crypto "/library/bignum_core\\.c$"
+        ${OS_ROOT}/patches/mbedtls-yield.patch ${CMAKE_BINARY_DIR}/mbedtls_core
+        "an RSA signature check would hold the core in one piece")
+    # The yield points inside the arithmetic (shell/tlspump.cpp). Every field
+    # multiplication of every curve is a call from ecp.c into bignum.c, which is
+    # what makes it wrappable; os/host/tlsyield_test.cpp fails if a Mbed TLS
+    # upgrade stops a scalar multiplication passing through it.
+    target_link_options(rpcortex_v2 PRIVATE
+        -Wl,--wrap=mbedtls_mpi_mul_mpi -Wl,--wrap=mbedtls_mpi_exp_mod -Wl,--wrap=mbedtls_mpi_exp_mod_unsafe -Wl,--wrap=mbedtls_mpi_inv_mod)
 
     # RP2040 boards (the Pico W) have the least room: they carry the core
     # eleven roots (tools_cacerts.py, CORE), the RP2350 boards all of them.

@@ -1,0 +1,54 @@
+Yield points in Mbed TLS's modular exponentiation and inverse, for the TLS
+handshake task.
+
+Applied by os/CMakeLists.txt (and os/host/run_all.sh, for tlsyield_test) to a
+copy of the Pico SDK's lib/mbedtls/library/bignum_core.c in the build
+directory. The SDK itself is never modified. Written against Mbed TLS 3.6.6.
+
+Why: shell/tlspump.cpp runs TLS handshakes in a task that gives the core back
+from inside the bignum arithmetic, at calls the linker can wrap. Elliptic curve
+maths passes through those thousands of times, but two pieces of a handshake do
+not, each being one call into this file: an RSA signature check (an RSA-4096
+root ends the chains of Let's Encrypt, Google and others) and the modular
+inverse that ends every scalar multiplication. This calls
+mbedtls_rpc_crypto_point() once per step of the exponentiation loop and once
+every 32 steps of the inverse. It changes no arithmetic and no order of
+operations; the points are placed by loop counter, never by a secret; and the
+function returns at once on every task but the handshake's.
+
+Mbed TLS is Copyright The Mbed TLS Contributors, Apache-2.0 OR GPL-2.0-or-later.
+
+--- a/bignum_core.c
++++ b/bignum_core.c
+@@ -22,6 +22,13 @@
+ #include "bn_mul.h"
+ #include "constant_time_internal.h"
+ 
++/* RPCortex: a point where the TLS handshake task may give the core back
++ * (os/shell/tlspump.cpp). A modular exponentiation or inverse is one call from
++ * outside this file, and an RSA-4096 signature check is hundreds of milliseconds
++ * of exponentiation on an RP2040. The points are placed by loop counter only,
++ * never by a secret, so the constant-time code stays constant-time. */
++void mbedtls_rpc_crypto_point(void);
++
+ size_t mbedtls_mpi_core_clz(mbedtls_mpi_uint a)
+ {
+ #if defined(__has_builtin)
+@@ -902,6 +909,7 @@
+     mbedtls_mpi_uint window = 0;
+ 
+     do {
++        mbedtls_rpc_crypto_point();
+         /* Square */
+         mbedtls_mpi_core_montmul(X, X, X, AN_limbs, N, AN_limbs, mm, temp);
+ 
+@@ -1163,6 +1171,9 @@
+      * paper) says bitlen(A) + bitlen(N) is actually enough.
+      */
+     for (size_t i = 0; i < (A_limbs + N_limbs) * biL; i++) {
++        if ((i & 31) == 0) {
++            mbedtls_rpc_crypto_point();
++        }
+         /* s, z in Alg 8 - use meaningful names instead */
+         mbedtls_ct_condition_t u_odd = mbedtls_ct_bool(u[0] & 1);
+         mbedtls_ct_condition_t v_odd = mbedtls_ct_bool(v[0] & 1);

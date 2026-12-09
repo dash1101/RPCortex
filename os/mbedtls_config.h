@@ -35,11 +35,12 @@
 // the bundle immediately and cacerts_test said so — "1 certificate(s) did not
 // parse" — because one of the three roots in /os/ca.pem is P-384.
 //
-// Affordable: the handshake runs in the cyw43 background context, which is an
-// INTERRUPT on core 0, and core 0 is the only core that feeds the watchdog.
-// Nothing reaches the scheduler while a scalar multiplication runs there, so an
-// expensive curve is not a slow connection - it is a reboot, and no timeout in
-// the calling task can prevent it because the task is not running either.
+// Affordable: on a W board the handshake runs in the TLS pump task on core 0
+// (shell/tlspump.cpp), which gives the core back between field multiplications,
+// so a curve's cost is now how long a connection takes, not how long the
+// console stands still. It used to run in the radio's interrupt, where an
+// expensive curve was a reboot; the list was cut for that, and the cut stays,
+// since a Pico W handshake is still one to four seconds of arithmetic.
 //
 // Gone: secp521r1 and brainpoolP512r1, the two most expensive things a server
 // could have picked; the Brainpool and Koblitz curves, which no public CA uses;

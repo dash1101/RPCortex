@@ -45,6 +45,8 @@ static void print_ms(char *out, unsigned cap, uint32_t us) {
     snprintf(out, cap, "%lu.%lu ms", (unsigned long)(us / 1000u), (unsigned long)((us / 100u) % 10u));
 }
 
+void tls_pump_report(void) __attribute__((weak));
+
 // ps -s: what held a core longest without yielding, and who waited longest for
 // one (core/latency.h). `ps -s reset` starts the measurement again.
 static int ps_stalls(int argc, char **argv) {
@@ -86,6 +88,9 @@ static int ps_stalls(int argc, char **argv) {
     if (sms >= 100 && sisr)
         out_multi("    of which about %lu ms in interrupt handler %lu (exception number), not the task",
                   (unsigned long)sisr, (unsigned long)sexc);
+    // TLS handshakes, which used to be the interrupt above (shell/tlspump.cpp; only
+    // in images that speak TLS on a radio of their own, hence weak).
+    if (tls_pump_report) tls_pump_report();
     out_multi("  Per task, the longest slice and the longest wait:");
     for (uint32_t i = 0; i < task_count(); i++) {
         const TaskInfo *t = task_at(i);
