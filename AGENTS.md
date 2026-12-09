@@ -467,6 +467,14 @@ D1's workers do this, on either core), and `link`'s `EXEC`. So:
   A site that fails to verify needs its root in `ca_certs.pem`; check a candidate
   bundle with `openssl s_client -CAfile <bundle> -no-CApath -no-CAstore`.
   Before v2.0.705 nothing was verified at all; never set the mode back to OPTIONAL.
+- **TLS handshakes run in the `tls` task (shell/tlspump.cpp), not in lwIP's
+  callbacks**, which on the W boards are the radio's interrupt on core 0 (where they
+  once held it for up to 3.6 s). `os/patches/altcp-tls-task.patch` makes the SDK's
+  altcp TLS layer queue the work; the arithmetic gives the core back every 10 ms
+  through link-time wraps of bignum calls and a hook `os/patches/mbedtls-yield.patch`
+  puts in bignum_core.c. A Mbed TLS or SDK upgrade must keep `tlsyield_test` green:
+  it fails when a handshake's maths stops passing those points. `ps -s` shows the
+  longest stretch a handshake ran.
 
 ### The network bridge (every image)
 
