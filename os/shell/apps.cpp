@@ -2131,6 +2131,10 @@ static void load_give(void) { lock_release(&g_load_lock); }
 void apps_register(void) {
     loader_set_lock(load_take, load_give);
     loader_set_phase(bb_note_phase);
+    // What a load keeps from the top, what it gives back from the bottom
+    // (loader.h, loader_set_work_allocator): the free middle stays one block.
+    loader_set_allocator(heap_alloc_high, free);
+    loader_set_work_allocator(heap_alloc_low, free);
     static const Command cmds[] = {
         {"apps",   "list loaded packages (-v: what each holds)", cmd_apps, nullptr},
         {"unload", "unload a package",        cmd_unload, nullptr, LEVEL_ADMIN},

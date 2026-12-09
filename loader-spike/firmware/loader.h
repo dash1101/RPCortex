@@ -162,6 +162,17 @@ typedef void *(*LoaderAlloc)(size_t);
 typedef void  (*LoaderFree)(void *);
 void loader_set_allocator(LoaderAlloc a, LoaderFree f);
 
+// Where the parse workspace (WorkGuard in loader.cpp, about 17 KB in eight
+// blocks, held only while a package is read) comes from. The firmware passes
+// heap_alloc_low: on core/rheap, blocks of 2 KB and over come from the top,
+// so the workspace's four large buffers were taken from the top FIRST and the
+// package image below them; when the load finished they left a hole of about
+// 15 KB above a package running from RAM, cut out of the free middle. On a
+// Pico W that hole was why `selftest`'s HTTPS check found no 17 KB block for
+// the TLS buffers with 35 KB free. Taken from the bottom, the workspace goes
+// back into the middle it came from. Null keeps malloc and free.
+void loader_set_work_allocator(LoaderAlloc a, LoaderFree f);
+
 // One load at a time across every task and both cores: the loader's workspace
 // is one set of buffers. The firmware passes a recursive lock's take and give
 // (apps.cpp); without them (the host tests) nothing is locked.

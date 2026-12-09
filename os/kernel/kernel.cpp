@@ -106,6 +106,8 @@ uint32_t heap_largest(void) {
 }
 
 bool heap_info(HeapInfo *) { return false; }
+void *heap_alloc_low(size_t n) { return malloc(n); }
+void *heap_alloc_high(size_t n) { return malloc(n); }
 const char *heap_check(void) { return nullptr; }
 
 // Movable blocks that never move: a handle is an index into a small table.

@@ -16,6 +16,8 @@ Summary:
 
 ### Fixed
 
+- On a Pico or Pico W, a package running from RAM left a hole of about 15 KB above itself for as long as it ran, cut out of the free memory: the loader's working buffers were taken from the top of the heap first and the package under them. They now come from the other end and go back into the free space they came from. In `selftest` on a Pico W, the largest free block went from 15 KB to 34 KB of 37 KB free.
+
 ### Security
 
 ### Changed

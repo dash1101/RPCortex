@@ -2849,6 +2849,80 @@ static LoadResult peek_file(const char *path, RpcAppHeader *h) {
     return app_peek(src, h);
 }
 
+// --- the loader's workspace leaves no hole above the image ------------------------
+//
+// On the device the heap is core/rheap: 2 KB and over from the top. The loader's
+// workspace (about 17 KB, four of its blocks over 2 KB) used to be taken first,
+// from the top, and the image under it; when the load finished it left a hole
+// of about 15 KB above a package running from RAM, cut out of the free middle.
+// On a Pico W that hole was why selftest's HTTPS check found no 17 KB block with
+// 35 KB free. The firmware takes the workspace from the bottom now
+// (heap_alloc_low); this loads each package through a real rheap that way and
+// asks that the free space after the load be one block. With the workspace
+// taken the old way (`RPC_WORK_TOP=1`: everything placed by size) it fails.
+#include "rheap.h"
+static RHeap g_rh;
+static void *rh_alloc(size_t n) { return rheap_alloc(&g_rh, (uint32_t)n); }
+static void *rh_high(size_t n)  { return rheap_alloc_side(&g_rh, (uint32_t)n, RHEAP_HIGH); }
+static void *rh_low(size_t n)   { return rheap_alloc_side(&g_rh, (uint32_t)n, RHEAP_LOW); }
+static void  rh_free(void *p)   { rheap_free(&g_rh, p); }
+
+static int check_no_hole(const char *path) {
+    // A Pico 2 W's heap, and room for Nova D1. Low memory of its own, as alloc32's.
+    const uint32_t kArena = 320u * 1024u;
+    static uint8_t *arena;
+    if (!arena) {
+        void *p = mmap(nullptr, kArena, PROT_READ | PROT_WRITE | PROT_EXEC,
+                       MAP_PRIVATE | MAP_ANONYMOUS | MAP_32BIT, -1, 0);
+        arena = p == MAP_FAILED ? nullptr : (uint8_t *)p;
+    }
+    if (!arena) { printf("  FAIL no arena for the heap-shape check\n"); return 1; }
+    FILE *f = fopen(path, "rb");
+    if (!f) return missing_artifact(path);
+    fseek(f, 0, SEEK_END); uint32_t sz = (uint32_t)ftell(f);
+    g_f = f;
+    rheap_init(&g_rh, arena, kArena, RHEAP_LARGE_MIN_DEFAULT);
+    // A few small blocks that live on, as the OS's own do.
+    void *keep[4];
+    for (int i = 0; i < 4; i++) keep[i] = rheap_alloc(&g_rh, 96 + 64 * i);
+    bool top = getenv("RPC_WORK_TOP") != nullptr;
+    // As the firmware sets them (apps_register): kept from the top, given back
+    // from the bottom. RPC_WORK_TOP=1 is how it was: both by size.
+    loader_set_allocator(top ? rh_alloc : rh_high, rh_free);
+    loader_set_work_allocator(top ? rh_alloc : rh_low, rh_free);
+    AppSource src{}; src.read = file_read; src.ctx = nullptr; src.size = sz;
+    LoadedApp app;
+    LoadResult rc = app_load(src, &app);
+    RheapStats st{};
+    rheap_stats(&g_rh, &st);
+    const char *name = strrchr(path, '/');
+    name = name ? name + 1 : path;
+    int bad = 0;
+    if (rc != LOAD_OK) {
+        printf("  FAIL %-12s heap shape: did not load (%s)\n", name, load_result_str(rc));
+        bad = 1;
+    } else {
+        // One block, give or take the small blocks' rounding: nothing above the
+        // image, and nothing more than a few hundred bytes below the middle.
+        bool one = st.high_holes == 0 && st.low_holes < 512 && st.largest + 1024 >= st.free;
+        if (!one) {
+            printf("  FAIL %-12s heap shape after the load: %u free, largest %u, "
+                   "holes %u below and %u above the middle\n", name, (unsigned)st.free,
+                   (unsigned)st.largest, (unsigned)st.low_holes, (unsigned)st.high_holes);
+            bad = 1;
+        }
+        app_unload(&app);
+    }
+    for (int i = 0; i < 4; i++) rheap_free(&g_rh, keep[i]);
+    const char *chk = rheap_check(&g_rh);
+    if (chk) { printf("  FAIL %-12s heap after the load: %s\n", name, chk); bad = 1; }
+    loader_set_allocator(alloc32, free32);
+    loader_set_work_allocator(nullptr, nullptr);
+    fclose(f);
+    g_f = nullptr;
+    return bad;
+}
+
 int main(int argc, char **argv) {
     // Run BEFORE the built-artifact gate below, which `return`s early when this
     // suite has nothing built to load against (task #101). The misalign fixture
@@ -3028,6 +3102,13 @@ int main(int argc, char **argv) {
         // And every PIC package a third way: installed to a flash slot and loaded
         // from it, which is the whole of task #93 stage 3.
         for (int i = 0; i < napps; i++) if (is_pic(kApps[i])) fails += check_pic(kApps[i]);
+        // And the shape of the heap each load leaves behind.
+        {
+            int bad = 0;
+            for (int i = 0; i < napps; i++) bad += check_no_hole(kApps[i]);
+            if (!bad) printf("  ok   %d loads leave the free space in one block (workspace from the bottom)\n", napps);
+            fails += bad;
+        }
 
         // THE ARMV8M BUILDS (apps/armv8m/, tools/pkgbuild.py), all three ways
         // again. Thumb-2 brings relocations the armv6m builds never had

@@ -26,6 +26,8 @@ static uint32_t g_heap_free = 1000, g_heap_largest = 1000;
 uint32_t heap_free(void)  { return g_heap_free; }
 uint32_t heap_total(void) { return 2000; }
 uint32_t heap_largest(void) { return g_heap_largest; }
+void *heap_alloc_low(size_t n) { return malloc(n); }
+void *heap_alloc_high(size_t n) { return malloc(n); }
 LoadedApp *apps_store_for_use_test(const LoadedApp *app);   // apps.cpp
 uint32_t apps_cache_bytes(uint32_t *count);
 uint32_t heap_compact_step(void) { return 0; }
