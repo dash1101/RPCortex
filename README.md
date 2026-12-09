@@ -3,246 +3,276 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/dash1101/RPCortex/releases"><img src="https://img.shields.io/github/v/release/dash1101/RPCortex?include_prereleases&label=Latest%20Release&color=2dd4be"></a>
+  <a href="https://github.com/dash1101/RPCortex/releases/latest"><img src="https://img.shields.io/github/v/release/dash1101/RPCortex?label=Stable&color=2dd4be"></a>
+  <a href="https://github.com/dash1101/RPCortex/releases"><img src="https://img.shields.io/github/v/release/dash1101/RPCortex?include_prereleases&label=Latest%20build&color=64748b"></a>
   <a href="https://github.com/dash1101/RPCortex/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-RPCortex-fb923c"></a>
   <a href="https://rpc.novalabs.app"><img src="https://img.shields.io/badge/docs-rpc.novalabs.app-2dd4be"></a>
   <a href="https://discord.gg/hcEWwSNDBa"><img src="https://img.shields.io/badge/chat-Discord-5865F2"></a>
 </p>
 
+<p align="center">
+  <a href="https://github.com/dash1101/RPCortex">RPCortex</a> ·
+  <a href="https://github.com/dash1101/rpcortex-studio">RPCortex Studio</a> ·
+  <a href="https://github.com/dash1101/RPCortex-repo">RPCortex-repo</a> ·
+  <a href="https://rpc.novalabs.app">rpc.novalabs.app</a>
+</p>
+
 # RPCortex Vela II
 
-RPCortex is an operating system for the Raspberry Pi Pico boards, written in C++
-and running straight on the chip. It puts a real shell, user accounts and a
-filesystem on a microcontroller that costs a few dollars, and it loads packages
-while it runs. On the wireless boards it joins Wi-Fi, speaks HTTPS and Bluetooth,
-and updates itself over the air. When a boot keeps failing, it works through a
-recovery ladder on its own. On the RP2350 boards packages run in a sandbox, so a
-package that crashes takes down its own command and nothing else.
+RPCortex is an operating system for small, cheap boards: the Raspberry Pi Picos and
+the ESP32-S3. It's written in C++ and runs straight on the chip, with no Linux
+underneath. It puts a real shell, user accounts and a filesystem on a board that
+costs a few dollars, and it installs packages while it runs. On the wireless boards
+it joins Wi-Fi and speaks HTTPS and SSH, and most boards update themselves over the
+air.
 
 Vela II is the second generation. It replaces
 [RPCortex v1](https://github.com/dash1101/RPCortex-OS), which ran on MicroPython.
-The shell and commands will feel familiar, and `.rps` scripts carry over
-unchanged. It's in beta and still changing from one release to the next.
+The shell and commands will feel familiar, and `.rps` scripts carry over unchanged.
 
-## Highlights
+**Contents:** [Pick a board](#pick-a-board) ·
+[Put it on the board](#put-it-on-the-board) · [First steps](#first-steps) ·
+[What it does](#what-it-does) · [Tools for the computer](#tools-for-the-computer) ·
+[Building from source](#building-from-source) · [Where to read more](#where-to-read-more) ·
+[Reporting problems](#reporting-problems)
+
+## Pick a board
+
+| Board | Chip | RAM | Flash | Filesystem | Radio |
+|---|---|---|---|---|---|
+| **Pico 2 W** (recommended) | RP2350 | 520 KB | 4 MB | 1792 KB | Wi-Fi, Bluetooth |
+| Pico 2 | RP2350 | 520 KB | 4 MB | 2816 KB | none |
+| Pico W | RP2040 | 264 KB | 2 MB | 384 KB | Wi-Fi, Bluetooth |
+| Pico | RP2040 | 264 KB | 2 MB | 1280 KB | none |
+| ESP32-S3 (N16R8) | ESP32-S3 | 512 KB + 8 MB PSRAM | 16 MB | 8 MB | Wi-Fi |
+
+<!-- ESP32-S3 row, notes and install steps: from ESP32.md as of 2026-12-09. -->
+
+- **The Pico 2 W** is the main target and has had the most testing. It has the most
+  memory of the Picos, the radio, and the RP2350's memory protection, which runs
+  each package in a sandbox.
+- **The Pico 2** is the same without the radio. It can still reach the network
+  through the computer it's plugged into (see [Tools for the computer](#tools-for-the-computer)).
+- **The Pico W and Pico** work, with less room. Packages run with the OS's own
+  privileges there, so a bad one can stop the whole board, and the Pico W is the
+  tightest of all: HTTPS alone needs about 45 KB of its RAM.
+- **The ESP32-S3** (16 MB flash, 8 MB PSRAM) runs the shell, files, accounts,
+  Wi-Fi, HTTPS, SSH and WebAssembly apps. Bluetooth, the microSD card, native
+  packages, updates over the air and the network bridge aren't there yet, and their
+  commands say so. [ESP32.md](ESP32.md) has the details.
+
+## Put it on the board
+
+The easiest way is [rpc.novalabs.app/get](https://rpc.novalabs.app/get), which picks
+the right file for the board, or the [browser flasher](https://rpc.novalabs.app/flash)
+(Chrome, Edge or Opera), which puts it on over USB from the page. By hand:
+
+**A Pico:**
+
+1. Download the `.uf2` for the board from the
+   [releases page](https://github.com/dash1101/RPCortex/releases)
+   (`rpcortex-v2-pico2_w.uf2` for a Pico 2 W, and so on).
+2. Hold the BOOTSEL button while plugging the board in. It shows up as a USB drive.
+3. Copy the `.uf2` onto that drive. The board restarts into RPCortex.
+
+The plain file for each board is the standard image, and the one to pick. The others
+are variants, named for how they differ:
+
+| In the name | Means |
+|---|---|
+| `nobt` | without Bluetooth, for more free RAM |
+| `btc` | with Bluetooth Classic (`bt scan classic`) |
+| `nobta` | without the Bluetooth audio player (`btaudio`) |
+| `nosd` | without the microSD driver |
+| `noperiph` | without the add-on drivers (NFC, iButton, sub-GHz, LoRa) |
+| `drv` | with drivers and the display (`driver`, `display`) |
+
+So `rpcortex-v2-pico_w-btc-nosd.uf2` is a Pico W image with Bluetooth Classic and
+without microSD. A board can move between them and keep its files.
+
+**An ESP32-S3:** download `rpcortex-v2-esp32s3.bin` from the releases page and write
+it at offset 0 with
+[RPCortex Studio](https://github.com/dash1101/rpcortex-studio)
+(`rpc --port <port> flash rpcortex-v2-esp32s3.bin`, naming the board's serial port),
+which saves a backup of the board's flash first. [ESP32.md](ESP32.md) covers the build and the ports.
+
+RPCortex Studio can flash a Pico too (`rpc flash`), and keeps the files on the board
+when it does.
+
+## First steps
+
+Open the board's serial port in any terminal (PuTTY, `screen`, `minicom`, or
+`rpc tui`) at 115200 baud. On an ESP32-S3 that's the port of its USB-serial chip.
+
+The first start asks five things, all of which can be changed later: a root
+password, the owner's name, a device name, Wi-Fi (on boards with a radio) and the
+time zone. Then there's a prompt:
+
+```
+root@vela:/>
+```
+
+A few things worth trying first:
+
+| Command | What it does |
+|---|---|
+| `help` | The topics. `help <command>` shows one command in full; any other word searches (`help paging` finds `swap`). |
+| `sysinfo` | The version, board, clock, memory and storage at a glance. |
+| `wifi scan`, then `wifi connect <name>` | Join a network; it asks for the password and remembers it. |
+| `pkg search` | What's in the package repository. |
+| `sudo pkg install greet` | Install a package; its command (`greet`) works right away. |
+| `update check` | Is there a newer release? `sudo update install` puts it on (on a Pico W, whose filesystem is too small for an image, flash the new `.uf2` instead). |
+| `update channel` | Which releases the board follows: `stable` (finished milestones) or `rolling` (every build, betas too). `sudo update channel stable` picks one. |
+| `tabs` | Several shells in one terminal. Ctrl+B ? lists the keys. |
+
+Anything that changes the system (packages, accounts, firmware, what starts at boot)
+needs `sudo` and the password. [PERMISSIONS.md](PERMISSIONS.md) explains who can do what.
+
+If a board stops starting properly, it recovers on its own: after three failed boots
+it starts without packages or services, and after that it puts back the previous
+firmware if one is kept. `help recovery` lists the tools for doing it by hand.
+
+## What it does
 
 - **A shell that behaves like one.** Pipes, `&&`, `;`, redirection, history, Tab
-  completion, and Ctrl+C that stops whatever is running.
-- **Accounts.** Salted SHA-256 passwords, admin and guest roles, system files
-  that ordinary accounts can't read or change, and `sudo` for anything that
-  changes the system: packages, accounts, firmware, what starts at boot. See
-  [PERMISSIONS.md](PERMISSIONS.md).
-- **Packages at run time.** `pkg install` fetches one from the package repository
-  and its commands are live straight away. On the RP2350 each package runs
-  unprivileged behind the memory protection unit, and a big one can run from
-  flash to save RAM.
-- **Both cores.** Background jobs, supervised services, a scheduler, `ps` and
-  `kill`. A runaway task gets preempted after 250 ms.
-- **Tabs.** `tabs` puts several shells in one terminal, the USB console or an SSH
-  login, with a bar along the top: the tabs, and the time, CPU, memory, free space
-  and disk activity. Ctrl+B c opens one, Alt+1..9 switches, Ctrl+B ? lists the rest.
-  Each tab keeps its own history, which the mouse wheel or Ctrl+B [ scrolls back through.
-  `iostat` shows the disk activity on its own: how busy the flash and the card
-  were over the last second, and how much was read and written.
-- **Networking on the W boards.** Wi-Fi, HTTPS with verified certificates, `curl`,
-  NTP, Bluetooth LE, and on the Pico 2 W Bluetooth Classic too (it can play a WAV to a
-  Bluetooth speaker).
-- **SSH on the W boards.** `sudo ssh server on`, then `ssh root@<device>` from a
-  computer on the same network; `ssh` on the device reaches other machines. Off
-  until it's turned on. [SSH.md](SSH.md) has the details.
-- **Files.** littlefs on the onboard flash, a USB drive mode (`download`) for
-  moving files by drag and drop, and a microSD card on SPI on every board (`sd`).
-- **One switch for every network.** `sudo network off` stops Wi-Fi, Bluetooth, SSH and
-  the computer's connection over USB, across restarts; only the board's own USB
+  completion, aliases, scripts, and Ctrl+C that stops whatever is running.
+- **Accounts.** Salted password hashes, admin and guest roles, system files that
+  ordinary accounts can't read or change, and `sudo` for anything that changes the
+  system.
+- **Packages at run time.** `pkg install` fetches one from the repository and its
+  commands are live straight away. On the Pico 2 and Pico 2 W each package runs in a
+  sandbox, so one that crashes takes down its own command and nothing else.
+  WebAssembly apps run on every board but the Pico W.
+- **Both cores.** Background jobs (`bg`), services, timed tasks, `ps`, `top` and
+  `kill`. A task that hogs a core is preempted after 250 ms.
+- **Tabs.** `tabs` puts several shells in one terminal (the USB console or an SSH
+  login), with a bar showing the time, CPU, memory, free space and disk activity.
+- **Networking on the wireless boards.** Wi-Fi, HTTPS with verified certificates,
+  `curl`, `wget`, NTP, Bluetooth LE, and on the Pico 2 W Bluetooth Classic too (it can
+  play a WAV to a Bluetooth speaker). The `tailnet` package puts a Pico 2 W on a
+  Tailscale network.
+- **SSH.** `sudo ssh server on`, then `ssh root@<device>` from a computer on the same
+  network; `ssh` on the device reaches other machines. Off until turned on.
+  [SSH.md](SSH.md) has the details.
+- **Files.** littlefs on the onboard flash, a USB drive mode (`download`) for moving
+  files by drag and drop, and a microSD card on SPI (`sd`).
+- **One switch for every network.** `sudo network off` stops Wi-Fi, Bluetooth, SSH
+  and the computer's connection over USB, across restarts; only the board's own USB
   console can turn it back on.
-- **Updates and recovery.** `update` installs new firmware over the air and can
-  roll it back. After three failed boots the device tries the cheapest fix first
-  (start without packages or services), then the previous firmware. It never
-  deletes files that mount; a filesystem that will not mount is rebuilt.
-
-## Boards and requirements
-
-| Board | Chip | RAM | Heap | Flash | Filesystem | Radio |
-|---|---|---|---|---|---|---|
-| **Pico 2 W** | RP2350 | 520 KB | 323 KB | 4 MB | 1792 KB | Wi-Fi, Bluetooth |
-| Pico 2 | RP2350 | 520 KB | 416 KB | 4 MB | 2816 KB | none |
-| Pico W | RP2040 | 264 KB | 96 KB | 2 MB | 384 KB | Wi-Fi, Bluetooth |
-| Pico | RP2040 | 264 KB | 167 KB | 2 MB | 1280 KB | none |
-
-Heap is the RAM left once the firmware's own data is in place, taken from the
-build. Task stacks, packages and HTTPS sessions all come out of it.
-
-**Minimum:** an RP2040 (dual Arm Cortex-M0+, ARMv6-M) with 264 KB of RAM and 2 MB
-of flash, which means a Pico or a Pico W.
-
-**Recommended:** a Pico 2 W. RP2350 (dual Arm Cortex-M33, ARMv8-M), 520 KB of RAM,
-4 MB of flash and the radio. It's the main target and has had the most testing.
-All four boards have run RPCortex: the Pico 2 W and Pico 2 for weeks, the Pico and
-Pico W since December 2026.
+- **Updates and recovery.** `update` installs new firmware over the air (on the
+  Pico, through the computer it's plugged into), checked against a signed release
+  list, and can roll it back. The Pico W is updated by flashing a `.uf2`, and the
+  ESP32-S3 with RPCortex Studio, for now. A boot that keeps failing works through a recovery
+  ladder by itself, and never deletes files that still mount.
 
 ### What each board has
 
 | | Pico | Pico W | Pico 2 | Pico 2 W |
 |---|---|---|---|---|
 | Shell, accounts, sudo, packages, scripts, jobs | yes | yes | yes | yes |
-| RPC Studio over USB, and its network (the bridge) | yes | yes | yes | yes |
-| SSH to it through the computer it is plugged into (`rpc gateway`) | yes | yes | yes | yes |
-| microSD (`sd`) | yes | yes | yes | yes |
-| `network off` | yes | yes | yes | yes |
-| Wi-Fi, HTTPS of its own | | yes | | yes |
-| SSH server of its own | | yes | | yes |
-| `tailnet`: on a Tailscale network (the `tunnel` feature) | | no (too little memory) | | yes |
+| RPC Studio over USB, and the network bridge | yes | yes | yes | yes |
+| SSH to it through the computer it's plugged into (`rpc gateway`) | yes | yes | yes | yes |
+| microSD (`sd`), swap (`swap`), `network off` | yes | yes | yes | yes |
+| Wi-Fi, HTTPS and an SSH server of its own | | yes | | yes |
+| `tailnet`: on a Tailscale network | | no (too little memory) | | yes |
 | Bluetooth LE: scans, the link to RPC Studio | | yes | | yes |
-| Bluetooth Classic: `bt scan classic` | | build it in | | yes |
-| Bluetooth audio: `btaudio` to a speaker | | build it in, without microSD | | yes |
-| Add-on drivers: NFC, iButton, sub-GHz, LoRa | build it in | build it in | yes | yes |
-| `tabs`: several shells in one terminal | build it in, without microSD | build it in, without microSD | yes | yes |
-| Drivers: one display for every program, `driver`, `driver scan` | the `nosd-drv` image | build it in, without microSD | the `noperiph-drv` image | the `nobta-drv` image |
-| Swap: memory in a file on flash or a card (`swap`) | yes | yes | yes | yes |
+| Bluetooth Classic (`bt scan classic`) | | variant image | | yes |
+| Bluetooth audio to a speaker (`btaudio`) | | custom image | | yes |
+| Add-on drivers: NFC, iButton, sub-GHz, LoRa | custom image | custom image | yes | yes |
+| `tabs` | custom image | custom image | yes | yes |
+| `driver` and `display`: one display for every program | variant image | custom image | variant image | variant image |
 | Packages sandboxed by the memory protection unit | | | yes | yes |
-| Packages run from flash (large ones, Nova D1) | | | yes | yes |
-| A/B firmware slots, try before you keep | | | yes | yes |
+| Large packages run from flash | | | yes | yes |
+| A/B firmware slots: an update is tried before it is kept | | | yes | yes |
 
-"Build it in" is a custom image (`./build.sh pico_w --with btclassic`, which keeps SSH
-and microSD with 18 KB to spare; `--with btaudio --without sd`; `--with peripherals`; `--with tabs`, about 19 KB,
-which needs `--without sd` beside it on both (5 KB left on a Pico, 3 KB on a Pico W);
-"Choosing features" below): the RP2040 boards' firmware slots
-are too small to carry everything at once. The last three rows are hardware the
-RP2040 does not have. On the RP2040 a package runs with the OS's own privileges, so a
-bad pointer in one can stop the whole board, and a package is copied whole into RAM.
-The Pico W has the least memory: HTTPS needs about 45 KB of its 96 KB heap, so a
-package that fetches from the web while the SSH server and the Bluetooth link are
-both waiting for connections can run short.
-
-The ESP32-S3 port has started: `./build.sh esp32s3` builds an image with the shell,
-files, accounts, Wi-Fi, HTTPS and SSH, and no Bluetooth or native packages yet;
-WebAssembly apps install and run there as on the Picos. It is not in a release;
-ESP32.md has where it is going. v1 still runs there in full.
-
-## Getting started
-
-1. Download the `.uf2` for the board from the
-   [releases page](https://github.com/dash1101/RPCortex/releases).
-2. Hold BOOTSEL while plugging the board in. It shows up as a USB drive; copy the
-   `.uf2` onto it and the board restarts into RPCortex.
-3. Open the board's serial port in any terminal at 115200.
-4. First-run setup asks five things: a root password, the owner, a device name,
-   Wi-Fi (on the W boards) and the time zone. Then:
-
-```
-root@vela:/>
-```
-
-`help` shows the topics, `help <topic>` a topic's commands and `help <command>` one
-in full. Any other word is a search: `help paging` finds `swap`. On the W boards, `update check` and `update install`
-keep it current from then on.
+The last three rows are hardware the RP2040 doesn't have. On the RP2040 boards the
+firmware slot is too small for everything at once, so some features need a custom
+image or one of the release's variant images. On the board, `features` lists every
+feature with what it costs there, and on the Pico 2 and Pico 2 W
+`sudo features add <name>` switches to the published image that has it, keeping
+files and settings. [docs/FEATURES.md](docs/FEATURES.md) explains how that works.
 
 ## Tools for the computer
 
-- [RPCortex Studio](https://github.com/dash1101/rpcortex-studio) is the program for Linux, macOS and Windows: a
-  full-screen app for the device, and the `rpc` command-line tool. It has its own
-  repository and releases, one program file per system.
-- The browser tool (`web/` in RPCortex Studio, served at rpc.novalabs.app/studio) and the RPC Studio desktop app do the same in a window, over USB.
+[RPCortex Studio](https://github.com/dash1101/rpcortex-studio) is the companion
+program for Linux, macOS and Windows: a full-screen app for the device (`rpc tui`), the
+`rpc` command-line tool and a desktop app. There's also a browser version at
+[rpc.novalabs.app/studio](https://rpc.novalabs.app/studio). They run commands, move
+files both ways, install packages and flash firmware, over the board's USB serial port
+(the protocol is in [LINK.md](LINK.md)).
 
-Both run commands, move files in either direction, install packages from the
-repository (even on a board with no network) and flash firmware. They talk to
-the board over its USB serial port using the protocol in [LINK.md](LINK.md).
-A board with no network of its own can also borrow the computer's while one of
-them is attached: `sudo pkg install greet`, `update check` and `wget` at its
-prompt then fetch through the computer (LINK.md, "The network bridge").
+A board with no network of its own can borrow the computer's while one of them is
+attached: `sudo pkg install greet`, `update check` and `wget` then fetch through the
+computer.
 
 ## Building from source
 
-On Linux, with CMake, the Arm GNU toolchain (`arm-none-eabi-gcc`), Python 3, g++
-and `patch` (the wireless boards apply `os/patches/` to a copy of one SDK file):
+On Linux, with CMake, the Arm GNU toolchain (`arm-none-eabi-gcc`), Python 3, g++ and
+`patch`:
 
 ```
 git clone --depth 1 --branch 2.3.0 --recurse-submodules --shallow-submodules https://github.com/raspberrypi/pico-sdk.git sdk
 git clone --depth 1 --branch v2.11.1 https://github.com/littlefs-project/littlefs.git littlefs
-./build.sh            # all four boards, into out/
+./build.sh            # the four Picos, into out/
 ./build.sh pico2_w    # just one
+./build.sh esp32s3    # the ESP32-S3 (needs ESP-IDF set up as well)
 ```
 
-The host test suites run at the end of every build, and an image that has
-outgrown its board's firmware slot fails the build. littlefs is pinned to v2.11 so
-the on-disk format stays the one v1 uses. `emu/` boots the Pico image under Renode
-with no board attached.
+The host test suites run at the end of every build, and an image that has outgrown its
+board's firmware slot fails the build. littlefs is pinned to v2.11 so the on-disk
+format stays the one v1 uses. `emu/` boots the Pico image under Renode with no board
+attached.
 
-## Choosing features
+### Building with other features
 
-On the board itself, `features` lists every feature with what it costs there, measured,
-and `sudo features add <name>` or `remove <name>` moves to the published image with that
-set at the next `sudo reboot`, keeping files and settings; where none is published it
-prints the `./build.sh` line that makes one (docs/FEATURES.md). On a Pico or Pico W
-`features` lists the same, and the switch is made from a computer: the release's variant
-`.uf2`, or a build. On a computer:
-
-Every board's standard image has everything that board can do, except where the slot
-is too small: the Pico W leaves out Bluetooth Classic and the speaker audio, to make room
-for SSH (`--with btclassic` adds Classic beside SSH; the audio on top of it needs the
-microSD driver's room, `--with btaudio --without sd`), and the two RP2040 boards leave out
-the add-on drivers (`--with peripherals` puts them back). Some boards don't need all of it: a Pico W that
-never goes online has no use for Wi-Fi, HTTPS or the package downloader, and
-leaving them out gives it a lot more room. `build.sh` can build an image without
-them:
+Every board's standard image has everything that board has room for. `build.sh` can
+leave features out (for more RAM) or add ones the standard image skips:
 
 ```
-./build.sh --features                  what can be left out, and what each one saves
+./build.sh --features                  every feature, and what it costs on each board
 ./build.sh pico_w --without wifi       a Pico W with no radio at all
-./build.sh pico2_w --without bluetooth
 tools/buildconf.py                     asks which board and which features, then builds it
 ```
 
-The features are `wifi` (and everything that needs a network, Bluetooth and SSH
-included, since they run on the same radio), `bluetooth` (LE: scanning, advertising and
-the link to RPC Studio), `btclassic` (Classic on top of it: `bt scan classic`),
-`btaudio` (A2DP and SBC on Classic, for `btaudio`; asking for it brings Classic), `ssh`,
-`tunnel` (UDP, TLS connections and a tunnel interface for packages, which the `tailnet`
-package needs; left out of the Pico W's standard image), `sd` for the microSD driver, `peripherals` for the NFC, iButton, sub-GHz and LoRa
-drivers, and `devpkgs`, the test packages, which only go in when asked for with
-`--with devpkgs`. Leaving one out takes its code out of the image rather than
-switching it off. Its commands stay behind to explain: on a Pico W built without
-Wi-Fi, `wifi` says "This image was built without Wi-Fi." and `ver` lists what the
-image has. The HTTP client stays in every image: without Wi-Fi, `wget`, `curl`,
-`pkg install <name>` and `update` go through the network bridge when `rpc` or the
-browser tool is attached, and say there is no network when not.
-
-What it buys on the wireless boards, measured before the swap file and the
-feature manager went in, which took about 9 KB more on a Pico W (its standard image
-now has 33 KB left, the Pico 2 W's 77 KB; `./build.sh` prints the current figure and
-`./build.sh --features` the rest). "Left" is room in the firmware slot; the memory a feature frees goes to the
-heap, and a Pico W without Wi-Fi has about twice the heap it had:
-
-| Image | Pico W | Pico 2 W |
-|---|---|---|
-| Standard | 775 KB, 57 KB left (with SSH, without Classic) | 927 KB, 93 KB left |
-| `--without bluetooth` | 689 KB, 142 KB left (SSH stays) | 785 KB, 234 KB left, 16 KB more heap |
-| `--without wifi` | 325 KB, 506 KB left | 414 KB, 605 KB left, 94 KB more heap |
-
-A custom image is named for what it leaves out, like
-`rpcortex-v2-pico_w-nobt.uf2`, so it can't be mistaken for a release, and the
-release tool won't publish one. The flash layout stays the same, so a board can go
-from a standard image to a custom one and back without losing its files. `update
-install` always brings back the standard image.
+[docs/FEATURES.md](docs/FEATURES.md), "Building an image with other features", lists
+them and says what a custom image can and can't do.
 
 ## Writing packages
 
-A package is a small C++ program, built on a PC and installed with `pkg`. It adds
-shell commands and can run tasks, draw on the terminal and reach the hardware
-through the OS. [PACKAGES.md](PACKAGES.md) covers all of it, starting from the
-smallest working example.
+A package is a small C++ program, built on a PC and installed with `pkg`. It adds shell
+commands and can run tasks, draw on the terminal and reach the hardware through the OS.
+A package can also be a WebAssembly app, written in C or Rust, which runs unchanged on
+every board that has the runtime. [PACKAGES.md](PACKAGES.md) starts from the smallest
+working example.
 
-## Documentation
+## Where to read more
 
-- [PACKAGES.md](PACKAGES.md): writing a package, the ABI, the sandbox, size limits
-- [LINK.md](LINK.md): the protocol the computer-side tools speak
-- [SSH.md](SSH.md): logging in over the network, keys, and what SSH supports
-- [TESTING.md](TESTING.md): what the host suites prove, and what needs a board
-- [ARCHITECTURE.md](ARCHITECTURE.md): why the scheduler, sandbox and networking are built the way they are
-- [RELEASING.md](RELEASING.md): version numbers and how a release is cut
-- [AGENTS.md](AGENTS.md): the rules for anyone changing the code
-- [CHANGELOG.md](CHANGELOG.md): what changed in each release, and the known limitations
-- [emu/README.md](emu/README.md): the emulator, and what it can't model
+| To find out... | Read |
+|---|---|
+| how to write, build and publish a package, and what the API offers | [PACKAGES.md](PACKAGES.md) |
+| WebAssembly apps in C or Rust | [wasm-sdk/README.md](wasm-sdk/README.md) |
+| who can do what, how sudo works, and what to do about a forgotten password | [PERMISSIONS.md](PERMISSIONS.md) |
+| logging in over the network, keys, and what SSH supports | [SSH.md](SSH.md) |
+| the protocol RPC Studio speaks over USB, SSH and Bluetooth | [LINK.md](LINK.md) |
+| changing features on a running board, and the release's variant images | [docs/FEATURES.md](docs/FEATURES.md) |
+| drivers, the display, and `driver scan` | [docs/DRIVERS.md](docs/DRIVERS.md) |
+| the ESP32-S3 port | [ESP32.md](ESP32.md) |
+| why the scheduler, sandbox, memory and networking work the way they do | [ARCHITECTURE.md](ARCHITECTURE.md) |
+| what is tested without a board, and what needs one | [TESTING.md](TESTING.md) |
+| version numbers, update channels and how a release is cut | [RELEASING.md](RELEASING.md) |
+| the rules for changing the code | [AGENTS.md](AGENTS.md) |
+| what changed in each release, and the known issues | [CHANGELOG.md](CHANGELOG.md) |
+| the emulator, and what it can't model | [emu/README.md](emu/README.md) |
+
+On the device itself, `help` covers every command.
+
+## Reporting problems
+
+Something wrong, or an idea? [Open an issue](https://github.com/dash1101/RPCortex/issues/new/choose):
+the forms ask for the board, the version (`ver`) and what `logdump` says. A security
+problem goes privately, as [SECURITY.md](SECURITY.md) explains. Changes are welcome;
+[CONTRIBUTING.md](CONTRIBUTING.md) has how. For questions and chat, there's the
+[Discord](https://discord.gg/hcEWwSNDBa).
 
 ## License
 

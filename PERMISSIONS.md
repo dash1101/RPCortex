@@ -42,13 +42,14 @@ device ask every time, and the everyday ones (reading, Wi-Fi, a restart) do not.
 |---|---|---|---|
 | `pkg` | | `list`, `search`, `info`, `update` (the list only), `repo`, `certs` | `install`, `remove`, `upgrade`, `repo add`/`remove`, `certs install` |
 | `stock` | `list` | | installing a built-in package |
-| `run` | a script; a package on a Pico 2 or Pico 2 W | | a package on a Pico or Pico W, where packages run with the OS's own privileges |
-| `update` | | `check`, `rollback` (what is saved), `system` (where the system packages stand) | `install`, `from-file`, `rollback --now`, `--save`, `--forget`, `system install` |
+| `run` | a script; a package on a Pico 2 or Pico 2 W | | a package on a Pico, Pico W or ESP32-S3, where packages would run with the OS's own privileges |
+| `update` | | `check`, `rollback` (what is saved), `system` (where the system packages stand), `channel` (which list it follows) | `install`, `from-file`, `rollback --now`, `--save`, `--forget`, `system install`, `channel <name>` |
 | `features` | the list, `available` | | `add`, `remove` (another firmware image, at the next reboot; or a module's package), `cancel` |
 | `driver` | `list`, `info` | `scan` (it drives the pins it is given) | `install`, `remove`, `use` (started at every boot) |
 | `ssh` | the client, `keygen`, `pubkey`, `server status`, `server fingerprint` | | `server on`, `off`, `port`, `rekey` |
 | `autonomy` | | `status` | `on`, `off` |
 | `network` | | `status` | `off`; `on`, and only at the board's own USB console |
+| `bt` | | `status`, `scan`, `advertise`, `link` (status), `link list`, `link revoke` | `link on`, `link off` |
 | `swap` | its status, `swap test`, `swap auto` (what Swap.Auto did) | | `on`, `off`, `auto on`, `auto off` |
 | `startup` | | `list` | `add`, `remove`, `clear`, `run` |
 | `task` | | `list` | `add`, `remove`, `clear`, `start`, `stop`, `reload` |
@@ -58,10 +59,10 @@ device ask every time, and the everyday ones (reading, Wi-Fi, a restart) do not.
 | `usermod`, `rmuser` | | | every form |
 | `regreset`, `factoryreset`, `failboot`, `memfrag` | | | every form |
 | `safeboot` | | a plain restart into maintenance | with a command to run there |
-| `reg` | | reading; setting anything else | `set` of `System.Autonomous`, `System.Setup`, `System.Active_User`, `System.SafeBoot*`, `System.NetworkLock`, `SSH.*`, `Alias.*`, `Pkg.Repos`, `Driver.*`, `Board.*`, `Update.Pending` |
-| Files in `/os` and `/etc` | reading (but not the account file, the registry, the device key, `/os/ssh` or `/os/tailnet`) | reading, but not the account file, the device key, `/os/ssh` or `/os/tailnet` | changing anything: `rm`, `mv`, `cp`, `touch`, `mkdir`, `rename`, `edit`, a redirect, `put`, link's `PUT`, a package's file calls; reading the account file, the device key, the SSH host key and the tailnet keys |
+| `reg` | | reading; setting anything else | `set` of `System.Autonomous`, `System.Setup`, `System.Active_User`, `System.SafeBoot*`, `System.NetworkLock`, `SSH.*`, `BT.Link`, `Alias.*`, `Pkg.Repos`, `Driver.*`, `Board.*`, `Update.Pending` |
+| Files in `/os` and `/etc` | reading (but not the account file, the registry, the device key, `/os/btlink.cfg`, `/os/ssh`, `/os/tailnet` or `/os/page`) | reading, but not the account file, the device key, `/os/btlink.cfg`, `/os/ssh`, `/os/tailnet` or `/os/page` | changing anything: `rm`, `mv`, `cp`, `touch`, `mkdir`, `rename`, `edit`, a redirect, `put`, link's `PUT`, a package's file calls; reading the account file, the device key, the Bluetooth link's credentials, the SSH host key, the tailnet keys and swapped-out memory |
 
-Everything else is as it was. `reboot`, `wifi`, `radio`, `date`, `pulse`, `bt`,
+Everything else is as it was. `reboot`, `wifi`, `radio`, `date`, `pulse`,
 `settings`, `unload`, `pkgdisable`, `pkgenable`, `fscheck`, `alias` and the rest of
 the admin commands need an admin and no sudo; `ls`, `cat`, `ps` and the rest need
 nobody in particular.
@@ -83,7 +84,7 @@ A few that might look as if they belong in the last column, and why they do not:
   that anyway (by opening the port at 1200 baud), so a password on it would protect
   nothing.
 
-`sudo -l` prints the same list from the commands themselves.
+`sudo -l` prints a short form of this list from the commands themselves.
 
 ### System files
 
@@ -120,45 +121,32 @@ started it), and otherwise are refused with one line:
 [!] sudo needs a password and this job has no terminal; run `sudo -v` first.
 ```
 
-A package run with sudo (`sudo novad1 setup`) runs its own lines with it. One run
+A package run with sudo (`sudo mypkg setup`) runs its own lines with it. One run
 without sudo cannot ask for the password, so it either uses the session's grace or
-is refused. Nova D1's screen normally runs as a service, so its installs, resets and
-service edits work as before; started by hand, they need `sudo -v` at the console
-first.
+is refused. A package that runs as a service has sudo already; started by hand, the
+same work needs `sudo -v` at the console first.
 
 Sudo is not passed on to a script that an ordinary account could have changed. A
-service or startup item that runs `script /nova/scripts/x.rps`, or a file in `/tmp`
-or a home, runs it as its admin but without sudo, and the log says so. Sudo carries
+service or startup item that runs a script from `/tmp`, a home or any other folder
+an ordinary account can write, runs it as its admin but without sudo, and the log
+says so. Sudo carries
 into a script only when it sits in `/os` or `/etc`, where only sudo can write, or
-when a person typed `sudo script ...` for that very command. Nova D1 keeps its
-self-update script in `/etc` for this reason.
+when a person typed `sudo script ...` for that very command. A package that keeps a
+script to run at boot puts it in `/etc` for this reason.
 
 ## Over SSH
 
-A remote login is its own session, with its own 5 minutes. In a session with a
-terminal, sudo asks on that terminal as at the console. A command run without one,
-`ssh dev 'sudo pkg install gps'`, is refused, because the password would be typed
-into something that echoes it or stores it in a script:
-
-```
-[!] sudo needs a terminal to ask for the password; connect with ssh -t.
-```
-
-`ssh -t dev 'sudo pkg install gps'` asks for it. A login never inherits sudo from
-whatever started its task.
+A remote login is its own session, with its own 5 minutes, and sudo asks on its
+terminal as at the console. A command run without a terminal (`ssh dev 'sudo ...'`)
+is refused rather than asking; `ssh -t` gives it one. A login never inherits sudo
+from whatever started its task. SSH.md, "sudo in a remote session", has the details.
 
 ## The host tools
 
-`rpc` and the browser tool send `AUTH` (link protocol 2, see LINK.md) the first time
-the device says a request needs sudo, with the password asked for once (or taken
-from `$RPC_PASSWORD` for `rpc`), and then repeat the request. `rpc --sudo` asks
-first, for a long job that should not stop half way. With older firmware they ask
-nothing, because there is nothing to ask.
-
-The network bridge (LINK.md, protocol 3) changes none of this. A board without Wi-Fi
-that fetches through the host still runs `sudo pkg install` and `sudo update
-install` with sudo, asked for at its own prompt in `rpc term` and through `AUTH`
-from `rpc exec`; the host only fetches the bytes, and decides which URLs it will.
+`rpc` and the browser tool prove the password with link mode's `AUTH` when a request
+needs sudo, and repeat the request (LINK.md, "AUTH"). The network bridge changes none
+of this: a board that fetches through the host still installs with sudo, and the host
+only fetches the bytes.
 
 ## Forgotten passwords
 
@@ -177,8 +165,11 @@ Physical presence is enough, and it is the only way.
   the filesystem to the end of the flash with `picotool erase -r <from> <to>`. The
   filesystem starts after the firmware reserve and the package slots, counted from
   0x10000000; a build writes both sizes (`fw_reserve.txt`, `pkg_region.txt` in its
-  build directory). The next start runs first-run setup. Reflashing the firmware on
-  its own keeps the files, and the accounts with them.
+  build directory). The next start runs first-run setup. On an ESP32-S3 the
+  filesystem is the `rpcfs` partition (os/esp32/partitions.csv: 8 MB from
+  0x800000), so `esptool.py erase_region 0x800000 0x800000` is the same step there
+  (DEVICE-UNCONFIRMED: not yet run on a board). Reflashing the firmware on its own
+  keeps the files, and the accounts with them.
 
 This is deliberate. Anybody who can hold the board can reflash it with firmware of
 their own, so a password the console could not get round would protect nothing and

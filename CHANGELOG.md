@@ -1,8 +1,8 @@
 # Changelog
 
 Newest first. Notes for the next release are written under **Unreleased** as the work
-happens: one `Summary:` line in plain words, then bullets under Added, Changed, Fixed and
-Known limitations. `tools/release.py cut` turns that section into a dated entry, builds
+happens: one `Summary:` line in plain words, then bullets under New, Improved, Fixed,
+Security, Changed and Known issues. `tools/release.py cut` turns that section into a dated entry, builds
 the images, publishes the release, and updates the file the websites read. How to write
 good notes is in `RELEASING.md`.
 
@@ -15,6 +15,9 @@ Summary:
 ### Improved
 
 ### Fixed
+
+- `help` had a few commands wrong. `cd` with no path goes to the home folder, not `/`; `update rollback` on its own only shows what is kept, and `update rollback --now` goes back to it; `fscheck` on its own only checks, and `fscheck --fix` puts back what is missing; and the `alias` example no longer makes a name that is already taken. `regreset`, `factoryreset` and `failboot` now say what they do and what they take.
+- On an ESP32-S3 image built without Wi-Fi, first-run setup says the image has no Wi-Fi, instead of that Wi-Fi is not on the ESP32 yet.
 
 ### Security
 

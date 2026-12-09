@@ -10,6 +10,18 @@ This is the reference for building one. `os/apps/greet/` is the smallest real
 example and `os/include/rpc_app.h` is the only header a package includes; both
 are worth having open alongside this.
 
+**In short:**
+
+1. Write a directory of `.cpp` files against `rpc_app.h` (start from "The smallest
+   one" below).
+2. `tools/pkgbuild.py path/to/myapp` builds it for every Pico at once.
+3. `rpc install path/to/myapp/build/myapp.app` puts it on a board over USB
+   (`rpc` is RPCortex Studio's command-line tool).
+4. Type its command at the prompt.
+
+A package can also be a WebAssembly app in C or Rust, which runs on every board
+that has the runtime, the ESP32-S3 included ("WebAssembly apps", below).
+
 ---
 
 ## What a package is
@@ -26,7 +38,8 @@ Every package is built twice from the same source, once per processor:
 | `armv6m` | Cortex-M0+ | every Pico (RP2040 and RP2350) | the portable build |
 | `armv8m` | Cortex-M33 | Pico 2, Pico 2 W (RP2350) | Thumb-2, hardware divide, the long multiplies and DSP instructions, and the single-precision FPU, inline instead of a call into the firmware for each |
 
-The RP2350 runs either; it runs its own faster. On a sandboxed RP2350 package
+The ESP32-S3 runs no native packages yet: only WebAssembly apps, with the runtime
+built into its firmware. The RP2350 runs either build; it runs its own faster. On a sandboxed RP2350 package
 every integer division, 64-bit multiply and float operation in an armv6m build
 is a supervisor call into a firmware helper; in the armv8m build it is an
 instruction. Measured on a Pico 2 at 150 MHz:
@@ -53,7 +66,7 @@ slice the board uses (below).
 ```cpp
 #include "rpc_app.h"
 
-RPC_APP_VER("greet", "1.0");
+RPC_APP_VER_FLAGS("greet", "1.1", RPC_APP_F_ON_DEMAND);
 
 static int greet_cmd(int argc, char **argv) {
     fw_printf("hello from the greet package (argc=%d)\n", argc);
@@ -67,10 +80,12 @@ extern "C" int app_main(int arg) {
 }
 ```
 
-- **`RPC_APP_VER(name, version)`** writes a header into the package: a magic
-  number, the ABI version it was built against, its name and its own version.
-  `pkg` reads the version from here, so it is the one place to bump it.
-  `RPC_APP(name)` is the same with version `"1.0"`.
+- **`RPC_APP_VER_FLAGS(name, version, flags)`** writes a header into the package:
+  a magic number, the ABI version it was built against, its name, its own version
+  and its flags. `pkg` reads the version from here, so it is the one place to bump
+  it. `RPC_APP_F_ON_DEMAND` means it is loaded only while its command runs (see
+  "Rules that are not obvious"). `RPC_APP_VER(name, version)` is the same with no
+  flags, and `RPC_APP(name)` with version `"1.0"`.
 - **`app_main`** runs once, when the package loads. It is where commands are
   registered and anything that must exist before the first command is set up.
 - **`rpc_register_command(name, help, fn)`** adds a shell command. The OS records
@@ -131,14 +146,17 @@ board takes its own processor's slice, else armv6m on an RP2350, else
 WebAssembly; it checks the slice against its hash and keeps nothing else.
 `tools/fatapp.py info x.app` lists the slices, `extract` takes one out.
 
-Two checks run on every build and fail it early rather than on a device:
+Checks run on every build and fail it early rather than on a device:
 
 - **Every symbol must resolve** against `api.cpp` (`tools_checkapp.py`). A call to
   something the OS does not export, or a declaration nothing defines, is a build
   error naming the symbol.
-- **No two files of one package may share a file-scope name** (`tools_checkuniq.py`).
-  Separate units make that legal on the device, but the host tests compile a
-  package into one unit, where it is a redefinition.
+- **It reaches the hardware only through the ABI** (`tools/pkgcheck.py`; "Checked
+  when it is built", below).
+- **No two files of one package may share a file-scope name** (`tools_checkuniq.py`,
+  in this tree, or with `pkgbuild.py --checkuniq`). Separate units make that legal
+  on the device, but the host tests compile a package into one unit, where it is a
+  redefinition.
 
 ## Getting it onto a device
 
@@ -154,17 +172,17 @@ rpc exec greet
 `pkg install` on the device and removes the copy. Given a fat package it sends
 only the slice the board runs, so that works with older firmware too.
 `tools/putfile.py` does only the sending, for a device to install from by hand
-(`pkg install greet.app`, which takes a fat package as well).
+(`sudo pkg install greet.app`, which takes a fat package as well).
 
 A build for the wrong processor is refused, not run: an armv8m build on an
 RP2040 is refused by the loader from its header ("built for another processor"),
 and firmware from before API 1.34 refuses any armv8m build as too new. Firmware
 from before fat packages refuses a fat file as "not an ELF file".
 
-A package published to a repository is installed by name instead (`pkg install
-greet` on the device, or `rpc install greet`, which downloads it on the PC so the
-device needs no network); `pkg update`, `pkg upgrade`, `pkg remove` and `pkg list`
-do what they say.
+A package published to a repository is installed by name instead (`sudo pkg
+install greet` on the device, or `rpc install greet`, which downloads it on the PC
+so the device needs no network); `pkg update`, `sudo pkg upgrade`, `sudo pkg remove`
+and `pkg list` do what they say.
 
 In the repository's index (format 3) a package is one entry: its `url`,
 `sha256` and `size` are the armv6m build (the one older firmware installs), and
@@ -217,9 +235,10 @@ anything but an append would point existing packages at the wrong function.
 | Buses | `fw_i2c_*`, `fw_spi_*`, `fw_uart_*` | |
 | PWM, PIO | `fw_pwm_*`, `fw_pio_*` and the instruction encoders | PIO state machines are claimed and released |
 | Power | `fw_power_sleep`, `fw_power_dormant`, `fw_power_source` | |
-| Network | `fw_net_*`, `fw_http_get`, `fw_http_download`, `fw_tcp_*` | verified HTTPS; TCP servers, and from 1.33 outbound TCP/TLS, UDP and a tunnel (below) |
-| Shell | `fw_shell_run`, `fw_shell_run_detached`, `fw_line_read` | runs with the logged-in user's rights; never asks for a password (see below) |
-| System | `fw_time_get`/`set`, `fw_random*`, `fw_sha256`, `fw_unique_id`, `fw_board`, `fw_heap_*`, `fw_reboot` | |
+| Network | `fw_net_*` (`fw_net_ping`, `fw_net_scan2` among them), `fw_http_get`, `fw_http_request` (1.28: any method, a body, headers, the final URL), `fw_http_download`, `fw_http_measure`, `fw_tcp_*` | verified HTTPS; TCP servers, and from 1.33 outbound TCP/TLS, UDP and a tunnel (above). The tunnel feature is not in the Pico W's standard image, where those calls fail |
+| Shell | `fw_shell_run`, `fw_shell_run_detached` and `fw_shell_done`, `fw_line_read`, `fw_progress` | runs with the logged-in user's rights; never asks for a password (see below) |
+| System | `fw_time_get`/`set`, `fw_random*`, `fw_sha256`, `fw_unique_id`, `fw_board`, `fw_heap_*`, `fw_clock_hz`, `fw_cpu_percent`, `fw_task_self`, `fw_task_list` (1.29), `fw_busy_wait_us`, `fw_power_min_sleep_ms`, `fw_reboot` | |
+| Add-on hardware | `fw_gpio_watch`/`events`, `fw_nfc_*` | pin-change events; the NFC reader where the image has the add-on drivers |
 | Status (1.37) | `fw_sys_info`, `fw_pkg_loaded`, `fw_key_get` | the version, image, user, counts of commands, accounts and recommended actions, the governor's base clock, the package cache and whether output is a terminal; the loaded packages; one key without taking the screen |
 
 The C runtime the compiler assumes is exported too: integer division, 64-bit
@@ -279,7 +298,7 @@ runs it; a system package costs filesystem instead, and RAM only while it runs.
 
 ## Full-screen apps: rpc_tui.h
 
-The `fw_tui_*` calls give a package text, boxes, fills and events. `include/rpc_tui.h`
+The `fw_tui_*` calls give a package text, boxes, fills and events. `os/include/rpc_tui.h`
 is the layer on top that every full-screen app otherwise writes for itself:
 
 | | |
@@ -302,7 +321,7 @@ the new size. Event handlers say what happened: `RT_NONE` (not this widget's),
 `RT_USED`, `RT_CHOSEN` (Enter, or a second click) or `RT_CANCEL` (Escape). The dialogs
 run their own loop and return the answer.
 
-`apps/tuidemo` is the worked example: a list with all of the dialogs on top of it, in
+`os/apps/tuidemo` is the worked example: a list with all of the dialogs on top of it, in
 about 150 lines. `os/host/rpctui_test.cpp` tests every widget against a pretend screen.
 
 ## The display (API 1.36)
@@ -311,6 +330,11 @@ A program draws a frame with `fw_fb_*` and hands it to `fw_display_show`. Which 
 shows it is not the program's business: a **display driver**, itself a package, has
 attached to the firmware and puts frames on its panel. A program written once works on
 whichever one is fitted. `display` at the prompt says what is attached.
+
+The display needs an image built with the `drivers` feature, which no standard image
+has: the release's `-drv` variant images do (`features available` lists them for the
+board). Without it `fw_display_info` returns 0 and a driver's `fw_display_attach`
+returns -2.
 
 ```c
 #define FW_DISPLAY_MONO_VLSB  1      // the fw_fb_* layout: a byte is 8 pixels down, page-major
@@ -347,7 +371,8 @@ typedef struct FwDisplayEvent {
     int      what, value;            // for a control: what and its value
 } FwDisplayEvent;
 
-int  fw_display_attach(const FwDisplayInfo *info); // 1: this task is the display; 0: one is attached; -1 bad info
+int  fw_display_attach(const FwDisplayInfo *info); // 1: this task is the display; 0: one is attached; -1 bad info;
+                                                   // -2: no display support in this image
 int  fw_display_wait(struct FwFrameBuf *into, FwDisplayEvent *ev, unsigned timeout_ms);
                                                    // 1: an event (a frame is copied into `into`); 0 timeout;
                                                    // -1: not the attached driver, or the task is stopping
@@ -356,32 +381,22 @@ void fw_display_detach(void);
 
 One call to wait on, frames and controls alike, so a driver is a loop. A driver whose
 task ends is detached by the firmware. `oled` in the package repository is the first:
-SSD1306, SSD1309 and SH1106 over I2C, with the start-up sequences Nova D1 proved on glass.
+SSD1306, SSD1309 and SH1106 over I2C.
 
 ## Drivers (API 1.36)
 
 A **driver** is a package that puts a kind of device at the OS's service, so programs
-use the device without carrying code for it. Its header says so:
+use it without carrying code for it. Its header says so:
 
 ```c
 RPC_APP_VER_FLAGS("oled", "1.0", RPC_APP_F_DRIVER | RPC_APP_DRIVER_CLASS(RPC_DRIVER_DISPLAY));
 ```
 
-- **Bits:** `RPC_APP_F_DRIVER` is flag bit 24 and the class is bits 20-23, clear of
-  `RPC_APP_HEAP_KB` (8-15), the build target (16-19) and the low flags.
-- **Classes:** `RPC_DRIVER_DISPLAY` (the display above), `_SENSOR`, `_INPUT`, `_RADIO`,
-  `_STORAGE`. Only the display has a hub in the firmware so far; the others are named so a
-  driver can say what it is. Firmware before 1.36 ignores the bits.
-- **Its command** has the package's name and takes `start [key=value ...]` and `stop`.
-  `driver use <class> <name> [key=value ...]` runs `<name> start ...` at once and at every
-  boot; `driver use <class> none` and `driver remove` run `<name> stop`. Options are
-  `key=value` words only.
-- **It runs a task** and stays loaded while the task runs, as `oled` does. A driver never
-  calls into another package: programs reach it through the firmware's hub.
-- **In the repository** a driver's entry has `"kind": "driver"` and `"class": "display"`,
-  which `driver list` reads.
-
-docs/DRIVERS.md has the design, and plug and play: `driver scan` and the `pnp` package.
+It registers a command with its own name that takes `start [key=value ...]` and `stop`,
+runs a task and stays loaded while the task runs, and never calls into another package:
+programs reach it through the firmware's hub for its class (only the display has one
+so far). docs/DRIVERS.md has the rest: the classes and flag bits, `driver use`, the
+repository entry, and plug and play (`driver scan` and the `pnp` package).
 
 ## Rules that are not obvious
 
@@ -449,8 +464,9 @@ with it, and so does every task it spawns. Firmware from before sudo takes the
 word `sudo` from an admin as it always did, so putting it in front works on both.
 The file calls follow the same rule for `/os` and `/etc`: they fail for an admin's
 package unless it runs with sudo. `fw_mkdir` is checked like the rest. `fw_reg_set`
-of the settings that decide who gets in (`System.Autonomous`, `SSH.*`, `Alias.*`,
-`System.SafeBoot*`, `Pkg.Repos`) needs sudo too.
+of the settings that decide who gets in or what runs (the `reg` row in
+PERMISSIONS.md: `System.Autonomous`, `SSH.*`, `Alias.*`, `Pkg.Repos` and the rest)
+needs sudo too.
 
 **A failed call is an answer.** File, network and bus calls return negative or
 zero on failure. A package that ignores them behaves strangely rather than
@@ -464,7 +480,7 @@ data (executable, read-only), its data and bss (writable, never executable), its
 call veneers, its own stack, and its own heap block. Everything else, including
 the OS, the peripherals and flash, is out of reach, so hardware is only ever
 touched through `fw_*` calls. A package that faults costs the command it was
-running, not the device. `UNPRIV-DESIGN.md` has the reasoning.
+running, not the device. `os/UNPRIV-DESIGN.md` has the reasoning.
 
 On **RP2040** boards (Pico, Pico W) the memory protection unit is too coarse for
 that layout, so packages run privileged with stack guards only. The armv6m build
@@ -516,7 +532,7 @@ The guidelines that follow from it:
   on time uses a task (`fw_task_spawn`) and `fw_task_sleep_ms`.
 - **No function pointers made from numbers.** Calls go through the ABI or the
   package's own functions.
-- `./build.sh`, or `tools/pkgcheck.py build/apps/<name>.app` on its own, says what it
+- `./build.sh`, or `tools/pkgcheck.py os/build_<board>/apps/<name>.app` on its own, says what it
   found and where (`function+offset`, for `arm-none-eabi-objdump -d`).
 
 **What it cannot do.** No check of native code can prove it never writes outside its
@@ -535,8 +551,9 @@ findings still printed.
 
 By default a package is copied whole into RAM when it loads. A large package can
 opt in to running from flash instead (`rpc_add_app(name PIC)`), where only its
-writable half and a small table stay in RAM, but there is **one flash slot per
-board** and the first package to take it keeps it.
+writable half and a small table stay in RAM, but there is **one flash slot** on a
+Pico 2 or Pico 2 W (none on the RP2040 boards) and the first package to take it
+keeps it.
 
 Installing needs the package's working set in a single block of memory, and a
 booted board's largest free block is about 89 KB. `os/host/realapp_test.cpp`
@@ -634,7 +651,7 @@ wasm-sdk/rust/build.sh path/to/crate -o hello-rs.wasm
 
 ```
 rpc install hello.wasm           from a computer
-pkg install hello.wasm           on the board (sudo), from a file there
+sudo pkg install hello.wasm      on the board, from a file there
 hello one two                    it is a command now
 wasm run -v /home/me/hello.wasm  run one without installing it, with its numbers
 wasm check|info|list
@@ -693,7 +710,7 @@ on a Pico and a Pico 2 W alike; the full-screen Rust example needs about 26 KB.
   runs. At the console a Pico had room for it and 40 KB for the app.
 - **Pico 2, Pico 2 W (RP2350)**: the package runs sandboxed, and its heap is the
   arena its header asks for (`RPC_APP_HEAP_KB(72)`, below). A Pico 2 has over
-  300 KB free (`meminfo`; no app has been run on one yet). A Pico 2 W with Wi-Fi, Bluetooth, Nova D1 and twenty packages ran every
+  300 KB free (`meminfo`; no app has been run on one yet). A Pico 2 W with Wi-Fi, Bluetooth, another package in its flash slot and twenty packages ran every
   example at the console, the full-screen one included, with little to spare:
   an app much bigger than those may not start there.
 - **Pico W**: not enough. Its heap is 93 KB; with nothing running, 43 KB of it was
@@ -729,9 +746,8 @@ what it printed and its memory peak.
   an I2S DAC and PWM can drive a simple speaker, both through calls that exist;
   Bluetooth speakers are reachable through the `btaudio` command with
   `fw_shell_run`. A dedicated audio-out call would be a new ABI addition.
-- **Networking** is a client for HTTP(S) and a TCP server. Outbound TCP, UDP and
-  HTTP methods other than GET do not exist yet.
 - **USB HID and Bluetooth GATT** are not reachable from a package.
 
 A package that needs one of these needs an ABI addition first. Additions go at
-the end of the table in `api.cpp`, with a minor bump and a line in `CHANGELOG.md`.
+the end of the table in `api.cpp` and of `os/abi_symbols.txt` (which
+`tools/check-abi-order.py` checks), with a minor bump and a line in `CHANGELOG.md`.

@@ -6,7 +6,8 @@ https://github.com/bytecodealliance/wasm-micro-runtime. Apache License 2.0 with
 the LLVM exception: `LICENSE`, and `ATTRIBUTIONS.md` for the parts that came from
 elsewhere (the math library is FreeBSD's msun: `core/shared/platform/common/math/COPYRIGHT`).
 
-It is the interpreter behind the `wasm` package (`os/apps/wasm`). Only what that
+It is the interpreter behind the `wasm` package (`os/apps/wasm`), and the ESP32-S3
+firmware compiles the same sources in (`os/esp32/wasm_builtin.cpp`). Only what that
 build compiles is here: the classic interpreter, its loader and runtime, the
 common runtime, the memory allocator, the utilities it uses and the math library,
 plus the headers those include. No AOT, JIT, fast interpreter, WASI or thread

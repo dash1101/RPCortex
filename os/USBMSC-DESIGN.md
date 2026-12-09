@@ -3,6 +3,18 @@
 The reasoning behind `usbmsc.cpp` and the `download` command, written before
 them and kept because most of it is about traps that do not announce themselves.
 
+**Where it stands.** The first half of this file describes a FAT view synthesised
+over littlefs, which was built, shipped and abandoned. What runs now is "The
+rewrite" (the second half): `download` opens a real FAT12 volume in a region of
+flash outside littlefs, copies `/usb` onto it, and copies back what the computer
+left there when a key is pressed. The drive exists only while `download` runs.
+The region is the update staging area: on the Pico and Pico W the staging slot,
+and on the Pico 2 and Pico 2 W the idle A/B partition, so a `download` there
+writes over the firmware kept for `update rollback` (which then refuses to switch
+back to it). The USB product ID, 0x0011, is a locally chosen value in Raspberry
+Pi's vendor space, as every Pico-based firmware uses for development; a shipping
+product wants an allocation of its own (`os/usb_descriptors.c`).
+
 ## The goal
 
 Plug the device in and have a drive appear, so getting a file onto it is a drag
@@ -356,12 +368,14 @@ because the region is not littlefs, the MSC path never takes the filesystem
 lock, which removes the deadlock by construction rather than by care.
 
 The cost is real and worth stating: the host sees a transfer area, not the
-device's filesystem. Moving a file between them is `usb get` or `usb put`.
+device's filesystem. Moving a file between them was `usb get` or `usb put`; it is
+now `download` itself, which copies `/usb` out and back (the last section).
 
 ## The details that decided the shape
 
-- **The region is the firmware staging slot.** It is the only megabyte on the
-  chip not already spoken for, and using it means littlefs does not move —
+- **The region is the firmware staging slot** (the idle A/B partition on the
+  RP2350 boards, sized per board, since those went to partitions). It was the only
+  megabyte on the chip not already spoken for, and using it means littlefs does not move —
   which matters because moving where the filesystem starts costs every existing
   device its files. The price is that staging an update overwrites the area, so
   `update` gives it up deliberately and says so rather than letting a firmware

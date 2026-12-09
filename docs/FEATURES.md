@@ -19,6 +19,34 @@ Both appear in one list, with their measured cost.
 
 ---
 
+## Building an image with other features
+
+Every board's standard image has everything that board has room for. `build.sh` can
+leave features out (for more RAM) or add ones the standard image skips:
+
+```
+./build.sh --features                  every feature, and what it costs on each board
+./build.sh pico_w --without wifi       a Pico W with no radio at all
+./build.sh pico_w --with btclassic --without sd    Classic beside SSH, in microSD's room
+./build.sh pico --with tabs --without sd
+tools/buildconf.py                     asks which board and which features, then builds it
+```
+
+The features are `wifi` (and everything that needs the network: Bluetooth and SSH
+run on the same radio), `bluetooth` (LE), `btclassic`, `btaudio`, `ssh`, `tunnel`
+(networking for packages, which `tailnet` needs), `sd`, `peripherals` (the NFC,
+iButton, sub-GHz and LoRa drivers), `tabs`, `drivers` (`driver` and `display`) and
+`devpkgs` (the test packages). Leaving one out takes its code out of the image; its
+commands stay behind to explain (`wifi` on an image without Wi-Fi says "This image was
+built without Wi-Fi."), and `ver` lists what the image has.
+
+A custom image is named for how it differs, like `rpcortex-v2-pico_w-nobt.uf2`, and the
+release tool refuses to publish one. The flash layout stays the same, so a board can go from
+a standard image to a custom one and back without losing its files. `update install`
+always brings back the standard image.
+
+---
+
 ## 1. What can become a module, and what must stay compiled in
 
 A package runs as its own code, loaded at run time, on its own task or inside the
@@ -39,7 +67,7 @@ switch, and without static state other firmware reaches into.
 | Package networking (`tunnel`) | Stays compiled in | It *is* ABI (`fw_udp_*`, `fw_tun_*`, outbound `fw_tcp_connect`) wired into lwIP's callbacks and its netif list. 4 KB. |
 | SSH server and client | Stays compiled in | Runs inside lwIP's receive callbacks, on top of mbedTLS and the SSH core, and its sessions are shell tasks with their own terminals. 31 to 34 KB. A package cannot own lwIP callbacks or create login sessions. |
 | microSD | Stays compiled in, for now | The card is a filesystem root the firmware mounts (`/sd`), read by `ls`, `cp` and packages. As a `storage` driver (DRIVERS.md) it needs the mount to become a hub first: v2.1. 12 to 14 KB. |
-| Add-on drivers (`peripherals`: NFC, iButton, sub-GHz, LoRa) | Candidates for driver packages | Plain SPI, I2C and 1-Wire code. Nova D1 calls `fw_nfc_*`, so NFC moves when Nova D1 does. 14 to 15 KB. |
+| Add-on drivers (`peripherals`: NFC, iButton, sub-GHz, LoRa) | Candidates for driver packages | Plain SPI, I2C and 1-Wire code. Packages call `fw_nfc_*` directly (Nova D1 does, in v2.1), so NFC moves when they can use a driver instead. 14 to 15 KB. |
 | Wi-Fi (cyw43 driver, lwIP, mbedTLS) | Stays compiled in | The radio driver runs from an interrupt and a background worker on the core that started it; lwIP's timers and pools are static and shared by every network user; mbedTLS's verified roots are a table in flash. 516 KB of flash and 99 KB of RAM on a Pico 2 W. |
 | Bluetooth (btstack) | Stays compiled in | Its run loop is driven by the cyw43 interrupt path and keeps static state (the HCI transport, the key store in RAM: core/btbank.c). 138 KB and 19 KB of RAM on a Pico 2 W. |
 
@@ -209,7 +237,8 @@ So a release publishes:
    actually ask for, each listed in its board's own `images-<board>.json` (signed like
    `latest.json`, with copies under `stable/` for a milestone). `LATEST_VARIANTS` names
    the few also kept in `latest.json` for firmware from before the per-board lists
-   (today `pico_w-btc-nosd`). A variant only in its board's list is committed as its
+   and for the RP2040 boards, which do not read their own list (today `pico_w`
+   `btc-nosd` and `nobt`, and `pico` `nosd-drv`). A variant only in its board's list is committed as its
    `.bin`; its `.uf2` goes on the GitHub release only. `release.py` refuses a release
    whose `latest.json` would exceed 4095 bytes or whose board list would exceed 8191.
 3. **Everything else is built for the board that wants it**, on a computer. The device
@@ -221,12 +250,12 @@ So a release publishes:
    that needs no new infrastructure: about 30 s of build per request after the SDK cache
    is warm.
 
-The variants worth publishing, from the measurements (each still has to fit when it is
-built at release time; `release.py` checks):
+The variants worth publishing, from the measurements, and all six published (each still
+has to fit when it is built at release time; `release.py` checks):
 
 | Board | Variant | What it is for | Cost |
 |---|---|---|---|
-| pico_w | `btc-nosd` (published) | Bluetooth Classic scans beside SSH | Classic +15 KB, microSD -14 KB |
+| pico_w | `btc-nosd` | Bluetooth Classic scans beside SSH | Classic +15 KB, microSD -14 KB |
 | pico_w | `nobt` | 14 KB more heap on a 96 KB-heap board, for packages and TLS | -87 KB flash |
 | pico2_w | `nobt` | a Wi-Fi-only board with 19 KB more RAM | -138 KB flash |
 | pico | `nosd-drv` | the display hub and drivers on a Pico | drivers +8 KB, microSD -14 KB |
@@ -236,8 +265,9 @@ built at release time; `release.py` checks):
 Each is a few seconds of `features add` for a person, and a few megabytes and about
 30 seconds for a release. Measured in a dry run of `release.py cut`: the images committed
 per release go from 11.0 MB to 13.0 MB (the three new variants' `.bin` files only), and the
-GitHub release carries 17.1 MB (every image as `.bin` and `.uf2`). `latest.json` keeps its
-five entries; `images-pico_w.json` has three images, `images-pico.json` two.
+GitHub release carries 17.1 MB (every image as `.bin` and `.uf2`). `latest.json` has seven
+entries (the four standard images and the three above); `images-pico_w.json` has three
+images, `images-pico.json` two.
 
 What this work costs in each standard image's slot, measured with the multiarch and
 autoswap work under it (slot left without this work, then with it, as `build.sh` reports
@@ -251,8 +281,7 @@ it):
 | Pico 2 W | 11.7 KB | 3.2 KB | the same, about 8.5 KB |
 
 The `drivers` feature (the display hub, `display`, `driver`, 8 KB) is in no standard
-image: nothing published uses the hub until Nova D1 moves onto it, and with it the Pico 2 W
-image was 4.5 KB over its partition. A release publishes it as `pico2_w-nobta-drv` and `pico2-noperiph-drv`: beside everything else it is over the Pico 2 W's partition and leaves the Pico 2 under 1 KB.
+image: with it the Pico 2 W image was 4.5 KB over its partition. A release publishes it as `pico2_w-nobta-drv` and `pico2-noperiph-drv`: beside everything else it is over the Pico 2 W's partition and leaves the Pico 2 under 1 KB.
 
 The 8 KB the RP2040 boards should keep free is not reachable by this work alone: without it
 the Pico has 6.1 KB and the Pico W 4.5 KB. Getting there takes moving something of about
@@ -264,17 +293,17 @@ feature an RP2350-only one, as the image switching is here.
 ## 5. What the device shows
 
 ```
-> features                       (a Pico 2 running the image without tabs, build 903)
-  Image notabs (pico2). Each feature's cost here:
+> features                       (a Pico 2 running the image without tabs; the shape as of
+                                  v2.0.971, the figures from build 903)
+  Image notabs (pico2). Each feature's cost:
                       flash    RAM
   sd           in     13 KB   2 KB  microSD
   peripherals  in     15 KB      -  Add-on drivers
   tabs         out    19 KB      -  Tabs
   drivers      in      8 KB   2 KB  Drivers
   devpkgs      out        -      -  Development packages (too big here)
-  scan         out     6 KB   4 KB  Hardware scan (module; RAM while it runs)
-  Measured at build 894 (e1b89b00); Wi-Fi's figure includes what needs it.
-  'sudo features add|remove <name>', 'features available'.
+  scan         out     6 KB   4 KB  Hardware scan (module)
+  Measured at build 894 (e1b89b00); a figure includes what needs it.
 ```
 
 - **Flash** is what the feature costs in this board's image: for one the standard image
@@ -287,8 +316,9 @@ feature an RP2350-only one, as the image switching is here.
   does not, and the published combinations) and records them in
   `tools/feature-sizes.json`. Every build writes its board's rows into the firmware, with
   the build they were measured at. They describe that build, not the running one: an
-  image cannot contain its own measurement. `measure` takes about fifteen minutes cold.
-- For a module, flash is the package file and RAM is what it takes while it runs.
+  image cannot contain its own measurement. `measure` takes about half an hour cold.
+- For a module, flash is the package file and RAM is what it takes while it runs. The
+  system packages (`top`, `fetch`, `settings`) are listed as modules on every board.
 - `features available` lists what the release offers this board: each image with what it
   adds (`+`) and leaves out (`-`) against the running one, and the modules.
 - The ESP32-S3 gets the same list, measured against its own 3.9 MB app partition. Its

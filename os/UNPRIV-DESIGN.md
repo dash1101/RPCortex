@@ -13,7 +13,9 @@ the whole file compiles to nothing and packages run privileged.
 - The loader lays an app out in two halves (`image`/`text_size` read-only,
   `data`/`data_size` writable) and a veneer pool, all 32-byte aligned and padded.
 - Regions 1-3 are text/data/veneers. Region 0 is the ARMv6-M stack guard only;
-  on ARMv8-M it is free because MSPLIM does that job. **Free: 0, 4, 5, 6, 7.**
+  on ARMv8-M it is free because MSPLIM does that job. **Free: 0, 4, 5, 6, 7** when
+  this was written; 4 and 5 are now the package's stack and heap
+  (`core/mpu.h`), leaving 6 and 7.
 - `excframe.cpp` already holds the frame arithmetic as host-testable code.
 
 ## Scope
@@ -42,7 +44,8 @@ addresses into privileged firmware. A package that can write that stack can
 direct the OS anywhere, so unprivileged mode while sharing it is not weaker
 isolation, it is none.
 
-So a shim, `app_call_unpriv(fn, arg, stack_top, ret_gate)`:
+So a shim, `app_call_unpriv(fn, arg, stack_top, ret_gate)` (as designed; as built
+it also takes the exit and entry gates, the stack guard and the PIC base, `sandbox.h`):
 
 ```
 push  {r4-r11, lr}          on the SHELL stack
@@ -66,10 +69,14 @@ directions are deliberately asymmetric:
 **In — one `SVC`.** The veneer becomes:
 
 ```
-+0  f8df c004   ldr.w ip, [pc, #4]    ; -> the word at +8
++0  f8df c008   ldr.w ip, [pc, #8]    ; -> the word at +12
 +4  df00        svc  #0
-+8  .word index                        ; into the ABI table
++6  e7fe        b .                    ; never reached
++8  be00        bkpt                   ; padding
++12 .word index                        ; into the ABI table
 ```
+
+(As the loader writes it, `loader.cpp`; the first design had the word at +8.)
 
 The handler reads the stacked r12, bounds-checks it, and rewrites the stacked
 PC to `kSymbols[index].addr` and the stacked LR to `syscall_return`, having
@@ -148,18 +155,17 @@ use the `TT` instruction in the end. The second is still open.*
 ## What is left, after the mechanism was built
 
 **Measure the supervisor call.** Nothing above the mechanism should be designed
-until the round trip has been timed on a board. `bench` is the vehicle: it is a
-package, it is already timed, and it now runs sandboxed on RP2350 and privileged
-on RP2040 — so running it on both is the measurement, and it needs no new code.
+until the round trip has been timed on a board. The `probe` package measures it
+(`os/apps/probe`); `bench` runs sandboxed on RP2350 and privileged on RP2040, so
+running it on both shows the cost in whole programs.
 `calc` is the second half of it, because every `double` operation is an
 `__aeabi_*` and every one of those is now a supervisor call.
 
-**Two allocations per call into package code.** `app_run` and `app_run_owner`
-take a 3 KB stack and a 2 KB arena from the heap for the duration and give them
-back after. That is churn on a device where fragmentation is a documented
-hard-stop, and `gpio list` now does it every time. Worth measuring with
-`meminfo` after a few dozen package commands, and worth holding the pair per
-task rather than per call if it shows.
+**Two allocations per call into package code** (done). They were a 3 KB stack
+and a 2 KB arena taken and given back around every call: churn on a device where
+fragmentation is a documented hard stop. Now the stack (3 KB plus an 8 KB reserve
+for the firmware's own calls) and the 12 KB arena are held per task, in a pool of
+four (`SANDBOX_POOL` in `shell/apps.cpp`), and the arena is reset between calls.
 
 **Pointer checking at the ABI boundary.** Written here as the last hole and
 closed since — the section below is what went in, and what it still does not

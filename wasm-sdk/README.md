@@ -1,7 +1,9 @@
 # WebAssembly apps for RPCortex
 
-An app built here is one `.wasm` file that runs on every board RPCortex v2
-supports, through the `wasm` package. PACKAGES.md, "WebAssembly apps", is the
+An app built here is one `.wasm` file that runs the same on every board with the
+WebAssembly runtime: the Pico, Pico 2 and Pico 2 W through the `wasm` package
+(`sudo pkg install wasm`), and the ESP32-S3, whose firmware has it built in. The
+Pico W has too little memory for it. An installed app is at most 32 KB. PACKAGES.md, "WebAssembly apps", is the
 reference: what an app can call, how much memory it gets, and how it is
 installed. This directory is the part a developer copies from.
 
@@ -33,7 +35,7 @@ Then:
 wasm-sdk/c/build.sh wasm-sdk/c/examples/hello.c -o hello.wasm
 wasm-sdk/rust/build.sh wasm-sdk/rust/examples/hello -o hello-rs.wasm
 tools/wasmcheck.py hello.wasm            what the package index checks
-rpc install hello.wasm                   or copy it over and: pkg install hello.wasm
+rpc install hello.wasm                   or copy it over and: sudo pkg install hello.wasm
 hello
 ```
 

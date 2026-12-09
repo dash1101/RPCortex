@@ -1,17 +1,20 @@
-# Where this design stands, and where it should go
+# How RPCortex v2 is built, and why
 
-Written after a run of reliability bugs that all traced to one change. It was a
-plan rather than a rewrite: the scheduler worked, the host suites were green,
-and the failure mode of "step back and rethink" at that point would have been
-churning the parts that were already right.
+This began as a plan, written after a run of reliability bugs that all traced to
+one change, and most of it has since been built. "The shape now" is the summary of
+the system as it is. The sections after it are kept in the order they were written,
+with what landed marked as it landed, because the reasoning explains the shape of
+the code, and the post-mortems at the end are the only record of bugs that cost
+days each.
 
-Most of the plan has since been built. The sections below are kept in the order
-they were written, with what landed marked as it landed, because the reasoning
-is what explains the shape of the code — and because the post-mortems at the end
-are the only record of bugs that cost days each. **The Order** near the bottom is
-the quickest way to see what is left.
+| Section | What it is now |
+|---|---|
+| The shape now | the current design, in brief |
+| What should not be re-litigated, The heap, One package, many devices, Networking and the one-owner rule, The TCP window has to be bigger than a TLS record, Console input has one reader | reference: still how the code works |
+| The three things worth doing, What other systems do, The package fetcher, The TUI layer, Converting v1's packages, The order | the plan, now built; kept for the reasoning |
+| What the last five bugs actually were, What the restriction was, The concurrency faults | post-mortems |
 
-## The shape now (v2.0.709)
+## The shape now (v2.0)
 
 What a reader new to the code needs first; the sections after it are the history
 of how it got here.
@@ -39,7 +42,11 @@ of how it got here.
   without Wi-Fi, and W boards not on Wi-Fi, go online through the computer (the
   bridge), which checks them itself. `network off` stops every one of these ways
   out at once.
-- **Proof comes in three layers:** 104 host suites (`os/host/run_all.sh`), the
+- **The ESP32-S3 shares all of it but the platform layer** (`os/esp32/`, ESP32.md):
+  the shell, files, accounts, link mode, Wi-Fi, HTTPS with every root and SSH run
+  unchanged on ESP-IDF. Its OS tasks take turns on one core with no preemption and
+  no memory protection yet, and it runs WebAssembly apps but no native packages.
+- **Proof comes in three layers:** about 135 host suites (`os/host/run_all.sh`), the
   `selftest` package and `tools/pretest.py` on every attached board before a
   release, and the soak (`tools/soak.py`) for what only shows over days.
 
@@ -131,8 +138,11 @@ Pico and Pico W keep more than the headline suggests:
 - **Stack guards run.** There is no MSPLIM, so `mpu_rp2.cpp` spends protection
   region 0 on a 32-byte no-access block at the bottom of every stack. It catches
   the write rather than the stack pointer crossing a line.
-- **Flash slots, staging and rollback run.** `RPC_FW_RESERVE` is 768 KB here
-  against 1024 KB on RP2350 — smaller, not absent.
+- **Rollback runs; flash slots do not.** Packages are always copied into RAM
+  (`RPC_PKG_SLOT_COUNT` is 0 on both RP2040 boards), and the Pico W, whose 384 KB
+  filesystem cannot hold an image, is updated by flashing a `.uf2` rather than over
+  the air (`RPC_OTA_IMAGES=0`). The reserves per board are in `os/CMakeLists.txt`
+  (`RPC_FW_RESERVE`).
 
 What is missing, and what each absence costs:
 
@@ -304,7 +314,8 @@ Not everything worth copying is worth copying at this size.
   RTOSes because it is the only correct way to switch out of an interrupt.
 - *A supervisor that restarts a failed service rather than the machine* —
   systemd's actual useful idea, and it fits `service` exactly once a task can be
-  killed reliably.
+  killed reliably. *Landed: `shell/jobs.cpp` restarts a failed service with a
+  backoff, up to `SVC_MAX_RESTARTS`.*
 - *A crash report written before anything else runs* — how a kernel oops survives
   to be read.
 
@@ -349,18 +360,18 @@ the shell, which is how a multi-pass hunt starts.
    possible split.*
 2. **TCP transport over plain `http://`** — `http_get(url, sink, ctx)` streaming
    into a callback, proven against a local server before TLS is involved.
-3. **TLS** — `altcp_tls` and mbedtls. `pico_mbedtls` is in the SDK, and flash is
-   not the constraint: the image is 506 KB against a 1 MB reserve.
+3. **TLS** — `altcp_tls` and mbedtls. `pico_mbedtls` is in the SDK, and flash was
+   not the constraint then (506 KB against a 1 MB reserve; it is now).
 4. **Wire up** `pkg install <name>`, `search`, `info`, `upgrade`.
 
 Three decisions that belong at the start rather than the middle:
 
 - **Stream, never buffer.** A `.pkg` is 5 KB for the small ones and much larger
-  for a suite like Nova D1. Bytes go to a temp file as they arrive, get verified,
+  for a suite of tools. Bytes go to a temp file as they arrive, get verified,
   and are installed only then. This constrains the client's API shape, which is
   why it is settled at stage 2 and not discovered at stage 4.
-- **TLS buffers are statically reserved.** ~32 KB of the ~426 KB free, claimed at
-  boot. There is no collector here so v1's fragmentation failure cannot recur in
+- **TLS buffers were to be statically reserved** (the plan; they are heap blocks
+  now, "The heap" says how). ~32 KB of the ~426 KB then free, claimed at boot. There is no collector here so v1's fragmentation failure cannot recur in
   the same form, but a 32 KB allocation at hour two of an uptime is still the one
   most likely to fail, and a package manager that works only on a fresh boot is
   worse than one that costs 32 KB.
@@ -405,9 +416,9 @@ editor, it is that the fifth app costs almost nothing to write.
 
 ## One package, many devices
 
-The target list is `pico`, `pico w`, `pico 2`, `pico 2 w`, Pico Plus 2 W,
-ESP32-S3, ESP32-C5, ESP32 — and a package author should build once, not eight
-times. That goal is right, and the obvious reading of it is impossible, so the
+The boards are the Pico, Pico W, Pico 2, Pico 2 W and ESP32-S3, with more to come
+(a Pico Plus 2 W, the ESP32-C5, the original ESP32), and a package author should
+build once, not once per board. That goal is right, and the obvious reading of it is impossible, so the
 distinction matters.
 
 **Three instruction sets, not one.** RP2040 is ARM Cortex-M0+ (ARMv6-M). RP2350
@@ -419,14 +430,17 @@ What *is* achievable is that a developer runs one build command, publishes one
 file, and a user runs one `pkg install`. That is what "one build" has to mean
 here, and it is worth designing for now while the format is young.
 
-**Fat packages.** One `.app` containing several architecture slices, the way a
+**Fat packages** (*landed*: `core/fatapp.*`, `tools/fatapp.py`, PACKAGES.md "Building").
+One `.app` containing several architecture slices, the way a
 universal binary works. A small directory at the front lists each slice's
 architecture and offset; the loader maps the one that matches and ignores the
 rest. Consequences:
 
 - the author builds once (a script drives the per-arch compilers) and publishes
   one artifact
-- `index.json` keeps one entry per package rather than one per board
+- `index.json` keeps one entry per package rather than one per board (as built, the
+  repository serves one thin build per architecture from that entry, and the fat
+  file is for handing a package to somebody directly)
 - the sizes are trivial at this scale — `greet.app` is 1732 bytes, so five
   slices is still under 10 KB
 - an installer may drop the slices it will never need, so the device stores one
@@ -437,8 +451,8 @@ which is the same property that makes it portable to Xtensa. The parts that do
 not move are the context switch, storage and the network layer, and those live
 in the OS rather than in packages — so a package author never meets them.
 
-**Locking a package to one board stays legitimate.** Nova D1 targets specific
-hardware and pins; a package that declares one architecture and one board is
+**Locking a package to one board stays legitimate.** A package for one device
+(Nova D1, in v2.1) targets specific hardware and pins; a package that declares one architecture and one board is
 being honest, not lazy. The index already carries `arch`, and refusing to
 install where it cannot run is better than faulting later. Compatibility is a
 default to make easy, not a rule to enforce.
@@ -453,8 +467,8 @@ so it suits tools and small apps rather than drivers; native packages stay for
 what needs speed or the whole ABI. The runtime is WAMR's classic interpreter,
 measured against wasm3 before it was chosen (smaller code, whole-module
 validation at load, no C recursion per wasm call, memory shrunk to what a module
-uses). It compiles for the ESP32-S3 (82 KB of Xtensa code), where it will have to
-be built into the firmware until packages load there.
+uses). On the ESP32-S3 it is built into the firmware (82 KB of Xtensa code,
+`os/esp32/wasm_builtin.cpp`), since packages do not load there yet.
 
 **The ABI is the other half, and it already exists.** `RpcAppHeader` carries the
 API major and minor a package was built against, and the exported services are a
@@ -471,15 +485,15 @@ specified by working code, so porting is transcription rather than design.
 Worth doing in rough order of use: `calc`, `i2cscan`, `gpio`, `dht`, `httpd`,
 `fileexp`, `sysmon`, `speedtest`, `backup`, `ask`. Several become smaller as
 `.app` files than they were as Python, because the shell already provides the
-formatting and argument handling each one hand-rolled. Most of that list is
-done; `fileexp`, `sysmon`, `backup` and `ask` are not. Three others never needed
+formatting and argument handling each one hand-rolled. All of that list is
+ported. Three others never needed
 porting — the editor, `ntp` and `picofetch` are firmware commands here.
 
 Nova D1 was explicitly out of scope until the OS was otherwise shipping: a suite
 rather than a package, targeting one board, and the piece most likely to want
 ABI additions. It went ahead anyway, and the second half of that prediction was
 right — the ABI grew the registry calls, `fw_storage_roots`, `fw_shell_run` and
-the power reading to carry it. It is `novad1` in the v2 index.
+the power reading to carry it. It is `novad1` in the v2 index, and ships with v2.1.
 
 ## Networking, and the one-owner rule
 
@@ -578,15 +592,17 @@ in the layer being fixed.
    `inputstat`, `regreset`, `pkgdisable`, `pkgenable`, all in `shell/diag.cpp`
 6. ~~The TUI layer, then `edit` and `settings` on top of it~~
 7. ~~`.rps` scripting, matching v1's semantics~~
-8. **Service supervision** — restart a failed service instead of leaving it
-   dead. `service` starts them and lists them; nothing brings one back
+8. ~~Service supervision~~ — `shell/jobs.cpp` restarts a failed service, with a
+   backoff
 9. ~~Automatic crash-log-to-flash~~ — `/os/crash.log`, written at boot after a
    bad shutdown; unconfirmed on a board
-10. **The ESP32-S3 port** — `core/` moves unchanged; the context switch, storage
-    and network layers do not. ESP32.md has the board, the layer-by-layer plan and
-    the order of work. Started: the shell, files, accounts, Wi-Fi, TLS and SSH run on
-    the board (`os/esp32/`); tasks are FreeRTOS tasks passing one turn between
-    them, and the network layer runs unchanged on ESP-IDF's radio and lwIP
+10. **The ESP32-S3 port**, a v2.0 board — `core/` moves unchanged; the context
+    switch, storage and network layers do not. ESP32.md has the board, the
+    layer-by-layer plan and the order of work. Running: the shell, files, accounts,
+    Wi-Fi, TLS, SSH and WebAssembly apps (`os/esp32/`); tasks are FreeRTOS tasks
+    passing one turn between them, and the network layer runs unchanged on
+    ESP-IDF's radio and lwIP. Still to come: native packages, Bluetooth, updates
+    over the air, preemption and protection
 
 Preemption sat directly behind the fetcher rather than after it in spirit only:
 a runaway package was a reboot, and that stops being a rare annoyance the moment

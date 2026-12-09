@@ -2,19 +2,30 @@
 
 How a program on a computer drives an RPCortex v2 device over its serial console:
 run a command and get its output and exit status back, send a file, fetch a file,
-list a directory. It is what [RPCortex Studio](https://github.com/dash1101/rpcortex-studio) (`rpc`, `rpc tui`, the desktop app and the browser tool in its `web/`)
-(the browser tool) speak.
+list a directory. It is what [RPCortex Studio](https://github.com/dash1101/rpcortex-studio)
+speaks: `rpc`, `rpc tui`, the desktop app, and the browser tool in its `web/`.
 
 The console is built for a person: a line editor that echoes and repaints, colour,
 prompts, suggestions. A program reading that has to guess where a command's output
 starts and ends. Link mode is the same console with all of that switched off and
 every answer framed, so nothing has to be guessed.
 
-Protocol version: **3**. Version 2 added `AUTH` and the `sudo` error, for firmware
-where installing a package or changing `/os` or `/etc` needs sudo (PERMISSIONS.md).
-Version 3 added the network bridge (below): a board with no network of its own asks
-the host to fetch a URL for it. A host reads `proto` from `HELLO` and does not send
-`AUTH` to a device that says 1, or `BRIDGE` to one that says less than 3.
+In short: send `0x03`, then `link` at the shell prompt; read the `HELLO` frame;
+send one request per line (`EXEC`, `PUT`, `GET`, `LS`, `STAT`) and read frames until
+its `OK` or `ERR`; send `BYE` to get the prompt back.
+
+Protocol version: **4**. A host reads `proto` from `HELLO` and sends only what that
+version has:
+
+| proto | Added |
+|---|---|
+| 1 | `HELLO`, `PING`, `EXEC`, `PUT`, `GET`, `LS`, `STAT`, `BYE` |
+| 2 | `AUTH` and the `sudo` error, for firmware where installing a package or changing `/os` or `/etc` needs sudo (PERMISSIONS.md) |
+| 3 | `BRIDGE` and the fetch frames: a board with no network of its own asks the host to fetch a URL for it ("The network bridge") |
+| 4 | `BTPAIR` and the `ble=` field: the Bluetooth link ("Over Bluetooth") |
+
+On the ESP32-S3 link mode runs on the UART console and over SSH. That board has no
+Bluetooth link, network bridge or network port yet (`ble=0`, `bridge=0`).
 
 ## Entering and leaving
 
@@ -43,7 +54,8 @@ comes back, when:
 - the host sends `BYE`;
 - a `0x03` byte arrives while it is waiting for a request (so a person who typed
   `link` by accident gets out with Ctrl+C);
-- the USB host stops asserting DTR (the port was closed) for 3 seconds.
+- the USB host stops asserting DTR (the port was closed) for 3 seconds. (Not on the
+  ESP32-S3, whose console is a UART with no DTR to watch: a host there sends `BYE`.)
 
 ## Over SSH
 
@@ -227,7 +239,10 @@ Error codes:
 | `io` | the filesystem refused a read or write |
 | `sudo` | the request needs sudo and the session has no grace: send `AUTH`, then the request again (protocol 2) |
 | `auth` | `AUTH` was given the wrong password, or the account has none (protocol 2) |
-| `nobridge` | `BRIDGE on` to an image that has a network of its own (protocol 3) |
+| `nobridge` | `BRIDGE on` to an image that cannot bridge (protocol 3) |
+| `netoff` | `BRIDGE on` while `network off` is in force (protocol 3) |
+| `full` | `BTPAIR` with 8 hosts paired already (protocol 4) |
+| `unsupported` | `BTPAIR` to an image without Bluetooth (protocol 4) |
 
 Binary data travels as **standard base64** (RFC 4648 alphabet, `=` padding) in
 `D` lines and frames. Each `D` carries at most the `chunk` number of bytes from
@@ -241,18 +256,22 @@ Sent by the device unprompted on entering, and again on request.
 
 ```
 > HELLO
-< 0x1E HELLO proto=3 os=v2.0.640-beta build=640 board=pico arch=armv6m user=root cwd=/ chunk=768 exec_max=32768 bridge=1
+< 0x1E HELLO proto=4 os=v2.0.971-beta build=971 board=pico arch=armv6m user=root cwd=/ chunk=768 exec_max=32768 bridge=1 ble=0
 < 0x1E OK
 ```
 
 On entry the `HELLO` frame comes on its own, with no `OK` after it, because there
-was no request. `exec_max` is the most output one `EXEC` returns. `bridge=1` (protocol
+was no request. `exec_max` is the most output one `EXEC` can return; with little
+memory free the device keeps less (8 KB on a Pico W), so a host relies on
+`truncated=` rather than on this number. `bridge=1` (protocol
 3) says the image can use the host's network (see "The network bridge"). Images
 without Wi-Fi use it for every web request; images with Wi-Fi (from the release after
 v2.0.746-beta) say
 `bridge=1` too and use it only while Wi-Fi is not joined. Older Wi-Fi images say
-`bridge=0`. `arch` is the package
-architecture the board runs (`armv8m` on RP2350, `armv6m` on RP2040): a host
+`bridge=0`, and so does the ESP32-S3. `ble=1` (protocol 4) says the Bluetooth link
+and `BTPAIR` are there. `arch` is the package
+architecture the board runs (`armv8m` on RP2350, `armv6m` on RP2040, `xtensa` on the
+ESP32-S3, which has no native packages yet): a host
 installing a package picks the build for it, since the device does not check.
 `cwd` is
 percent-encoded (a space is `%20`, a percent sign `%25`) so that every field is
@@ -294,11 +313,10 @@ command finishes.
   the host is not sending. Use the terminal for those, or send `0x03` to give up.
 - sudo never asks for a password here: the keys come from a program. A command
   with `sudo` in front runs while the session has a grace (`AUTH` starts one).
-  Without one, that command fails as it would with no password, the rest of the
-  line goes on as it would after any failure (`&&` stops, `;` does not), and the
-  final frame is `ERR sudo` instead of `OK`, after the `OUT` frames. Send `AUTH`,
-  then the same `EXEC` again. Whatever else the line did has then run twice, so a
-  host sends one command per `EXEC` when it may need sudo.
+  Without one, the line stops at that command (nothing after it runs, whatever
+  joins them), and the final frame is `ERR sudo` instead of `OK`, after the `OUT`
+  frames. Send `AUTH`, then the same `EXEC` again. Whatever came before the sudo
+  has then run twice, so a host sends one command per `EXEC` when it may need sudo.
 - A command that changes the system and has no `sudo` in front is refused as it
   would be at the prompt: `OK rc=1`, with `'pkg install' changes the system. Run
   it with sudo: ...` in its output. Put `sudo` in front.
@@ -359,9 +377,10 @@ Reads a file.
 - 10 seconds with no line ends it with `ERR timeout`.
 - `sha` is the SHA-256 of the bytes sent; the host compares it with what it
   received.
-- The account file, the device key and anything in `/os/ssh` need sudo to read:
-  an admin without a grace gets `ERR sudo` (protocol 2), as `LS` and `STAT` of
-  them do.
+- The account files, the device key, the Bluetooth link's credentials
+  (`/os/btlink.cfg`) and anything in `/os/ssh`, `/os/tailnet` and `/os/page` need
+  sudo to read: an admin without a grace gets `ERR sudo` (protocol 2), as `LS` and
+  `STAT` of them do.
 - An empty file gives `SIZE 0` and then `OK` straight away, with no `D`.
 
 ### LS <path>
@@ -402,12 +421,12 @@ closing), the console is back to asking.
 ```
 
 - `grace` is the number of seconds a pass counts for.
-- `ERR auth` for a wrong password, after a pause of a second; every third wrong
+- `ERR auth` for a wrong password, after a pause: a second at first, and longer
+  with every three wrong in a row (2, 4, 8, 16, then 30 seconds); every third wrong
   one in a row is logged. `ERR auth` too for an account with no password, and
   `ERR perm` for one that is not an admin: neither can use sudo at all.
-- The grace belongs to the console's session, so it also holds for `sudo` typed at
-  the prompt after leaving link mode, and `sudo -k` (in an `EXEC` or at the
-  prompt) ends it.
+- The grace ends when link mode does, so `sudo` typed at the prompt afterwards asks
+  again. `sudo -k` in an `EXEC` ends it sooner.
 - A host asks for the password once (`rpc` takes `$RPC_PASSWORD` if it is set),
   sends `AUTH` when a request first comes back `ERR sudo`, and repeats that
   request. Keeping the password for the rest of the connection lets it send
@@ -429,8 +448,8 @@ and the name is cut to 32 bytes.
   shows the secret again: a host that loses it pairs again.
 - `name` is what the board advertises (percent-encoded, as `cwd` is), and `on` is
   whether the Bluetooth link is switched on (`sudo bt link on`).
-- `ERR auth` for a wrong password, after a pause of a second, and for an account
-  with no password: a credential for an account anyone can sign in to would let
+- `ERR auth` for a wrong password, after the same growing pause as `AUTH`, and for
+  an account with no password: a credential for an account anyone can sign in to would let
   anyone in range in. `ERR full` with 8 credentials already. `ERR unsupported` on
   an image without Bluetooth.
 - Over SSH as over USB: either is already a trusted link. Never over Bluetooth.
@@ -448,8 +467,9 @@ The host says it will, or will no longer, answer the device's fetch requests.
 
 - `BRIDGE` alone reports the state without changing it.
 - `chunk` is the most bytes the device takes in one `FDATA` line.
-- An image that cannot bridge (`bridge=0` in `HELLO`: Wi-Fi images up to v2.0.746-beta)
-  answers `ERR nobridge`.
+- An image that cannot bridge (`bridge=0` in `HELLO`: Wi-Fi images up to
+  v2.0.746-beta, and the ESP32-S3) answers `ERR nobridge`; any image answers
+  `ERR netoff` while `network off` is in force.
 - A board joined to Wi-Fi keeps using Wi-Fi with the offer standing; the bridge
   carries a request only when there is no Wi-Fi connection.
 - The offer outlives `BYE`, so a host can offer it and then hand the port to a
@@ -477,12 +497,10 @@ through the host the board is plugged into. The device asks the host for a URL, 
 host fetches it with its own network and its own trusted certificates, and sends the
 body back over the console.
 
-The device's own `User-Agent` goes to the server unchanged (the host's is used
-when it sends none), so a page answers the bridge as it would answer the board on
-Wi-Fi. When the host followed redirects, the answer carries one more header,
+The device leaves its `User-Agent` out of the request headers it forwards (below),
+so the server sees the host's. When the host followed redirects, the answer carries one more header,
 `X-RPC-Final-URL: <url>`, saying where it ended up; a browser on the device reads
-relative links against that. (The browser tool cannot pass the `User-Agent` on:
-browsers forbid setting it.)
+relative links against that.
 
 It bridges HTTP, not TCP. The device never sees a socket or a certificate over it
 (an image without Wi-Fi has no TCP/IP stack and no TLS at all): it sends a method, a URL, headers
@@ -610,7 +628,7 @@ keys. It is dropped up to the end of its line. Ctrl+C is never dropped.
 
 ## The network port
 
-Firmware from v2.0.69x has a second USB serial interface, named "RPCortex
+Firmware from v2.0.694-beta on the Picos has a second USB serial interface, named "RPCortex
 Network", after every other interface (the console stays interfaces 0 and 1). It
 carries nothing but the bridge's frames, in the same form as above, and no
 console, so a computer can lend the board its connection without the console
@@ -648,10 +666,12 @@ status or works for files coming the other way.
 ## Notes for implementers
 
 - Open the port with DTR asserted. The Pico SDK's USB console counts the host as
-  connected only then, and drops output otherwise.
+  connected only then, and drops output otherwise. On an ESP32-S3 board DTR and RTS
+  drive the boot and reset pins: opening with both asserted leaves the board
+  running, and a tool that opens with them low resets it.
 - 115200 is the nominal speed. Over USB the number is ignored, but 1200 is
   special: opening the port at 1200 baud resets the board into BOOTSEL.
-- Type nothing at a login prompt that you did not mean to.
+- Type nothing at a login prompt that was not meant for it.
 - Read what is waiting rather than a fixed count. A reader that asks for 4096
   bytes and waits for its timeout when fewer arrive adds that timeout to every
   chunk's round trip; with pyserial, `read(max(1, port.in_waiting))`.

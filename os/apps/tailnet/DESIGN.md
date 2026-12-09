@@ -167,10 +167,10 @@ and is measured on the board below.
 | `tn_control.*` | key fetch, ts2021 upgrade and Noise, register, the map stream |
 | `tn_netmap.*` | the map: self, peers, DERP regions, filter; applies deltas |
 | `tn_derp.*` | the DERP client |
-| `tn_disco.*` | DISCO messages and path selection; STUN |
-| `tn_wg.*` | WireGuard handshakes, sessions, timers |
-| `tn_filter.*` | the inbound packet filter |
-| `tailnet.cpp` | the commands and the daemon's loop |
+| `tn_engine.*` | the data plane: WireGuard handshakes, sessions and timers, DISCO and path selection, STUN, the relays, the inbound packet filter |
+| `tn_node.*` | the node: its persistent keys and settings, and the loop that runs control, the relays and the data plane on one task |
+| `tn_mul.h` | 32 x 32 to 64-bit multiplication without the C library's helper |
+| `tailnet.cpp` | the commands |
 
 One daemon task runs the loop: read the control stream, the DERP connection, the
 UDP socket and the tunnel, each with a short timeout, and run the timers. Shared
@@ -199,7 +199,7 @@ Where the 115 KB goes in 0.2:
 
 | | KB |
 |---|---|
-| Package code, in RAM (Nova D1 holds the board's one flash slot) | 48.6 |
+| Package code, in RAM (another package held the board's one flash slot) | 48.6 |
 | Package static data: the map (32 peers, 40 relay regions, the filter), 8 WireGuard sessions, path state for 8 active peers, the control connection's 4 KB receive record | 38.2 |
 | The node's task: its sandbox stack (3 KB of its own and the 8 KB every package call may use; 2.4 KB used at the deepest through ten minutes with six rekeys, `mpu`) and the task's own 2 KB | 13.3 |
 | The tunnel's queue in the firmware (packets at their own length) | 6 |
@@ -213,12 +213,13 @@ record for requests under 1 KB, the register answer and three request bodies kep
 whole, a 1.7 KB relay copy buffer), and 4 KB of tunnel queue spent on ACKs in
 MTU-sized slots.
 
-**Running from flash.** The board's one package slot is 256 KB and Nova D1 uses
-about 220 KB of it by its build (190 KB of code, 7 KB of data initialisers and its relocation
-recipes), which leaves under 40 KB; tailnet's read-only half is about 52 KB with
-its header and recipes. Two packages in one slot would not fit today, and a
-bigger package region would move the start of the filesystem, which erases it.
-On a board without Nova D1 the slot is free and the 48 KB of code is not in RAM.
+**Running from flash.** The board's one package slot is 256 KB and goes to the
+first package that asks for it. Nova D1 (v2.1) uses about 220 KB of it by its build
+(190 KB of code, 7 KB of data initialisers and its relocation recipes), which leaves
+under 40 KB; tailnet's read-only half is about 52 KB with its header and recipes.
+Two packages in one slot would not fit today, and a bigger package region would
+move the start of the filesystem, which erases it. On a board where no other
+package holds the slot, tailnet takes it and the 48 KB of code is not in RAM.
 
 The cryptography, measured on the board with `tailnet bench` (Cortex-M0+ code
 under the sandbox, as every package runs): X25519 115 ms, ChaCha20-Poly1305 970

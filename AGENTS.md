@@ -25,15 +25,16 @@ Other documents, and when to read them:
 ## 1. What this is
 
 RPCortex v2 ("Vela II") is an operating system for Raspberry Pi RP2350 and RP2040
-boards, written in C++17 on the Pico SDK. It has a shell with Unix-like commands,
+boards and the ESP32-S3, written in C++17 on the Pico SDK (ESP-IDF on the ESP32-S3,
+with the Pico SDK calls the shared code makes answered from `os/esp32/compat/`). It has a shell with Unix-like commands,
 user accounts, a littlefs filesystem in flash, a preemptive-on-stall cooperative
 scheduler on both cores, packages (`.app` files) loaded at run time and, on
 RP2350, run unprivileged under the MPU, Wi-Fi and HTTPS on the wireless boards,
 Bluetooth, a USB drive mode, a script language (`.rps`), and over-the-air updates
 with a recovery ladder.
 
-The flagship package is **Nova D1**, a handheld multi-tool UI (`os/apps/novad1`).
-The OS is a platform; Nova D1 is one thing built on it.
+The OS is a platform. **Nova D1**, a handheld multi-tool UI (`os/apps/novad1`), is
+the flagship package built on it; it is not part of v2.0 and ships with v2.1.
 
 Boards (`./build.sh <board>`):
 
@@ -43,10 +44,11 @@ Boards (`./build.sh <board>`):
 | `pico2` | RP2350 | 520 KB | 512 KB | No radio. |
 | `pico_w` | RP2040 | 264 KB | 832 KB | Wi-Fi + BT. **Very little slot headroom**; check `build.sh` output. |
 | `pico` | RP2040 | 264 KB | 384 KB | No radio. The emulator image is this board (`--emu`). |
+| `esp32s3` | ESP32-S3 | 512 KB + 8 MB PSRAM | 4032 KB | Wi-Fi, SSH, WebAssembly apps. Built only by name; no native packages, Bluetooth or OTA yet. ESP32.md. |
 
 RP2040 differences that matter: no sandbox (packages run privileged), no flash
 slot for packages, the stack guard is a 32-byte MPU subregion (ARMv6-M's smallest
-region is 256 bytes), less RAM. Real RP2040 silicon has not yet run v2.
+region is 256 bytes), less RAM.
 
 ---
 
@@ -71,6 +73,8 @@ os/uzlib/       The uzlib inflater, from MicroPython (zlib licence), for the
                 radio firmware; tinflate.c carries one fix, marked as such.
 os/wamr/        WAMR's WebAssembly interpreter (Apache 2.0), vendored for the
                 wasm package (os/apps/wasm); two patches, listed in its README.
+os/esp32/       The ESP32-S3 port: the ESP-IDF project, its platform layer, and
+                compat/, which answers the Pico SDK calls shared files still make.
 wasm-sdk/       What a WebAssembly app's author uses: rpc.h, the Rust crate,
                 build scripts, examples (PACKAGES.md, "WebAssembly apps").
 os/host/        Host test suites. run_all.sh builds and runs them all.
@@ -78,8 +82,9 @@ loader-spike/firmware/
                 storage.cpp (littlefs, the filesystem lock, sinks and sources),
                 the package loader. Despite the directory name, this is live code.
 emu/            Renode RP2040 emulator: run.sh, run-tests.sh, tests/*.robot.
-tools/          Host tools: rpc (CLI), web (browser tool), putfile.py, devsmoke.py,
-                soak.py, release.py, size and lock checkers.
+tools/          Host tools: putfile.py, pkgbuild.py, pkgcheck.py, devsmoke.py,
+                pretest.py, soak.py, release.py, features.py, size and lock
+                checkers. rpc and the browser tool live in RPCortex Studio.
 sdk/ littlefs/  Vendored Pico SDK and littlefs. Do not edit.
 ```
 
@@ -127,19 +132,24 @@ tools/features.py measure                   rebuild every variant, rewrite tools
 ```
 
 The features are `wifi`, `bluetooth` (LE), `btclassic` (Classic), `btaudio` (the A2DP
-player on top of it; `--with` a feature brings what it needs), `ssh`, `sd`, `peripherals` (the NFC, iButton, sub-GHz and LoRa
-drivers), `tabs` (the terminal multiplexer, shell/tabs.cpp with core/vterm and
-core/tabbar) and `devpkgs`. A board's **standard image** has every feature it can have
-except: Bluetooth Classic and audio on the Pico W (they make room for SSH; Classic
-alone fits beside it, 18 KB left), the add-on drivers and `tabs`
+player on top of it; `--with` a feature brings what it needs), `ssh`, `tunnel` (UDP,
+outbound TLS and a tunnel interface for packages), `sd`, `peripherals` (the NFC,
+iButton, sub-GHz and LoRa drivers), `tabs` (the terminal multiplexer, shell/tabs.cpp
+with core/vterm and core/tabbar), `drivers` (the display hub, `display`, `driver`) and
+`devpkgs`. `tools/features.py list` is the full table. A board's **standard image**
+has every feature it can have except: Bluetooth Classic and audio on the Pico W (they
+make room for SSH; Classic beside SSH needs `--without sd`), `tunnel` on the Pico W,
+`drivers` everywhere, the add-on drivers and `tabs`
 on the two RP2040 boards (their slots: `--with tabs` is about 19 KB, which fits neither
 board unless something else goes, `--without sd`), and `devpkgs`. That is what a release
 publishes. README.md, "What each board has", is the table of it.
 
 - **A release also publishes the variants `VARIANTS` lists** (tools/release.py:
-  `pico_w` `btc`, Classic beside SSH). Each is built with its build.sh arguments,
-  checked to carry its own name, and listed in latest.json as `<board>-<variant>`,
-  after every standard image (the site's flasher takes the first image for a board).
+  `pico_w` `btc-nosd` and `nobt`, `pico2_w` `nobt` and `nobta-drv`, `pico2`
+  `noperiph-drv`, `pico` `nosd-drv`). Each is built with its build.sh arguments,
+  checked to carry its own name, and listed in its board's `images-<board>.json`
+  as `<board>-<variant>`; the ones in `LATEST_VARIANTS` go in latest.json too, after
+  every standard image (the site's flasher takes the first image for a board).
   `update` keeps a board on the variant it runs when the release has it, else warns
   and installs the standard one; `update install --variant <name>` switches
   (`standard` goes back). On the board, `features` shows what is in the image and
@@ -250,7 +260,7 @@ publishes. README.md, "What each board has", is the table of it.
   add|remove` runs `pkg install|remove`, no new image. The first is `scan` (the `pnp`
   package behind `driver scan`).
 - **`drivers`** (the display hub, `display`, `driver`) is a feature in no standard
-  image yet (nothing published uses the hub until Nova D1 does); releases publish
+  image (it does not fit beside everything else); releases publish
   `nobta-drv` (Pico 2 W) and `noperiph-drv` (Pico 2) and `nosd-drv` for the Pico; `drivers_off.cpp` keeps the commands and the
   `fw_display_*` calls. docs/DRIVERS.md is the design.
 - **`RPC_FEATURE_SWITCH=0` on the RP2040 boards:** `features` lists and sizes only;
@@ -358,8 +368,8 @@ D1's workers do this, on either core), and `link`'s `EXEC`. So:
   cannot be removed or moved, even by root. `/tmp` is emptied at every boot.
 - littlefs names can be 255 characters. Do not copy a name into a small fixed
   buffer.
-- The filesystem refuses writes above about 98% full; a firmware image is about
-  870 KB on a 1792 KB filesystem.
+- The filesystem refuses writes above about 98% full; a Pico 2 W firmware image is
+  about 990 KB on a 1792 KB filesystem.
 
 ### Permissions and sudo
 
@@ -427,7 +437,7 @@ D1's workers do this, on either core), and `link`'s `EXEC`. So:
 - TLS needs about 45 KB of free heap. **Certificates are verified** (REQUIRED, set
   on the config in `httptransport.cpp` and checked again in `on_connected` before
   anything is sent) against the roots in `os/ca_certs.pem`, built into a DER table
-  indexed by subject (`tools_cacerts.py`, `core/stockca.h`) that a trusted-CA
+  indexed by subject (`os/tools_cacerts.py`, `core/stockca.h`) that a trusted-CA
   callback reads from flash per handshake, plus any a person adds in `/os/ca.pem`.
   Dates are not checked (`MBEDTLS_HAVE_TIME_DATE` off), so an unset clock is fine.
   A site that fails to verify needs its root in `ca_certs.pem`; check a candidate
@@ -460,7 +470,7 @@ D1's workers do this, on either core), and `link`'s `EXEC`. So:
 
 ### Hardware specifics
 
-- Pin assignments for Nova D1 come from its board profiles (`os/apps/novad1/novaboard.*`), never from per-driver defaults.
+- Pin assignments for Nova D1 (v2.1) come from its board profiles (`os/apps/novad1/novaboard.*`), never from per-driver defaults.
 - **RP2040 MPU:** the smallest region is 256 bytes. A 32-byte window is one
   enabled subregion of a 256-byte region (`mpu_v6_encode_window32`).
 - **Watchdog scratch registers:** `scratch[4]` is the SDK's, `scratch[5]` the
@@ -614,8 +624,9 @@ D1's workers do this, on either core), and `link`'s `EXEC`. So:
 
 ## 5. Working with a board
 
-There are four boards, and each image is for one: `pico` (RP2040), `pico_w`
-(RP2040 and the radio), `pico2` (RP2350) and `pico2_w`. An image for another board
+There are four Picos, and each image is for one: `pico` (RP2040), `pico_w`
+(RP2040 and the radio), `pico2` (RP2350) and `pico2_w`. The ESP32-S3 is flashed
+and reached differently (a `.bin` through esptool, a UART console): ESP32.md. An image for another board
 is refused by `rpc flash` and `update` (the image names its board); `--force`
 overrides, for a board whose type is not yet known. A fresh board starts in BOOTSEL
 with nothing on it, so `picotool info` cannot tell a Pico from a Pico W: put the
@@ -677,8 +688,7 @@ a console.
   from it. A piece of work gets a short-lived branch named for what it does
   (`tabs`, `autoswap`), which is merged into `main` and then deleted, on GitHub as
   well as locally. A branch that stays up is either work in progress or held back
-  for a stated reason (`display`: the driver framework, waiting for a real panel;
-  `heap`: one change waiting on a soak). Board ports and variants are build options
+  for a stated reason, written in its first commit. Board ports and variants are build options
   (`./build.sh <board>`, tools/features.py), never branches.
 - **Public repository:** no machine-specific paths, no notes addressed to the
   maintainer, no scratch directories. Host tools take arguments with relative
