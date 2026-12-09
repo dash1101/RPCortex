@@ -685,7 +685,10 @@ def gather_images(v, build, root=None, lenient=False):
         # A variant's entry is "<board>-<variant>": what `update` looks for on a board
         # running that variant, and never what a standard board's lookup matches.
         ota.append({"name": b + ("-" + var if var else ""), "ver": comparable(v, build),
-                    "desc": "%s %s for %s%s" % (title_for(v, build), v["codename"], b, " (%s)" % var if var else ""),
+                    # display(), not title_for(): a milestone's title already carries the
+                    # codename, and the entry read 'v2.0.1091 "Vela II" Vela II'.
+                    "desc": "RPCortex %s %s for %s%s" % (display(v, build), v["codename"], b,
+                                                         " (%s)" % var if var else ""),
                     "author": "dash1101", "arch": board_arch(b),
                     "size": len(data), "sha256": hashlib.sha256(data).hexdigest(),
                     "url": RAW + image_stem(b, var) + ".bin"})

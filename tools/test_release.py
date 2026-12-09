@@ -552,6 +552,20 @@ class Esp32Board(unittest.TestCase):
         self.assertEqual(sorted(a["kind"] for a in assets if a["board"] == "pico2" and "variant" not in a), ["bin", "uf2"])
         self.assertIn("esp32s3", [x["name"] for x in r.latest_entries(ota)])
 
+    def test_a_milestone_entry_names_its_codename_once(self):
+        # The title of a milestone carries the codename in quotes; the entry's
+        # description added it again ('v2.0.999 "Vela II" Vela II for pico').
+        final = dict(self.V, suffix="")
+        with tempfile.TemporaryDirectory() as d:
+            self.write_out(d)
+            _, ota = r.gather_images(final, "999", root=d)
+            _, beta = r.gather_images(self.V, "999", root=d)
+        desc = {x["name"]: x["desc"] for x in ota}
+        self.assertEqual(desc["pico"], "RPCortex v2.0.999 %s for pico" % final["codename"])
+        self.assertEqual(desc["pico"].count(final["codename"]), 1)
+        self.assertEqual({x["name"]: x["desc"] for x in beta}["pico"],
+                         "RPCortex v2.0.999-beta %s for pico" % final["codename"])
+
     def test_gather_refuses_an_esp_image_of_another_build_or_variant(self):
         with tempfile.TemporaryDirectory() as d:
             self.write_out(d)
