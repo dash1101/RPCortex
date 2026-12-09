@@ -55,6 +55,7 @@ int update_system_run(const char *ver, const char *const *names, int n, bool sta
 #include "updchan.h"
 #include "imagecheck.h"
 #include "imagefeatures.h"
+#include "ableave.h"
 
 extern "C" const char rpc_image_id[];   // main.cpp: this image's board marker
 
@@ -269,10 +270,13 @@ bool update_ab_prev(int *part, char *ver, uint32_t vcap, bool verify) {
 
 // Erase the first sector of the RUNNING partition and restart. The boot ROM then
 // finds one valid image, the other one, and boots it. From RAM: the sector
-// being erased is part of the code that would otherwise be running.
+// being erased is part of the code that would otherwise be running. Its block
+// marker is zeroed first, so a power cut in the erase cannot leave a damaged
+// partition the ROM would still start (core/ableave.h). Read through the
+// uncached alias: nothing in the cache can stand in for what the chip holds.
 static void __no_inline_not_in_flash_func(ab_leave)(uint32_t part_off) {
     save_and_disable_interrupts();
-    flash_range_erase(part_off, FLASH_SECTOR_SIZE);
+    ab_unmark_and_erase(part_off, (const volatile uint8_t *)(uintptr_t)(AB_XIP_RAW + part_off));
     watchdog_hw->ctrl = WATCHDOG_CTRL_TRIGGER_BITS;
     while (true) __asm volatile ("nop");
 }

@@ -29,6 +29,8 @@
 //     running firmware are never touched; on an RP2350 with A/B partitions, the
 //     partition being written can only be started by the boot ROM (it holds a
 //     block start marker in its first sector) once all of it is there.
+//     Leaving a partition (rollback): the boot ROM would start the whole old
+//     firmware or nothing at all.
 //   * A redirect, `cmd > f` and `cmd >> f`, whose output is many times its
 //     capture buffer (core/redirect.cpp): the file holds all of it, and cut
 //     anywhere it is the old file or the whole new one.
@@ -45,6 +47,7 @@
 #include "redirect.h"
 #include "cmdline.h"
 #include "lock.h"
+#include "ableave.h"
 
 #include <sys/mman.h>
 #include <unistd.h>
@@ -574,6 +577,90 @@ static void test_staging(bool ab) {
     }
 }
 
+// --- 3b. leaving a partition (rollback, RP2350) ------------------------------------
+//
+// update_ab_switch_back ends with ab_leave: the running partition's first sector
+// is erased and the board restarts into the other one. An erase cut short can
+// leave any part of the sector as it was, so the cuts here include every page
+// left alone with the rest erased, and every page erased with the rest left
+// alone, as well as each program cut at each page and half page.
+static bool any_marker(const uint8_t *sector0) {
+    for (uint32_t i = 0; i + 4 <= 4096; i++)
+        if (sector0[i] == 0xd3 && sector0[i + 1] == 0xde && sector0[i + 2] == 0xff && sector0[i + 3] == 0xff)
+            return true;
+    return false;
+}
+
+static void test_leave(void) {
+    printf("leaving the running A/B partition (rollback, RP2350)\n");
+    const uint32_t a = ab_part_off(RPC_FW_RESERVE, 0), b = ab_part_off(RPC_FW_RESERVE, 1);
+    map_flash(a);
+    std::vector<uint8_t> ia = image(20 * 1024 + 300), ib = image(18 * 1024 + 100);
+    ib[0] ^= 0x5a;                                // a different image in B
+    // A second block marker in A's first sector, unaligned, as a multi-block
+    // image could carry.
+    const uint8_t mk[4] = {0xd3, 0xde, 0xff, 0xff};
+    memcpy(&ia[2001], mk, 4);
+    memset(RAW + a, 0xff, 4096 * 6); memcpy(RAW + a, ia.data(), ia.size());
+    memset(RAW + b, 0xff, 4096 * 6); memcpy(RAW + b, ib.data(), ib.size());
+    std::vector<uint8_t> before = snapshot();
+    g_ops.clear();
+    g_record = true;
+    ab_unmark_and_erase(a, RAW + a);
+    g_record = false;
+    ck(!any_marker(RAW + a), "after it the running partition has no block marker");
+    bool erased = true;
+    for (uint32_t i = 0; i < 4096; i++) if (RAW[a + i] != 0xff) erased = false;
+    ck(erased, "and its first sector is erased");
+    ck(memcmp(RAW + a + 4096, ia.data() + 4096, ia.size() - 4096) == 0, "the rest of it is not touched");
+    ck(memcmp(RAW + b, ib.data(), ib.size()) == 0, "nor is the other partition");
+
+    // Every state a cut can leave: the marker is gone, or the sector is exactly
+    // as it was (and the board starts the partition it was running, whole).
+    uint32_t cuts = 0, bad = 0;
+    std::vector<uint8_t> img = before;
+    // "As it was" allows the bytes of a marker already zeroed: with two blocks
+    // in the sector, the first one's marker goes before the second's, and the
+    // ROM may still start the partition from the second, whose code is whole.
+    std::vector<uint32_t> marks;
+    for (uint32_t i = 0; i + 4 <= 4096; i++)
+        if (!memcmp(&before[a + i], mk, 4)) marks.push_back(i);
+    auto check = [&](const std::vector<uint8_t> &st, const char *how, uint32_t n) {
+        cuts++;
+        bool same = true;
+        for (uint32_t i = 0; i < 4096 && same; i++) {
+            bool in_mark = false;
+            for (uint32_t m : marks) if (i >= m && i < m + 4) in_mark = true;
+            if (st[a + i] != before[a + i] && !(in_mark && (st[a + i] & ~before[a + i]) == 0)) same = false;
+        }
+        bool b_ok = memcmp(&st[b], &before[b], ib.size()) == 0;
+        if ((any_marker(&st[a]) && !same) || !b_ok) {
+            if (bad++ < 3) printf("    cut at op %u (%s): partition A has a marker and is damaged\n", n, how);
+        }
+    };
+    for (uint32_t n = 0; n <= g_ops.size(); n++) {
+        check(img, "before it", n);
+        if (n == g_ops.size()) break;
+        const Op &o = g_ops[n];
+        for (uint32_t t : tears(o)) { std::vector<uint8_t> x = img; apply(x, o, t); check(x, "torn", n); }
+        if (o.erase) {
+            for (uint32_t p = 0; p < o.len; p += 256) {
+                std::vector<uint8_t> keep = img, only = img;
+                memset(&keep[o.addr], 0xff, o.len);
+                memcpy(&keep[o.addr + p], &img[o.addr + p], 256);
+                memset(&only[o.addr + p], 0xff, 256);
+                check(keep, "erase left one page", n);
+                check(only, "erase did one page", n);
+            }
+        }
+        apply(img, o, o.len);
+    }
+    printf("  %zu erases and programs, %u cut points\n", g_ops.size(), cuts);
+    ck(g_ops.size() == 3 && !g_ops[0].erase && !g_ops[1].erase && g_ops[2].erase,
+       "both markers are programmed away, then the sector is erased");
+    ck(bad == 0, "a cut anywhere leaves partition A without a marker, or exactly as it was");
+}
+
 // --- 4. a redirect that does not fit its buffer -----------------------------------
 //
 // `cmd > f` captures into a buffer of a sixteenth of the largest free block (2 to
@@ -821,6 +908,7 @@ int main(void) {
     test_big_registry();
     test_staging(false);
     test_staging(true);
+    test_leave();
     test_redirect();
     printf("powercut_test: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
