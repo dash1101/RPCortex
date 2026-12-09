@@ -278,8 +278,35 @@ static CapFrame g_caps[CAP_FRAMES];
 #define CAP_NOBODY (-1000)
 static uint32_t g_cap_seq;
 // What the last frame a task ended said about truncation, read after the end.
-static int      g_last_over_owner = CAP_NOBODY;
-static bool     g_last_over;
+//
+// One per task that has ended a frame and not begun one since: read after
+// out_capture_end, the overflow is the ended frame's, even with another frame
+// of the same task still open under it (a pipe inside a link EXEC, an SSH
+// login or fw_shell_run). Answering for the frame underneath made a truncated
+// pipe say nothing and a redirect that lost output count as written there.
+// `key` is the owner plus LAST_BIAS, so a zeroed table holds nobody.
+#define LAST_BIAS 100000
+struct LastOver { int key; bool over; };
+static LastOver g_last[CAP_FRAMES];
+static void last_set(int owner, bool over) {       // under lock_hw
+    int key = owner + LAST_BIAS, slot = -1;
+    for (int i = 0; i < CAP_FRAMES; i++) {
+        if (g_last[i].key == key) { slot = i; break; }
+        if (slot < 0 && g_last[i].key == 0) slot = i;
+    }
+    if (slot < 0) slot = (int)(g_cap_seq % CAP_FRAMES);   // full: any will do
+    g_last[slot].key = key;
+    g_last[slot].over = over;
+}
+static void last_clear(int owner) {                // under lock_hw
+    for (int i = 0; i < CAP_FRAMES; i++)
+        if (g_last[i].key == owner + LAST_BIAS) g_last[i].key = 0;
+}
+static bool last_get(int owner, bool *over) {
+    for (int i = 0; i < CAP_FRAMES; i++)
+        if (g_last[i].key == owner + LAST_BIAS) { *over = g_last[i].over; return true; }
+    return false;
+}
 
 // This task's top frame, or null. Read without the lock: a task only ever
 // changes its own frames, and another task's frame can never carry this task's
@@ -303,9 +330,10 @@ __attribute__((noinline)) static CapFrame *cur(void) {
 bool out_capturing(void) { return cur() != nullptr; }
 
 bool out_capture_overflowed(void) {
+    bool over = false;
+    if (last_get(task_self(), &over)) return over;
     CapFrame *f = cur();
-    if (f) return f->over;
-    return g_last_over_owner == task_self() && g_last_over;
+    return f && f->over;
 }
 
 static bool begin(char *buf, uint32_t cap, bool tags) {
@@ -317,6 +345,7 @@ static bool begin(char *buf, uint32_t cap, bool tags) {
     for (int i = 0; i < CAP_FRAMES; i++)
         if (!g_caps[i].used) { f = &g_caps[i]; f->owner = CAP_NOBODY; f->used = true; break; }
     uint32_t seq = ++g_cap_seq;
+    if (f) last_clear(task_self());    // from here it is this frame that is asked about
     lock_hw_exit();
     if (!f) return false;
     f->buf = buf; f->size = cap; f->len = 0; f->over = false;
@@ -350,6 +379,7 @@ void out_capture_reclaim(int pid) {
     lock_hw_enter();
     for (int i = 0; i < CAP_FRAMES; i++)
         if (g_caps[i].used && g_caps[i].owner == pid) { g_caps[i].used = false; g_caps[i].owner = CAP_NOBODY; }
+    last_clear(pid);
     lock_hw_exit();
 }
 
@@ -420,9 +450,8 @@ uint32_t out_capture_end(void) {
     CapFrame *f = cur();
     if (!f) return 0;
     uint32_t n = f->len;
-    g_last_over_owner = f->owner;
-    g_last_over = f->over;
     lock_hw_enter();
+    last_set(f->owner, f->over);
     f->used = false;
     f->owner = CAP_NOBODY;
     lock_hw_exit();

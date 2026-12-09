@@ -395,6 +395,25 @@ int main(int argc, char **argv) {
         ck(sp.calls > 5, "handed on as it was printed");
     }
 
+    // Read after its end, the overflow is the ENDED frame's, even with another
+    // capture still open under it: a pipe or a redirect inside a link EXEC, an
+    // SSH session or fw_shell_run. It used to answer for the frame underneath,
+    // so a truncated pipe said nothing and a redirect that lost output counted
+    // as written, whenever anything captured around the line.
+    {
+        char outer[256], inner[16];
+        out_capture_begin_all(outer, sizeof(outer));
+        out_capture_begin(inner, sizeof(inner));
+        out_multi("this is longer than sixteen bytes");
+        out_capture_end();
+        ck(out_capture_overflowed(), "a pipe stage that overflowed says so under an outer capture");
+        out_capture_begin(inner, sizeof(inner));
+        out_multi("short");
+        out_capture_end();
+        ck(!out_capture_overflowed(), "and one that did not, does not");
+        out_capture_end();
+        ck(!out_capture_overflowed(), "the outer one did not overflow either");
+    }
     printf("  out: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }

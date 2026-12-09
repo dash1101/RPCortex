@@ -152,7 +152,9 @@ bool     out_capturing(void);
 // remote login with a pty. For niceties such as ending a file's last line.
 bool     out_to_screen(void);
 // True if the capture ran out of room. A truncated pipe should say so rather
-// than quietly hand the next stage half its input.
+// than quietly hand the next stage half its input. After out_capture_end it
+// answers for the frame that ended, even with another of this task's frames
+// still open under it, until this task begins another.
 bool     out_capture_overflowed(void);
 
 // v1's input prompt: "<message> ••>  ". Shared by the shell and the login flow
