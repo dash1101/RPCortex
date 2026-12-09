@@ -12,6 +12,11 @@ Summary:
 
 ### New
 
+- `./check`: one command for whether a build is good. Every image a release publishes, built three at a time, the ESP32-S3 when ESP-IDF is installed (or a line saying it was skipped and why), the host suites once, and a table of the room left in each slot. A failing build is shown as the end of its own log. `--quick` is the Pico W image and the suites.
+- `tools/boards.py`: the boards attached to a computer, by USB serial, with their accounts from a private config file (`~/.config/rpcortex/boards.toml`, mode 600). `boards.py pretest --all --flash` puts the build on every board that may be flashed and runs pretest on each, one at a time, with the Pico W's radio off for its HTTPS check, and prints one table. Boards are claimed first, and one somebody else has claimed or whose port is open is left alone.
+- `tools/soak.py --all`: a soak on every board at once, one process and one log each, with a running summary and an END table. `--exclude` leaves a board out.
+- `tools/worktree.sh <branch>`: a git worktree that builds straight away, with the SDK, littlefs and picotool linked.
+- `tools/release.py criteria`: the v2.0 stable list from RELEASING.md, with the host suites, the room in each image, the pretest record and the Known issues checked.
 ### Improved
 
 ### Fixed
@@ -23,6 +28,9 @@ Summary:
 
 ### Changed
 
+- `tools/release.py cut --publish` refuses unless `releases/boards.json` shows every board passing pretest on the build being cut, or on an earlier one whose images it shares (only notes, the record and host tools changed since). `boards.py pretest --all --record` writes it. The build goes through `./check`.
+- CI runs the host suites once instead of once per board, through `./check`, on every branch.
+- The GitHub release page: a "Which file" table with the standard image for each board and the variants folded under it with what each one trades, an Upgrading section, how to check the download (`SHA256SUMS`, now with `SHA256SUMS.sig` signed by the release key), a link to the full comparison with the previous release, and Known issues folded. A milestone's title carries its codename (`RPCortex v2.0.990 "Vela II"`) and only a milestone is GitHub's Latest. After a milestone is cut, the next release is a beta again unless `release.py label final` is run.
 ### Known issues
 
 ## v2.0.971-beta, 2026-12-07

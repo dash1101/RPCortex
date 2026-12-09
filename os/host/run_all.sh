@@ -260,6 +260,9 @@ FLAGS[tailnet_crypto_test]="-DTN_SOFT_MUL"
 # SSH suites say SKIPPED rather than failing to build.
 SDK_DIR="${PICO_SDK_PATH:-$PWD/../../sdk}"
 MBED_OK=0
+# Set even without an SDK: SSH_FLAGS below names it, and under set -u an unset one
+# stopped the whole run instead of letting the SSH suites say SKIPPED.
+MBED_CFG=""
 if [ -d "$SDK_DIR/lib/mbedtls/library" ]; then
     mkdir -p "$OUT/mbed"
     MBED_CFG="-DMBEDTLS_CONFIG_FILE=\"$PWD/../mbedtls_config.h\""
@@ -546,6 +549,18 @@ if python3 ../../tools/test_release.py > "$OUT/release_py.out" 2>&1; then
     pass=$((pass+1))
 else
     echo "FAILED"; sed 's/^/      /' "$OUT/release_py.out" | tail -8
+    fail=$((fail+1))
+fi
+
+# The workflow tools: check.py (what is built, the room table, a failing build's
+# own error on the screen), boards.py (the config, finding boards, claims) and
+# soak.py --all (reading a soak log) and pretest.py --wifi-off. No board, no pyserial.
+printf '  %-16s ' "workflow_py"
+if (cd ../../tools && python3 -m unittest test_check test_boards test_soak test_pretest) > "$OUT/workflow_py.out" 2>&1; then
+    echo "ok  $(grep -o 'Ran [0-9]* tests' "$OUT/workflow_py.out")"
+    pass=$((pass+1))
+else
+    echo "FAILED"; sed 's/^/      /' "$OUT/workflow_py.out" | tail -12
     fail=$((fail+1))
 fi
 

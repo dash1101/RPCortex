@@ -16,7 +16,7 @@
 //     v2.0.640-beta     a beta of v2.0, built at commit 640
 //     v2.0.702-rc       a release candidate
 //     v2.0.731          no label: final
-//     v2.1.800          the next minor: a platform step (v2.1 is the ESP32 port)
+//     v2.1.800          the next minor: a step in what the generation runs on or can do
 //
 // BUILD is the commit count, set by CMake, so it rises on its own, nobody types
 // it, and it cannot disagree with the image. Every published release therefore

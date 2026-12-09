@@ -50,7 +50,7 @@ class Version(unittest.TestCase):
     def test_final_drops_the_label(self):
         v = r.relabel(r.read_version(KH), "final")
         self.assertEqual(r.tag_for(v, 1203), "v2.0.1203")
-        self.assertEqual(r.title_for(v, 1203), "RPCortex v2.0.1203")
+        self.assertEqual(r.title_for(v, 1203), 'RPCortex v2.0.1203 "Vela II"')    # a milestone: its codename
     def test_minor_steps_and_does_not_stop_at_nine(self):
         v = r.read_version(KH)
         self.assertEqual(r.display(r.bump(v, "minor"), 700), "v2.1.700-beta")
@@ -74,13 +74,14 @@ class Labels(unittest.TestCase):
         self.assertEqual(r.display(r.relabel(self.v("-rc"), "rc", "-rc")), "v2.0-rc2")
         self.assertEqual(r.display(r.relabel(self.v("-rc2"), "rc", "-rc2")), "v2.0-rc3")
         self.assertEqual(r.display(r.relabel(self.v("-rc3"), "rc", None)), "v2.0-rc")
-    def test_after_a_release_only_an_rc_changes(self):
+    def test_after_a_release_only_an_rc_or_a_milestone_changes(self):
         b = self.v("-beta")
         self.assertEqual(r.next_after(b), b)                      # nothing to commit
         self.assertEqual(r.display(r.next_after(self.v("-rc"))), "v2.0-rc2")
         self.assertEqual(r.display(r.next_after(self.v("-rc2"))), "v2.0-rc3")
-        f = self.v("")
-        self.assertEqual(r.next_after(f), f)
+        # After a milestone the line is a beta again: the next cut is not a second
+        # milestone (stable channel, GitHub's Latest) unless `label final` says so.
+        self.assertEqual(r.display(r.next_after(self.v(""))), "v2.0-beta")
     def test_the_label_of_the_last_published_release(self):
         self.assertEqual(r.last_label({"releases": [{"display": "v2.0.702-rc2"}]}), "-rc2")
         self.assertEqual(r.last_label({"releases": [{"display": "v2.0.731"}]}), "")
@@ -124,6 +125,59 @@ class Notes(unittest.TestCase):
         body = r.render_notes(e, {"boards": [{"id": "pico2_w", "name": "Pico 2 W", "verified_build": 486}]})
         self.assertIn("### Fixed", body); self.assertIn("- A hang", body)
         self.assertIn("| Pico 2 W | `f.uf2` | 2 KB | yes, build 486 |", body)
+
+class ReleasePage(unittest.TestCase):
+    ASSETS = [{"kind": "uf2", "board": "pico_w", "file": "rpcortex-v2.0.990-pico_w.uf2", "size": 2048},
+              {"kind": "bin", "board": "pico_w", "file": "rpcortex-v2.0.990-pico_w.bin", "size": 1024},
+              {"kind": "uf2", "board": "pico_w", "variant": "btc-nosd",
+               "file": "rpcortex-v2.0.990-pico_w-btc-nosd.uf2", "size": 2048},
+              {"kind": "bin", "board": "pico_w", "variant": "btc-nosd",
+               "file": "rpcortex-v2.0.990-pico_w-btc-nosd.bin", "size": 1024}]
+
+    def body(self, **kw):
+        n = r.parse_unreleased(LOG)
+        e = dict({"summary": n["summary"], "notes": n, "assets": self.ASSETS}, **kw)
+        return r.render_notes(e, {"boards": [{"id": "pico_w", "name": "Pico W", "verified_build": 990}]})
+
+    def test_the_standard_images_are_one_table_and_the_variants_are_folded(self):
+        b = self.body()
+        table = b[b.index("### Which file"):b.index("<details><summary>Variants")]
+        self.assertIn("`rpcortex-v2.0.990-pico_w.uf2`", table)
+        self.assertNotIn("btc-nosd", table)
+        folded = b[b.index("<details><summary>Variants"):]
+        self.assertIn("`rpcortex-v2.0.990-pico_w-btc-nosd`", folded)
+        self.assertIn("Bluetooth Classic", folded)
+        self.assertIn("no microSD driver", folded)
+        self.assertEqual(folded.count("btc-nosd`"), 1)        # once, not once per .uf2 and .bin
+        self.assertIn("BOOTSEL", b)
+        self.assertIn("`rpc flash`", b)
+        self.assertIn("A Pico W's filesystem is too small", b)    # it is not updated over the air
+
+    def test_known_issues_are_folded_and_upgrading_and_checking_are_there(self):
+        b = self.body()
+        self.assertIn("<details><summary><b>Known issues</b> (1)</summary>", b)
+        self.assertNotIn("### Known issues", b)
+        self.assertIn("update online --force", b)
+        self.assertIn("update channel stable", b)
+        self.assertIn("sha256sum -c SHA256SUMS --ignore-missing", b)
+
+    def test_the_full_changelog_links_the_comparison(self):
+        b = self.body(tag="v2.0.990", previous="v2.0.971-beta")
+        self.assertIn("/compare/v2.0.971-beta...v2.0.990", b)
+        self.assertNotIn("/compare/", self.body())
+
+    def test_every_variant_part_is_explained(self):
+        for board, vs in r.VARIANTS.items():
+            for var in vs:
+                for part in var.split("-"):
+                    self.assertIn(part, dict(r.SUFFIXES), "%s-%s" % (board, var))
+
+    def test_notes_that_speak_to_the_reader_are_refused(self):
+        n = r.parse_unreleased(LOG.replace("- A hang", "- Your board no longer hangs"))
+        self.assertTrue(any("'you'" in p for p in r.check_notes(n)))
+        n = r.parse_unreleased(LOG.replace("- A hang", "- A hang in layout code"))   # "you" inside a word is fine
+        self.assertEqual(r.check_notes(n), [])
+
 
 class Categories(unittest.TestCase):
     STD = LOG.replace("### Added", "### New").replace("### Known limitations", "### Known issues")
@@ -360,6 +414,69 @@ class ReleaseAssets(unittest.TestCase):
             self.assertIn("rpcortex-v9-system-packages.zip", names)
             z = zipfile.ZipFile(os.path.join(d, "rpcortex-v9-system-packages.zip"))
             self.assertEqual(sorted(z.namelist()), ["x-fetch.app", "x-top.app"])
+
+
+def _boards(**builds):
+    return {"boards": [{"id": b, "status": "verified", "verified_build": n} for b, n in builds.items()]}
+
+
+class PretestRecord(unittest.TestCase):
+    ALL = dict(pico2_w=975, pico_w=975, pico2=975, pico=975)
+
+    def test_every_board_on_this_build_passes(self):
+        self.assertEqual(r.pretest_record(975, _boards(**self.ALL), lambda vb: self.fail("no diff needed")), [])
+
+    def test_a_missing_or_unverified_board_is_named(self):
+        b = dict(self.ALL)
+        del b["pico"]
+        got = r.pretest_record(975, _boards(**b), lambda vb: [])
+        self.assertEqual(len(got), 1)
+        self.assertIn("pico:", got[0])
+
+    def test_an_earlier_build_counts_when_only_notes_and_the_record_changed(self):
+        b = dict(self.ALL, pico=973)
+        self.assertEqual(r.pretest_record(975, _boards(**b), lambda vb: [
+            "releases/boards.json", "CHANGELOG.md", "releases/latest.json", "tools/release.py",
+            "tools/test_boards.py", ".github/workflows/ci.yml"]), [])
+
+    def test_an_earlier_build_does_not_count_when_the_source_changed(self):
+        b = dict(self.ALL, pico=973)
+        got = r.pretest_record(975, _boards(**b), lambda vb: ["releases/boards.json", "os/shell/net.cpp",
+                                                               "tools/features.py"])
+        self.assertEqual(len(got), 1)
+        self.assertIn("os/shell/net.cpp, tools/features.py", got[0])
+
+    def test_a_build_not_on_this_branch_or_a_later_one_does_not_count(self):
+        self.assertTrue(r.pretest_record(975, _boards(**dict(self.ALL, pico=970)), lambda vb: None))
+        self.assertTrue(r.pretest_record(975, _boards(**dict(self.ALL, pico=976)), lambda vb: []))
+
+    def test_the_tools_a_build_runs_are_inside_the_image(self):
+        for p in ("tools/features.py", "tools/pkgbuild.py", "tools/fatapp.py", "build.sh", "os/CMakeLists.txt"):
+            self.assertFalse(r.not_in_image(p), p)
+        for p in ("tools/check.py", "tools/test_check.py", "docs/FEATURES.md", "README.md", "releases/x.bin",
+                  "check", "os/host/run_all.sh", "LICENSE", "emu/run-tests.sh", "tools/size-guard.py"):
+            self.assertTrue(r.not_in_image(p), p)
+
+
+class StaleImages(unittest.TestCase):
+    def test_an_image_no_target_produces_is_found_and_the_rest_are_kept(self):
+        with tempfile.TemporaryDirectory() as d:
+            keep = sorted(r.published_files())
+            for f in keep + ["rpcortex-v2-pico_w-btc.bin", "rpcortex-v2-pico_w-btc.uf2", "latest.json"]:
+                open(os.path.join(d, f), "w").close()
+            self.assertEqual([os.path.basename(p) for p in r.stale_images(d)],
+                             ["rpcortex-v2-pico_w-btc.bin", "rpcortex-v2-pico_w-btc.uf2"])
+        self.assertIn("rpcortex-v2-pico_w-btc-nosd.bin", r.published_files())
+        self.assertNotIn("rpcortex-v2-pico2_w-nobt.uf2", r.published_files())    # only in its own list
+
+
+class Criteria(unittest.TestCase):
+    def test_the_stable_table_is_read_from_releasing_md(self):
+        rows = r.criteria_rows(open(r.RELEASING).read())
+        self.assertEqual([n for n, *_ in rows], list(range(1, len(rows) + 1)))
+        self.assertGreaterEqual(len(rows), 10)
+        self.assertIn("host suites", rows[0][1])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -5,6 +5,9 @@
     tools/release.py notes                the release notes as GitHub will show them
     tools/release.py cut                  dry run: every step is printed, nothing changes
     tools/release.py cut --publish        build, write, commit, tag, push, create the release
+    tools/release.py criteria             RELEASING.md's v2.0 stable list, with what can be
+                                          checked by a program checked (out/check.json from
+                                          ./check, releases/boards.json, the notes)
     tools/release.py label beta|rc|final  how finished the next release is: v2.0.640-beta, v2.0.702-rc, v2.0.731
     tools/release.py bump minor           v2.0 -> v2.1     (edits os/kernel/kernel.h)
     tools/release.py bump major "Name"    v2.1 -> v3.0     (new codename)
@@ -39,9 +42,11 @@ WHAT IT WRITES
 
 A version is vMAJOR.MINOR.BUILD with its label: v2.0.640-beta. BUILD is the commit count, so
 every release has a number no other release has, and the tag, the title and the device's comparison
-all carry it. MINOR moves for a step in what the generation runs on (v2.1 is the ESP32 port) and
-MAJOR for a new generation; `bump` does both. After a release candidate is cut, kernel.h counts the
-label on (-rc, -rc2, ...) and that is committed; otherwise nothing changes after a release. A tag is
+all carry it. MINOR moves for a step in what the generation runs on or can do (v2.0 already
+covers the four Picos and the ESP32-S3; Nova D1 comes with v2.1) and MAJOR for a new
+generation; `bump` does both. After a release candidate is cut, kernel.h counts the label on
+(-rc, -rc2, ...), and after a milestone it goes back to -beta; that is committed. After a
+beta nothing changes. A tag is
 never moved or deleted by this tool. Releases v2.01-beta to v2.05-beta used the older vMAJOR.ITER
 form and keep their tags.
 
@@ -235,6 +240,28 @@ def release_assets(outdir, tag):
     return files
 
 
+def published_files():
+    """The image files a release keeps in releases/: every target's .bin, and the .uf2
+    of those latest.json lists."""
+    names = set()
+    for b, v in targets():
+        names.add(image_stem(b, v) + ".bin")
+        if in_latest(b, v):
+            names.add(image_stem(b, v) + ".uf2")
+    return names
+
+
+def stale_images(directory):
+    """Images in `directory` that no current target produces: a variant renamed or
+    dropped (pico_w-btc became pico_w-btc-nosd) would otherwise sit there for ever,
+    looking published."""
+    if not os.path.isdir(directory):
+        return []
+    keep = published_files()
+    return sorted(os.path.join(directory, f) for f in os.listdir(directory)
+                  if re.match(r"^rpcortex-v2-.*\.(bin|uf2)$", f) and f not in keep)
+
+
 def image_stem(board, variant):
     return "rpcortex-v2-%s%s" % (board, "-" + variant if variant else "")
 RAW = "https://raw.githubusercontent.com/dash1101/RPCortex/main/releases/"
@@ -283,6 +310,9 @@ def comparable(v, build):
 
 
 def title_for(v, build):
+    """A milestone carries its codename: 'RPCortex v2.0.990 "Vela II"'. A beta or rc does not."""
+    if not v["suffix"]:
+        return 'RPCortex %s "%s"' % (display(v, build), v["codename"])
     return "RPCortex %s" % display(v, build)
 
 
@@ -321,10 +351,15 @@ def relabel(v, what, last_published=None):
 
 def next_after(v):
     """The version to carry once `v` has been published. The build number moves on
-    its own, so only a release candidate's count changes: -rc becomes -rc2."""
+    its own, so only the label changes: -rc becomes -rc2, and after a milestone (no
+    label) the line goes back to -beta. Without that, the next cut would be another
+    milestone by accident: on the stable channel, and "Latest" on GitHub. A
+    milestone is only ever made on purpose, with `label final`."""
     n = dict(v)
     if (v["suffix"] or "").startswith("-rc"):
         n["suffix"] = rc_after(v["suffix"])
+    elif not v["suffix"]:
+        n["suffix"] = "-beta"
     return n
 
 
@@ -381,7 +416,15 @@ def check_notes(notes):
     stray = notes.get("_unknown_headings", [])
     if stray:
         problems.append("Unreleased has headings that are not categories: " + ", ".join(stray))
+    # The notes describe what the OS does, not what the reader should do.
+    addressed = [t for t in [notes["summary"]] + [i for k, _ in SECTIONS for i in notes[k]] if YOU.search(t)]
+    if addressed:
+        problems.append("Unreleased speaks to the reader ('you', 'your'); say what the OS does instead: "
+                        + "; ".join(t[:60] for t in addressed[:3]))
     return problems
+
+
+YOU = re.compile(r"\byou(?:r|rs|rself|'re|'ll|'ve|'d)?\b", re.I)
 
 
 def roll_changelog(text, heading):
@@ -391,27 +434,84 @@ def roll_changelog(text, heading):
     return text[:m.start()] + fresh + "## " + heading + "\n" + text[m.end():]
 
 
+# What each part of a variant's name means, for the release page: what the image has
+# or leaves out compared with the board's standard one.
+SUFFIXES = (("nobt", "no Bluetooth at all: more memory for packages and TLS"),
+            ("btc", "Bluetooth Classic (speaker audio) beside SSH"),
+            ("nobta", "no Bluetooth audio player"),
+            ("nosd", "no microSD driver"),
+            ("noperiph", "no add-on drivers (NFC, iButton, sub-GHz, LoRa)"),
+            ("drv", "the display hub and display drivers (`display`, `driver`)"))
+
+
+def variant_trades(var):
+    meaning = dict(SUFFIXES)
+    return "; ".join(meaning.get(p, p) for p in var.split("-"))
+
+
 def render_notes(entry, boards):
     """The GitHub release body."""
     n = entry["notes"]
     lines = [entry["summary"], ""]
     for key, label in SECTIONS:
-        if n[key]:
+        if not n[key]:
+            continue
+        if key == "issues":
+            lines += ["<details><summary><b>Known issues</b> (%d)</summary>" % len(n[key]), ""] + \
+                     ["- " + i for i in n[key]] + ["", "</details>", ""]
+        else:
             lines += ["### " + label, ""] + ["- " + i for i in n[key]] + [""]
-    lines += ["### Install", "",
-              "Hold BOOTSEL, plug the board in, and copy the `.uf2` for it onto the drive that "
-              "appears. A running v2 device updates itself with `update install`.", "",
-              "| Board | Image | Size | Run on hardware |", "|---|---|---|---|"]
     status = {b["id"]: b for b in boards.get("boards", [])}
-    for a in entry["assets"]:
-        if a["kind"] != "uf2":
+    uf2s = [a for a in entry["assets"] if a["kind"] == "uf2"]
+    lines += ["### Which file", "",
+              "One image per board. The `.uf2` is what goes on from a computer: hold BOOTSEL, plug the "
+              "board in and copy the file onto the drive that appears, or `rpc flash` it with RPCortex "
+              "Studio, which keeps the board's files. The `.bin` of the same name is what `update` "
+              "installs over the air, and what `update from-file` takes.", "",
+              "| Board | Image | Size | Run on hardware |", "|---|---|---|---|"]
+    for a in uf2s:
+        if a.get("variant"):
             continue
         b = status.get(a["board"], {})
         ran = ("yes, build %s" % b["verified_build"]) if b.get("verified_build") else "not yet"
         lines.append("| %s | `%s` | %d KB | %s |" % (b.get("name", a["board"]), a["file"],
                                                     a["size"] // 1024, ran))
-    lines += ["", "Checksums are in `SHA256SUMS`. The full history is in the "
-              "[changelog](%s/blob/main/CHANGELOG.md)." % REPO_URL]
+    variants = [a for a in entry["assets"] if a.get("variant") and a["kind"] in ("uf2", "bin")]
+    seen, vrows = set(), []
+    for a in variants:
+        key = (a["board"], a["variant"])
+        if key in seen:
+            continue
+        seen.add(key)
+        stem = a["file"].rsplit(".", 1)[0]
+        vrows.append("| %s | `%s` | %s |" % (status.get(a["board"], {}).get("name", a["board"]), stem,
+                                             variant_trades(a["variant"])))
+    if vrows:
+        lines += ["", "<details><summary>Variants: the same release with a different set of features</summary>", "",
+                  "A board running a variant is offered the same variant by `update`, and "
+                  "`update --variant <name>` moves a board onto one or back (`standard`).", "",
+                  "| Board | Image (.uf2 and .bin) | Compared with the standard image |", "|---|---|---|"] + vrows + \
+                 ["", "The parts of a name: " + "; ".join("`%s` %s" % s for s in SUFFIXES) + ".", "", "</details>"]
+    lines += ["", "### Upgrading", "",
+              "- From a beta or release candidate: `sudo update install` on a Pico 2 W, a Pico 2 or a Pico "
+              "(the Pico through the computer it is plugged into). A Pico W's filesystem is too small to "
+              "hold an image, so it takes the `.uf2`, by BOOTSEL or `rpc flash`.",
+              "- From v2.00-beta to v2.05-beta: `sudo update online --force` once (those builds number "
+              "themselves differently and see this one as older); after that, updates are offered as usual.",
+              "- To get milestones only: `sudo update channel stable`. `update channel` shows which list a "
+              "board follows; changing it installs nothing.",
+              "- From v1 (MicroPython): v2 is a new firmware, flashed with the `.uf2`. Copy anything worth "
+              "keeping off the board first. `.rps` scripts carry over unchanged; v1's Python packages do not "
+              "run on v2.",
+              "", "### Checking the download", "",
+              "`sha256sum -c SHA256SUMS --ignore-missing` checks whatever was downloaded beside it. "
+              "`SHA256SUMS.sig` is its Ed25519 signature by the release key, the same key boards check "
+              "`update` against.", ""]
+    tail = "The full history is in the [changelog](%s/blob/main/CHANGELOG.md)." % REPO_URL
+    if entry.get("previous") and entry.get("tag"):
+        tail = "Full changelog: [%s...%s](%s/compare/%s...%s). %s" % (
+            entry["previous"], entry["tag"], REPO_URL, entry["previous"], entry["tag"], tail)
+    lines.append(tail)
     return "\n".join(lines) + "\n"
 
 
@@ -591,18 +691,31 @@ def cmd_cut(a):
     if any(r["display"] == display(v, build) for r in hist0["releases"]):
         raise SystemExit("%s is already in releases.json; commit something first" % display(v, build))
 
-    # 1. images
+    # 0. every board ran this build's pretest (releases/boards.json, tools/boards.py
+    # pretest --all --record). A dry run says what is missing; --publish stops on it.
+    missing = pretest_record(build)
+    if missing:
+        if not dry:
+            raise SystemExit("not ready: the pretest record does not match build %s:\n  %s\n"
+                             "Flash and pretest every board (tools/boards.py pretest --all --flash --record), "
+                             "commit releases/boards.json, then cut." % (build, "\n  ".join(missing)))
+        print("  would REFUSE --publish: the pretest record does not match build %s:\n    %s" %
+              (build, "\n    ".join(missing)))
+    else:
+        plan("pretest record: every board passed on build %s, or on a build whose source the images share" % build, dry)
+
+    # 1. images, through the same code as ./check: every image a release publishes,
+    # several at once, then the host suites once (they prove the source, which is
+    # the same for every image).
     if a.skip_build:
         plan("use the images already in out/ (they must be for build %s)" % build, dry)
     else:
-        # The host suites prove the source, which is the same for every image: they
-        # run with the first build only. Each run is about four minutes; once per
-        # image they were most of a release's build time.
-        for i, (b, var) in enumerate(targets()):
-            cmd = ["./build.sh", b] + (VARIANTS[b][var] if var else [])
-            plan("%s   (image checks%s)" % (" ".join(cmd), " and the host suites" if i == 0 else ""), dry)
-            if not dry:
-                sh(cmd, env=dict(os.environ, **({} if i == 0 else {"RPC_SKIP_HOST_SUITES": "1"})))
+        plan("tools/check.py --no-esp32: the %d images (%s), the host suites, the room table" % (
+            len(targets()), ", ".join(image_stem(b, v)[len("rpcortex-v2-"):] for b, v in targets())), dry)
+        if not dry:
+            import check
+            if not check.check(targets(), host=True, jobs=a.jobs):
+                raise SystemExit("the check failed (above); nothing was published")
 
     # 2. the images must be this version and build
     want = comparable(v, build).encode()
@@ -696,6 +809,9 @@ def cmd_cut(a):
     if milestone:
         plan("a milestone: also releases/stable.json, signed, and its images in releases/stable/", dry)
     plan("write out/release-%s/ with versioned names and SHA256SUMS" % tag, dry)
+    stale = stale_images(RELEASES) + stale_images(os.path.join(RELEASES, "stable"))
+    if stale:
+        plan("remove images no target produces any more: %s" % ", ".join(os.path.relpath(p, ROOT) for p in stale), dry)
 
     entry = {"tag": tag, "display": display(v, build), "version": "%s.%s" % (v["major"], v["minor"]),
              "build": int(build), "commit": commit, "codename": v["codename"], "date": date,
@@ -703,6 +819,8 @@ def cmd_cut(a):
              "notes": {k: notes[k] for k, _ in SECTIONS},
              "assets": [{k: x[k] for k in x if k != "_src"} for x in assets],
              "url": "%s/releases/tag/%s" % (REPO_URL, tag)}
+    if hist0["releases"]:
+        entry["previous"] = hist0["releases"][0]["tag"]
     boards = load_json(os.path.join(RELEASES, "boards.json"), {"boards": []})
     body = render_notes(entry, boards)
 
@@ -744,6 +862,7 @@ def cmd_cut(a):
             open(os.path.join(outdir, name), "wb").write(data)
             sums.append("%s  %s" % (hashlib.sha256(data).hexdigest(), name))
     open(os.path.join(outdir, "SHA256SUMS"), "w").write("\n".join(sums) + "\n")
+    open(os.path.join(outdir, "SHA256SUMS.sig"), "w").write(sign_file(os.path.join(outdir, "SHA256SUMS")))
     for b, var in targets():
         # A variant only in its board's list is downloaded over the air as its .bin;
         # its .uf2 is on the GitHub release, not in the repository, which every
@@ -752,6 +871,8 @@ def cmd_cut(a):
             src = os.path.join(ROOT, "out", "%s.%s" % (image_stem(b, var), kind))
             if os.path.exists(src):
                 open(os.path.join(RELEASES, "%s.%s" % (image_stem(b, var), kind)), "wb").write(open(src, "rb").read())
+    for p in stale:
+        os.remove(p)
     latest = os.path.join(RELEASES, "latest.json")
     open(latest, "w").write(manifest_text({"name": "RPCortex releases", "format": 2,
                                            "maintainer": "dash1101", "packages": latest_ota}))
@@ -799,8 +920,10 @@ def cmd_cut(a):
     sh(["git", "push", "origin", "main"])
     sh(["git", "push", "origin", tag])
     gh = ["gh", "release", "create", tag, "--title", title, "--notes-file", os.path.join(outdir, "NOTES.md")]
+    # Only a milestone is "Latest" on GitHub; a beta or rc is a pre-release and says
+    # so, so that it never takes Latest from the stable release before it.
     if v["suffix"]:
-        gh.append("--prerelease")
+        gh += ["--prerelease", "--latest=false"]
     else:
         gh.append("--latest")
     files = release_assets(outdir, tag)
@@ -819,6 +942,147 @@ def cmd_cut(a):
         print("kernel.h is now %s" % display(nxt))
 
 
+# --- the pretest record and the stable criteria ---------------------------------
+
+# What may change between the build the boards were pretested on and the build that
+# is cut without the images being different: releases/ (the record itself, and the
+# files an earlier cut wrote), documents, CI, the host suites and the host tools
+# no build runs.
+# Anything else is taken to reach an image.
+HOST_ONLY_TOOLS = ("release.py", "pretest.py", "soak.py", "boards.py", "check.py", "worktree.sh",
+                   "devsmoke.py", "benchmark.py", "bench.py", "heaptrace.py", "putfile.py", "rpc-push.sh",
+                   "size-guard.py", "size-report.py", "size-baseline.json")
+
+
+def not_in_image(path):
+    if path.startswith(("releases/", "docs/", ".github/", "os/host/", "emu/")) or path.endswith(".md") \
+            or path in ("check", "LICENSE"):
+        return True
+    d, _, f = path.rpartition("/")
+    return d == "tools" and (f in HOST_ONLY_TOOLS or (f.startswith("test_") and f.endswith(".py")))
+
+
+def commit_of_build(build, head_build=None):
+    """The commit this branch was at when its count was `build`; None if there is none.
+    With merges the count is not the distance back, so the first-parent line is
+    walked, each commit's count read, until it reaches `build`."""
+    build = int(build)
+    try:
+        for sha in out(["git", "rev-list", "--first-parent", "--max-count=500", "HEAD"]).split():
+            n = int(out(["git", "rev-list", "--count", sha]))
+            if n == build:
+                return sha
+            if n < build:
+                return None
+    except subprocess.CalledProcessError:
+        pass
+    return None
+
+
+def pretest_record(build, boards=None, changed=None):
+    """Why releases/boards.json does not show every board passing pretest on `build`:
+    [] when it does. A board verified on an earlier build counts when everything
+    changed since then is outside the images (the record's own commit, notes, docs).
+    `changed(vbuild)` gives the paths changed since a build (git, by default)."""
+    boards = boards if boards is not None else load_json(os.path.join(RELEASES, "boards.json"), {"boards": []})
+    if changed is None:
+        def changed(vb):
+            sha = commit_of_build(vb, build)
+            if not sha:
+                return None
+            return [p for p in out(["git", "diff", "--name-only", sha, "HEAD"]).splitlines() if p]
+    by_id = {b["id"]: b for b in boards.get("boards", [])}
+    problems = []
+    for name in BOARDS:
+        b = by_id.get(name)
+        vb = (b or {}).get("verified_build")
+        if not b or b.get("status") != "verified" or not vb:
+            problems.append("%s: not verified in releases/boards.json" % name)
+            continue
+        if int(vb) == int(build):
+            continue
+        if int(vb) > int(build):
+            problems.append("%s: verified on build %s, later than this one (%s)" % (name, vb, build))
+            continue
+        paths = changed(int(vb))
+        if paths is None:
+            problems.append("%s: verified on build %s, and that build's commit is not on this branch" % (name, vb))
+            continue
+        inside = [p for p in paths if not not_in_image(p)]
+        if inside:
+            problems.append("%s: verified on build %s; since then %s changed" % (
+                name, vb, ", ".join(inside[:3]) + (" and %d more" % (len(inside) - 3) if len(inside) > 3 else "")))
+    return problems
+
+
+RELEASING = os.path.join(ROOT, "RELEASING.md")
+
+
+def criteria_rows(text):
+    """The rows of RELEASING.md's "Before v2.0 goes stable" table: (number, what, how, status)."""
+    m = re.search(r"^## Before v2\.0 goes stable\s*\n(.*?)(?=^## )", text, re.S | re.M)
+    if not m:
+        raise SystemExit("RELEASING.md has no 'Before v2.0 goes stable' section")
+    rows = []
+    for line in m.group(1).splitlines():
+        cells = line.split("|")
+        if len(cells) >= 6 and cells[1].strip().isdigit():
+            rows.append((int(cells[1].strip()), cells[2].strip(), cells[3].strip(), "|".join(cells[4:-1]).strip()))
+    return rows
+
+
+def machine_checks(build, record, notes, boards=None, changed=None):
+    """{criterion number: (passed, what was seen)} for the ones a program can check."""
+    res = {}
+    commit = out(["git", "rev-parse", "HEAD"]) if record is not None else None
+    fresh = record and record.get("commit") == commit and not record.get("dirty")
+    why_stale = ("no ./check record" if not record else
+                 "the ./check record is for %s, not this commit" % record.get("commit", "?")[:8]
+                 if record.get("commit") != commit else "the ./check record is from a tree with changes")
+    h = (record or {}).get("host") if fresh else None
+    if not h:
+        res[1] = (False, why_stale if not fresh else "no host-suite run recorded for this commit (./check)")
+    else:
+        res[1] = (bool(h.get("ok")), "%d passed, %d failed, %d skipped%s on this commit (one run; the item asks "
+                  "for three)" % (h.get("passed", 0), h.get("failed", 0), h.get("skipped", 0),
+                                 ", not run: " + " ".join(h["not_run"]) if h.get("not_run") else ""))
+    if not fresh:
+        res[2] = (False, why_stale)
+    else:
+        imgs = record.get("images", {})
+        want = [image_stem(b, v)[len("rpcortex-v2-"):] for b, v in targets()]
+        missing = [n for n in want if n not in imgs]
+        bad = [n for n in want if n in imgs and not imgs[n].get("ok")]
+        room = ", ".join("%s %s KB" % (n, imgs[n]["left_kb"]) for n in want if "left_kb" in imgs.get(n, {}))
+        if missing:
+            res[2] = (False, "not built on this commit: %s (./check)" % ", ".join(missing))
+        else:
+            res[2] = (not bad, ("FAILED: %s; " % ", ".join(bad) if bad else "") + "left: " + room)
+    missing = pretest_record(build, boards, changed)
+    res[3] = (not missing, "every board on build %s" % build if not missing else "; ".join(missing))
+    res[10] = (bool(notes.get("issues")), "%d Known issues lines under Unreleased" % len(notes.get("issues", []))
+               if notes.get("issues") else "Unreleased has no Known issues lines")
+    return res
+
+
+def cmd_criteria(_a):
+    import check
+    build = build_number()
+    rows = criteria_rows(open(RELEASING).read())
+    got = machine_checks(build, check.load_record(), parse_unreleased(open(CHANGELOG).read()))
+    print("RELEASING.md, Before v2.0 goes stable: build %s\n" % build)
+    for n, what, how, status in rows:
+        what = re.sub(r"\s+", " ", what)
+        if n in got:
+            ok, seen = got[n]
+            print("  [%s] %2d  %s\n          %s" % ("x" if ok else "!", n, what, seen))
+        else:
+            print("  [ ] %2d  %s\n          by hand: %s" % (n, what, how))
+    passed = all(ok for ok, _ in got.values())
+    print("\n[x] checked and holds   [!] checked and does not   [ ] by hand (RELEASING.md says how)")
+    return 0 if passed else 1
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0],
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -828,7 +1092,10 @@ def main():
     c = sub.add_parser("cut")
     c.add_argument("--publish", action="store_true", help="really do it (default: a dry run)")
     c.add_argument("--skip-build", action="store_true", help="use the images already in out/")
+    c.add_argument("--jobs", type=int, default=3, help="images built at once (default 3)")
     c.set_defaults(fn=cmd_cut)
+    sub.add_parser("criteria", help="RELEASING.md's stable criteria, with the checkable ones checked"
+                   ).set_defaults(fn=cmd_criteria)
     b = sub.add_parser("bump")
     b.add_argument("what", choices=("minor", "major"))
     b.add_argument("name", nargs="?", help="the codename, for a new major")
@@ -838,7 +1105,7 @@ def main():
     lb.add_argument("what", choices=("beta", "rc", "final"))
     lb.set_defaults(fn=cmd_label)
     a = ap.parse_args()
-    a.fn(a)
+    sys.exit(a.fn(a) or 0)
 
 
 if __name__ == "__main__":

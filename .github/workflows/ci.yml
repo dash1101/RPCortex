@@ -1,16 +1,24 @@
 name: ci
 
-# Every push and pull request builds all four boards and runs the host suites.
-# build.sh does both: it refuses an image that overflows its flash slot, runs the
-# two image checks (check-flashsafe, check-stackswitch), then os/host/run_all.sh.
+# Every push and pull request: the four standard images, each checked by build.sh
+# (it refuses an image that overflows its flash slot and runs check-flashsafe and
+# check-stackswitch on it), and the host suites ONCE, after the Pico 2 W image,
+# whose packages realapp_test and fuzz_loader_test load. All of it through
+# tools/check.py, the same command as on a desk (`./check --board <board>`), so a
+# failing build shows its own error and every job ends with the room-left table.
 #
 # The pico-sdk and littlefs are not in this repository, so they are cloned at the
-# revisions this project builds with. Bump them here and nowhere else.
+# revisions this project builds with. Bump them here and nowhere else. The release
+# variants and the ESP32-S3 are left to `./check` on a desk: six more images and
+# ESP-IDF would triple the time for what a release run checks anyway.
 
 on:
   push:
-    branches: [main]
   pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   PICO_SDK_TAG: "2.3.0"
@@ -19,17 +27,23 @@ env:
 jobs:
   build:
     runs-on: ubuntu-24.04
+    # A slow package mirror once held a job for 70 minutes; a normal run is under 10.
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        board: [pico2_w, pico2, pico_w, pico]
+        include:
+          - { board: pico2_w, check: "--board pico2_w --quick" }
+          - { board: pico2,   check: "--board pico2 --quick --no-host" }
+          - { board: pico_w,  check: "--board pico_w --quick --no-host" }
+          - { board: pico,    check: "--board pico --quick --no-host" }
     steps:
       - uses: actions/checkout@v4
 
       - name: Install toolchain
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
             cmake ninja-build g++ gcc-arm-none-eabi libnewlib-arm-none-eabi \
             libstdc++-arm-none-eabi-newlib libusb-1.0-0-dev pkg-config python3 patch
 
@@ -53,18 +67,36 @@ jobs:
             https://github.com/littlefs-project/littlefs.git littlefs
 
       - name: RPCortex Studio, for its suite against this firmware's files
+        if: matrix.board == 'pico2_w'
         uses: actions/checkout@v4
         with: { repository: dash1101/rpcortex-studio, path: rpcortex-studio }
 
-      - name: Build ${{ matrix.board }} and run the host suites
+      # shell: bash runs with pipefail, so tee cannot hide check.py's exit status.
+      - name: ./check ${{ matrix.check }}
+        shell: bash
         env: { RPC_STUDIO_DIR: "${{ github.workspace }}/rpcortex-studio" }
-        run: ./build.sh ${{ matrix.board }}
+        run: python3 tools/check.py ${{ matrix.check }} --jobs 1 | tee check.out
 
-      - name: Image size
+      - name: Room left
+        if: always()
+        shell: bash
         run: |
-          ls -l out/
-          echo "### ${{ matrix.board }}" >> "$GITHUB_STEP_SUMMARY"
-          stat -c '%n %s bytes' out/rpcortex-v2-${{ matrix.board }}.uf2 >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "### ${{ matrix.board }}"
+            echo '```'
+            sed -n '/image .*size KB/,/^$/p' check.out 2>/dev/null || true
+            grep -E '^  (ok|FAILED) +host suites' check.out 2>/dev/null || true
+            tail -1 check.out 2>/dev/null || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Logs of a failed check
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: check-logs-${{ matrix.board }}
+          path: out/check/
+          retention-days: 7
 
       - uses: actions/upload-artifact@v4
         with:

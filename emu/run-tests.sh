@@ -10,10 +10,20 @@ V2="$(dirname "$HERE")"
 # Renode's Robot runner needs its own Python dependencies, which are not the
 # ones Renode itself installs. A venv beside the platform keeps them out of the
 # system and out of the repo.
+#
+# The requirements come from Renode's own install: $RENODE_DIR, else the directory
+# renode-test runs from, else /opt/renode (where Renode's Linux packages put it).
 VENV="$HERE/.venv"
 if [ ! -x "$VENV/bin/python" ]; then
+    if [ -z "${RENODE_DIR:-}" ] && command -v renode-test >/dev/null 2>&1; then
+        RENODE_DIR="$(dirname "$(readlink -f "$(command -v renode-test)")")"
+        [ -f "$RENODE_DIR/tests/requirements.txt" ] || RENODE_DIR=""
+    fi
+    RENODE_DIR="${RENODE_DIR:-/opt/renode}"
+    REQ="$RENODE_DIR/tests/requirements.txt"
+    [ -f "$REQ" ] || { echo "No $REQ: set RENODE_DIR to where Renode is installed."; exit 1; }
     python3 -m venv "$VENV" || exit 1
-    "$VENV/bin/pip" install -q -r /opt/renode/tests/requirements.txt || exit 1
+    "$VENV/bin/pip" install -q -r "$REQ" || exit 1
 fi
 
 # Every suite in tests/, unless suites are named:

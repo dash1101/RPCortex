@@ -14,6 +14,7 @@ is allowed to grow, as long as somebody decided it should.
 
     size-guard.py check  <board> <image.bin>     print a line if it moved a lot
     size-guard.py update <board> <image.bin>     record this size as the baseline
+    size-guard.py refresh [<out dir>]            record every standard image in out/
 """
 import json
 import os
@@ -34,10 +35,36 @@ def load():
         return {}
 
 
+BOARDS = ("pico2_w", "pico_w", "pico2", "pico")
+REFRESH = "tools/size-guard.py refresh"
+
+
+def save(base):
+    with open(baseline_path(), "w") as f:
+        json.dump(base, f, indent=2, sort_keys=True)
+        f.write("\n")
+
+
+def refresh(outdir):
+    """Every standard image found in `outdir` becomes its board's baseline."""
+    base = load()
+    done = []
+    for b in BOARDS:
+        img = os.path.join(outdir, "rpcortex-v2-%s.bin" % b)
+        if os.path.exists(img):
+            base[b] = os.path.getsize(img)
+            done.append("%s %d KB" % (b, base[b] // 1024))
+    save(base)
+    print("    baselines now: " + (", ".join(done) or "none found in " + outdir))
+    return 0 if done else 1
+
+
 def main():
+    if len(sys.argv) in (2, 3) and sys.argv[1] == "refresh":
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        return refresh(sys.argv[2] if len(sys.argv) == 3 else os.path.join(root, "out"))
     if len(sys.argv) != 4 or sys.argv[1] not in ("check", "update"):
-        print(__doc__.strip().splitlines()[-2])
-        print(__doc__.strip().splitlines()[-1])
+        print("\n".join(__doc__.strip().splitlines()[-3:]))
         return 2
     mode, board, image = sys.argv[1:]
     size = os.path.getsize(image)
@@ -45,24 +72,24 @@ def main():
 
     if mode == "update":
         base[board] = size
-        with open(baseline_path(), "w") as f:
-            json.dump(base, f, indent=2, sort_keys=True)
-            f.write("\n")
+        save(base)
         print("    baseline for %s is now %d KB" % (board, size // 1024))
         return 0
 
     if board not in base:
-        print("    no size baseline for %s yet: tools/size-guard.py update %s %s" % (board, board, image))
+        print("    no size baseline for %s yet: tools/size-guard.py update %s %s (or, after a full\n"
+              "    build, %s records every board)" % (board, board, image, REFRESH))
         return 0
     delta = size - base[board]
     if delta > THRESHOLD:
         print("    [?] %s grew %d KB since the recorded baseline (%d KB -> %d KB)."
               % (board, delta // 1024, base[board] // 1024, size // 1024))
         print("        tools/size-report.py shows where; if the growth is wanted,")
-        print("        tools/size-guard.py update %s %s records it." % (board, image))
+        print("        tools/size-guard.py update %s %s records it (%s: every board)."
+              % (board, image, REFRESH))
     elif delta < -THRESHOLD:
-        print("    %s is %d KB smaller than its baseline; 'update' records the saving."
-              % (board, -delta // 1024))
+        print("    %s is %d KB smaller than its baseline; tools/size-guard.py update %s %s records\n"
+              "    the saving (%s: every board)." % (board, -delta // 1024, board, image, REFRESH))
     return 0
 
 
