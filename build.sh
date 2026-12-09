@@ -243,8 +243,8 @@ fi
 # than a broken one.
 #
 # ESP32-S3 is NOT in the default list. It is built by name (./build.sh esp32s3,
-# above) while the port is being brought up: it has the shell and the
-# filesystem but not yet the network, packages or updates (ESP32.md).
+# above), because it needs ESP-IDF, which a Pico build does not; tools/release.py
+# builds it by name with the Picos (ESP32.md).
 [ ${#BOARDS[@]} -eq 0 ] && BOARDS=(pico2_w pico_w pico2 pico)
 
 mkdir -p out

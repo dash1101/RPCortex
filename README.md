@@ -57,9 +57,9 @@ The shell and commands will feel familiar, and `.rps` scripts carry over unchang
   privileges there, so a bad one can stop the whole board, and the Pico W is the
   tightest of all: HTTPS alone needs about 45 KB of its RAM.
 - **The ESP32-S3** (16 MB flash, 8 MB PSRAM) runs the shell, files, accounts,
-  Wi-Fi, HTTPS, SSH and WebAssembly apps. Bluetooth, the microSD card, native
-  packages, updates over the air and the network bridge aren't there yet, and their
-  commands say so. [ESP32.md](ESP32.md) has the details.
+  Wi-Fi, HTTPS, SSH, WebAssembly apps, tabs and swap, and updates itself over the air
+  with a rollback. Bluetooth, the microSD card, native packages and the network bridge
+  aren't there yet, and their commands say so. [ESP32.md](ESP32.md) has the details.
 
 ## Put it on the board
 
@@ -90,11 +90,14 @@ are variants, named for how they differ:
 So `rpcortex-v2-pico_w-btc-nosd.uf2` is a Pico W image with Bluetooth Classic and
 without microSD. A board can move between them and keep its files.
 
-**An ESP32-S3:** download `rpcortex-v2-esp32s3.bin` from the releases page and write
-it at offset 0 with
+**An ESP32-S3:** download `rpcortex-v2-esp32s3.factory.bin` from the releases page
+(the whole flash: bootloader, partition table and the OS) and write it at offset 0 with
 [RPCortex Studio](https://github.com/dash1101/rpcortex-studio)
-(`rpc --port <port> flash rpcortex-v2-esp32s3.bin`, naming the board's serial port),
-which saves a backup of the board's flash first. [ESP32.md](ESP32.md) covers the build and the ports.
+(`rpc --port <port> flash rpcortex-v2-esp32s3.factory.bin`), which saves a backup of the
+board's flash first, or with esptool
+(`esptool --chip esp32s3 --after watchdog-reset write-flash 0 rpcortex-v2-esp32s3.factory.bin`).
+The plain `rpcortex-v2-esp32s3.bin` is the OS alone, for updates; it does not start
+written at offset 0. [ESP32.md](ESP32.md) covers the build and the ports.
 
 RPCortex Studio can flash a Pico too (`rpc flash`), and keeps the files on the board
 when it does.
@@ -102,7 +105,8 @@ when it does.
 ## First steps
 
 Open the board's serial port in any terminal (PuTTY, `screen`, `minicom`, or
-`rpc tui`) at 115200 baud. On an ESP32-S3 that's the port of its USB-serial chip.
+`rpc tui`) at 115200 baud. On an ESP32-S3 either USB port works: its USB-serial chip or
+its own USB.
 
 The first start asks five things, all of which can be changed later: a root
 password, the owner's name, a device name, Wi-Fi (on boards with a radio) and the
@@ -161,29 +165,28 @@ firmware if one is kept. `help recovery` lists the tools for doing it by hand.
   console can turn it back on.
 - **Updates and recovery.** `update` installs new firmware over the air (on the
   Pico, through the computer it's plugged into), checked against a signed release
-  list, and can roll it back. The Pico W is updated by flashing a `.uf2`, and the
-  ESP32-S3 with RPCortex Studio, for now. A boot that keeps failing works through a recovery
+  list, and can roll it back. The Pico W is updated by flashing a `.uf2`. A boot that keeps failing works through a recovery
   ladder by itself, and never deletes files that still mount.
 
 ### What each board has
 
-| | Pico | Pico W | Pico 2 | Pico 2 W |
-|---|---|---|---|---|
-| Shell, accounts, sudo, packages, scripts, jobs | yes | yes | yes | yes |
-| RPC Studio over USB, and the network bridge | yes | yes | yes | yes |
-| SSH to it through the computer it's plugged into (`rpc gateway`) | yes | yes | yes | yes |
-| microSD (`sd`), swap (`swap`), `network off` | yes | yes | yes | yes |
-| Wi-Fi, HTTPS and an SSH server of its own | | yes | | yes |
-| `tailnet`: on a Tailscale network | | no (too little memory) | | yes |
-| Bluetooth LE: scans, the link to RPC Studio | | yes | | yes |
-| Bluetooth Classic (`bt scan classic`) | | variant image | | yes |
-| Bluetooth audio to a speaker (`btaudio`) | | custom image | | yes |
-| Add-on drivers: NFC, iButton, sub-GHz, LoRa | custom image | custom image | yes | yes |
-| `tabs` | custom image | custom image | yes | yes |
-| `driver` and `display`: one display for every program | variant image | custom image | variant image | variant image |
-| Packages sandboxed by the memory protection unit | | | yes | yes |
-| Large packages run from flash | | | yes | yes |
-| A/B firmware slots: an update is tried before it is kept | | | yes | yes |
+| | Pico | Pico W | Pico 2 | Pico 2 W | ESP32-S3 |
+|---|---|---|---|---|---|
+| Shell, accounts, sudo, packages, scripts, jobs | yes | yes | yes | yes | yes (WebAssembly packages only) |
+| RPC Studio over USB, and the network bridge | yes | yes | yes | yes | RPC Studio; no bridge yet |
+| SSH to it through the computer it's plugged into (`rpc gateway`) | yes | yes | yes | yes | not tried yet |
+| microSD (`sd`), swap (`swap`), `network off` | yes | yes | yes | yes | swap |
+| Wi-Fi, HTTPS and an SSH server of its own | | yes | | yes | yes |
+| `tailnet`: on a Tailscale network | | no (too little memory) | | yes | no (not built for it) |
+| Bluetooth LE: scans, the link to RPC Studio | | yes | | yes | not yet |
+| Bluetooth Classic (`bt scan classic`) | | variant image | | yes | no (the S3 has none) |
+| Bluetooth audio to a speaker (`btaudio`) | | custom image | | yes | no |
+| Add-on drivers: NFC, iButton, sub-GHz, LoRa | custom image | custom image | yes | yes | not yet |
+| `tabs` | custom image | custom image | yes | yes | yes |
+| `driver` and `display`: one display for every program | variant image | custom image | variant image | variant image | not yet |
+| Packages sandboxed by the memory protection unit | | | yes | yes | |
+| Large packages run from flash | | | yes | yes | |
+| A/B firmware slots: an update is tried before it is kept | | | yes | yes | yes (rollback by the bootloader) |
 
 The last three rows are hardware the RP2040 doesn't have. On the RP2040 boards the
 firmware slot is too small for everything at once, so some features need a custom

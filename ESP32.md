@@ -5,6 +5,17 @@ different processor, SDK and radio under the same shell, files, accounts and net
 This is what the port involves, what works on it so far, in what order the rest comes,
 and how working on it fits the same commands used for the Picos.
 
+**Using one, in short.** The board needs 16 MB of flash and 8 MB of PSRAM (an N16R8).
+`rpc flash latest` (RPCortex Studio after 1.8.0, once a release carries the board)
+downloads the release's `rpcortex-<tag>-esp32s3.factory.bin`, checks it against the
+release's checksum, saves the board's flash and writes the image at offset 0. By hand
+it is `esptool --chip esp32s3 --after watchdog-reset write-flash 0 <file>`. Then open
+the console on either USB port at 115200: first-run setup, login and the shell, as on
+a Pico. From then on `update check` and `sudo update install` keep it current over
+Wi-Fi, and `update rollback --now` goes back. It has the shell, files, accounts and
+sudo, Wi-Fi, HTTPS, SSH, WebAssembly apps, `top`, `fetch`, `settings`, tabs and swap;
+native packages and Bluetooth are not on it yet.
+
 ## The first board: ESP32-S3 N16R8
 
 The board the port is developed on, as `rpc esp info` reads it:
@@ -14,8 +25,8 @@ The board the port is developed on, as `rpc esp info` reads it:
 | Chip | ESP32-S3 (QFN56), revision v0.2: two Xtensa LX7 cores at 240 MHz, plus an LP core |
 | RAM | 512 KB on the chip, and **8 MB of PSRAM** in the package (octal) |
 | Flash | **16 MB**, quad SPI |
-| Radio | Wi-Fi, and Bluetooth 5 (LE only: the S3 has no Bluetooth Classic) |
-| USB | two USB-C ports on the common DevKitC-1-style boards: one through a USB-serial chip (a CH343 here), one the S3's own USB |
+| Radio | Wi-Fi, and Bluetooth 5 (LE only: the S3 has no Bluetooth Classic). The port uses the Wi-Fi only so far |
+| USB | two USB-C ports on the common DevKitC-1-style boards: one through a USB-serial chip (a CH343 here), one the S3's own USB (USB Serial/JTAG). The console answers on both |
 | LED | an RGB (WS2812) LED; GPIO 48 on most N16R8 boards, to be confirmed on this one |
 
 Notes that shape the port:
@@ -30,8 +41,10 @@ Notes that shape the port:
   screen buffer and a full TLS stack fit at once. PSRAM is slower than the chip's
   own RAM, so the kernel, stacks and interrupt paths stay in internal RAM, and big
   buffers and package data go to PSRAM.
-- **No Bluetooth Classic on the S3** (`btclassic` and `btaudio` are not offered on
-  this board). Bluetooth LE and the link to RPC Studio work as on the Picos.
+- **No Bluetooth in the port yet.** The image is built without it: no Bluetooth
+  link to RPC Studio, no Web Bluetooth, and `bt` says it is not on the ESP32 yet
+  (step 7). The S3 has no Bluetooth Classic at all, so `btclassic` and `btaudio`
+  will not come to this board even then.
 - The original ESP32 has Classic; the C5/C6 are RISC-V. The S3 comes first.
 
 ## What moves, and what is rewritten
@@ -71,17 +84,20 @@ honest (anything the host build needs a stub for is platform code).
    list of what the HAL has to cover.
 3. **ESP-IDF build** (done, 2026-12-05): `./build.sh esp32s3` runs `idf.py` on
    the project in `os/esp32/` (build directory and generated sdkconfig in
-   `os/build_esp32s3/`, nothing fetched) and writes a merged image for offset 0,
-   `out/rpcortex-v2-esp32s3.bin`, which `rpc flash` writes. The board is in
-   `tools/features.py` (outside `BOARDS`, so no release or `measure` builds it)
+   `os/build_esp32s3/`, nothing fetched) and writes two files: a merged image
+   for offset 0 (bootloader, partition table and app),
+   `out/rpcortex-v2-esp32s3.factory.bin`, which `rpc flash` writes, and the app
+   alone, `out/rpcortex-v2-esp32s3.bin`, which is what an update downloads
+   (step 9). The board is in `tools/features.py` (outside its `BOARDS`, so
+   `measure` does not build it; `tools/release.py` does)
    with Wi-Fi and SSH, both standard; `--with`/`--without` work as for the Picos
    (`./build.sh esp32s3 --without wifi` makes `-nowifi`), and what is not ported
-   is refused there. The standard image: a 1278 KB app in a 4032 KB partition
-   (485 KB without Wi-Fi). The build needs the Pico SDK checkout in `./sdk` too
+   is refused there. The standard image: a 1483 KB app (2026-12-09, with the
+   update code) in a 4032 KB partition. The build needs the Pico SDK checkout in `./sdk` too
    (below, under TLS).
 4. **A console and a shell on the S3** (done, seen on the board 2026-12-05):
    boot banner, POST, first-run setup, login, and the shell on UART0 (the CH343
-   port) at 115200. Checked on the board: `ver`, `help`, `echo`, `ls`, `cat`,
+   port) at 115200, and since 2026-12-08 on the S3's own USB as well (below). Checked on the board: `ver`, `help`, `echo`, `ls`, `cat`,
    `cp`, `rm`, `mkdir`, `tree`, `wc` through a pipe, `>` redirection, `meminfo`,
    `sysinfo`, `fetch`, `features`, `ps`, `bg`, `date set`, `sudo`, `mkacct`,
    Ctrl+C, `reboot` and `logdump`. Files, accounts and settings survive a reflash
@@ -106,8 +122,9 @@ honest (anything the host build needs a stub for is platform code).
      with DTR and RTS asserted, as `rpc` does, does not reset the board (six
      opens in a row left its uptime running); a tool that opens it with them
      low does reset it, because on this board they drive the boot and reset
-     pins. `rpc` does not find the board by itself (it looks for the Raspberry
-     Pi USB ID), so the port is named with `--port` or `RPC_PORT`. With RPC
+     pins. `rpc` uses the S3's own USB port by itself when it is the only
+     board attached (RPC Studio after 1.8.0, not released yet); the CH343 port, or one board of
+     several, is named with `--port` or `RPC_PORT`. With RPC
      Studio after 1.6.0, `rpc exec reboot` returns as soon as the board's boot
      ROM speaks (before, it waited out its timeout). `rpc term` has not been
      tried on this board.
@@ -123,14 +140,36 @@ honest (anything the host build needs a stub for is platform code).
      There is no flow control on this port, so that buffer is all there is.
      The interrupt is the fix: three 64 KB puts went across with the old 2 KB
      buffer and the interrupt alone; the 4 KB is for the window's two lines.
+   - **The console on the S3's own USB** (USB Serial/JTAG, `303a:1001`, seen
+     2026-12-08): the same console as on the CH343 port, so one cable to
+     either port is enough. Both ports are read; the output goes to the port
+     the last key came from, and to both while nobody has typed, or when the
+     computer on the USB port has gone (it is seen as gone after 250 ms
+     without the host's frame counter moving: that counter stops now and then
+     while the host is there, and a reply sent only to the other port lost
+     the link one transfer in five before the 250 ms). `rpc put` of 1.4 MB at
+     about 102 KB/s, eight in a row with the checksum the same; pretest's
+     128 KB both ways at 67 to 72 KB/s up and 114 to 138 KB/s down. Things
+     that differ from the CH343 port: esptool has to end with `--after
+     watchdog-reset` (its default leaves the chip in its download mode, `rpc`
+     passes it); that reset, and only that one, makes the USB device go away
+     and come back, often as another `ttyACM` number, so a tool should name
+     it by its `/dev/serial/by-id/` path; a `reboot` or an update's restart
+     keeps the port. Known issue: the first open after such a reset can show
+     the tail of the boot banner, echoed back by the computer's terminal
+     settings before the program opening it has set them, which then reads as
+     a user name at the login prompt; Enter again gives a clean prompt.
    - **Not there yet, and each says so**: Bluetooth, the microSD card and the
-     add-on drivers ("Not on the ESP32 yet"), `update`, `power`, the CPU clock
+     add-on drivers ("Not on the ESP32 yet"), `power`, the CPU clock
      (`pulse`), the USB drive and keyboard, the network bridge, and native
      packages (`pkg` refuses an ARM one before downloading it, since this board
      calls itself `xtensa`, and `launch_loaded` refuses one from a file before
      anything jumps into it). WebAssembly apps do run: step 6.
-     Seen answering on the board: `bt` and `update`. DEVICE-UNCONFIRMED: both
-     package refusals, `power`, `pulse`, `download`, `hid` and `usbmode`.
+     Seen answering on the board: `bt`, and `pkg`'s refusal (`sudo pkg install
+     htop`: "htop is built for armv6m; this board is xtensa.", 2026-12-09;
+     `pkg search` marks such packages `[not for this board]`). `update` works
+     now (step 9). DEVICE-UNCONFIRMED: the refusal of a native package from a
+     file, `power`, `pulse`, `download`, `hid` and `usbmode`.
    - **A crash** (seen 2026-12-06, on a throwaway image with a command that
      faulted on purpose): a fault, `abort()` or a failed assert goes through
      ESP-IDF's panic handler, which prints a Guru Meditation report and
@@ -296,36 +335,58 @@ honest (anything the host build needs a stub for is platform code).
      relocations for Xtensa, `pkgcheck` for Xtensa.
 7. **Bluetooth LE** (NimBLE) and the link service.
 8. **Preemption and protection** on Xtensa.
-9. `pretest --flash` and `release.py` gain the board; signed images as on the Picos.
+9. **Releases, updates and pretest** (done, seen on the board 2026-12-09).
+   - **Releases**: `tools/release.py` builds the board with the Picos and
+     publishes `rpcortex-<tag>-esp32s3.factory.bin` (kind `factory`, for a
+     computer) and `rpcortex-<tag>-esp32s3.bin` (the app), which is what the
+     board's `latest.json` entry (`esp32s3`, arch `xtensa`) and
+     `images-esp32s3.json` point at, signed as for the Picos. No system
+     packages are published for it: `top`, `fetch` and `settings` are built
+     into this firmware (`RPC_SYSAPPS_BUILTIN`, `os/shell/sysapps_builtin.cpp`),
+     and `update system` says so. One standard image; `features add|remove`
+     lists the costs but does not switch images here.
+   - **Updates** (`os/esp32/update_esp32.cpp`): the partition table has two
+     app partitions, `ota_0` (4032 KB) and `ota_1` (4096 KB), and the 8 MB
+     filesystem after them. `update check` and `update install` read the same
+     signed list as a Pico; the app is downloaded to the filesystem, its
+     SHA-256 and signature checked, then checked to be an ESP32-S3 image for
+     this board, written into the partition not running with ESP-IDF's
+     `esp_ota_*` calls, and made the one to boot. `update from-file <path>`
+     does the same for a file put on the board. ESP-IDF's app rollback is on
+     (`CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`): the new firmware is on trial
+     until it reaches the end of its boot, and if it restarts before that the
+     bootloader starts the old one, which says "The update to v... did not
+     start, so this firmware was started again" and will not offer that
+     version again. `update rollback` shows the firmware in the other
+     partition and `update rollback --now` starts it. Seen: an image built to
+     read a test list (`RPC_TEST_MANIFEST_URL`, served from a computer)
+     updated to the standard one with `sudo update install --yes`; `update
+     from-file`; an image built to restart before the end of its boot
+     (`RPC_TEST_BOOTLOOP`) rolled back by itself; `update check` against the
+     published list, which says "No release listed for this board (esp32s3)"
+     until a release lists it. DEVICE-UNCONFIRMED: an install from the
+     published list (none lists the board yet) and `update rollback --now`.
+   - **pretest**: `tools/pretest.py --port <by-id path> [--flash]` flashes
+     the factory image through esptool and, in place of the native selftest
+     package, runs the same checks as shell commands over the link (memory,
+     files, timers, a pipe, the registry, DNS, HTTPS, a certificate that has
+     to be refused, a WebAssembly app, the update check) and the 128 KB link
+     transfer. `tools/soak.py --load` runs on it as on a Pico.
 
 ## The workflow, the same as for the Picos
 
 ```
-./build.sh esp32s3                 build (with ESP-IDF's export.sh sourced, or IDF_PATH set)
-rpc flash out/rpcortex-v2-esp32s3.bin
+./build.sh esp32s3                 build (with ESP-IDF's export.sh sourced, IDF_PATH set,
+                                   or ESP-IDF in ~/esp/esp-idf)
+rpc flash out/rpcortex-v2-esp32s3.factory.bin
+rpc flash latest                   the published image for the attached board (once a
+                                   release carries one; DEVICE-UNCONFIRMED until then)
 rpc ports                          the Picos and the ESP32 together
-rpc --port <port> exec ...         the link protocol is the same (rpc does not find the
-                                   ESP32's port by itself yet)
-tools/pretest.py --flash           every attached board, ESP32 included (step 9)
+rpc --port <port> exec ...         the link protocol is the same
+tools/pretest.py --port <by-id path> --flash
+                                   the ESP32 is named; the Picos are found (step 9)
 ```
 
 Before the first write to a board, `rpc` saves its whole flash to
-`~/.rpcortex/backups`, so an ESP32 that arrived with something on it (this one runs
+`~/.rpcortex/backups`, so an ESP32 that arrived with something on it (this one ran
 RPCortex v1) can be put back exactly: `rpc esp flash <that backup>`.
-
-## Release notes, for when an ESP32 image is published
-
-Kept here rather than under Unreleased in CHANGELOG.md, which becomes the next Pico
-release's notes; no ESP32 image is published yet.
-
-- **A first image for the ESP32-S3.** `./build.sh esp32s3` (with ESP-IDF set up)
-  builds one for an ESP32-S3 with 16 MB of flash and 8 MB of PSRAM, and `rpc flash`
-  writes it. On an N16R8 it boots to the same first-run setup and login as a Pico, on
-  the board's USB-serial port, with the shell, files, accounts and sudo, an 8 MB
-  filesystem, Wi-Fi (joined at first-run setup and again at every boot), HTTPS with
-  the certificate checked, and the SSH server and client. Bluetooth, native
-  packages and updates are not there yet, and their commands say so.
-- **WebAssembly apps run on the ESP32-S3**, the same `.wasm` files as on the Picos:
-  `sudo pkg install hello` from the repository, `pkg install app.wasm` from a file,
-  `wasm run`. The runtime is part of the firmware there (nothing to install), and an
-  app can have up to 4 MB of the board's PSRAM.

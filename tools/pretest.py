@@ -32,7 +32,7 @@ For each board it:
     random numbers, and the network (DNS, HTTPS, and a certificate that has to
     be refused). selftest is a native package, which an ESP32-S3 cannot load,
     so there the same ground is covered with shell commands over the link
-    (ESP_CHECKS), plus a WebAssembly app installed and run and `update check`;
+    (esp_commands), plus a WebAssembly app installed and run and `update check`;
   * sends 128 KB to the board and fetches it back over the link, checksummed
     both ways, and reports the speed.
 
@@ -43,7 +43,8 @@ with the last pre-release's: a check can pass and still be twice as slow.
 What it does not do: anything needing parts wired to the board, the 72-hour
 soak (tools/soak.py), the Nova D1 screen (tools/devsmoke.py), or updating
 firmware. It changes nothing on a board but the selftest package, installed or
-updated, and a file in /tmp that it removes.
+updated, and a file in /tmp that it removes; on an ESP32-S3, the hello app
+(installed or reinstalled) and a Pretest.Token setting, left reading "done".
 """
 import argparse
 import datetime

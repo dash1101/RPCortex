@@ -12,12 +12,19 @@ Summary:
 
 ### New
 
+- **ESP32-S3 is a supported board.** An ESP32-S3 with 16 MB of flash and 8 MB of PSRAM (an N16R8) runs Vela II: the same first-run setup, login, shell, files, accounts and sudo as a Pico, an 8 MB filesystem, Wi-Fi, HTTPS with the certificate checked, the SSH server and client, WebAssembly apps (`sudo pkg install hello`, with up to 4 MB of memory each), `top`, `fetch` and `settings` built in, `tabs` and swap. Each release carries `rpcortex-<version>-esp32s3.factory.bin`, the whole flash, which a computer writes at offset 0 (`rpc flash` in RPCortex Studio, which saves the board's flash first, or esptool), and `rpcortex-<version>-esp32s3.bin`, the OS alone, which the board downloads to update itself. ESP32.md has the details.
+- **Updates over the air on the ESP32-S3.** `update check` and `sudo update install` read the same signed release list as a Pico, check the download and write it into the app partition that is not running. A new firmware is on trial until it finishes starting; if it restarts before that, the board goes back to the one it had and says so, and that version is not offered again. `update rollback` shows the firmware kept in the other partition and `update rollback --now` starts it; `sudo update from-file <path>` installs one put on the board.
+- **The ESP32-S3's console on its own USB port** as well as on its USB-serial chip, so one cable to either is enough. Replies go to the port the last key came from. Files go across it at about 100 KB/s (`rpc put`), against 8 KB/s on the USB-serial chip.
+- `tools/pretest.py` and `tools/soak.py` run on the ESP32-S3: pretest flashes its factory image with `--flash` and checks it with shell commands in place of the native selftest package.
 - `./check`: one command for whether a build is good. Every image a release publishes, built three at a time, the ESP32-S3 when ESP-IDF is installed (or a line saying it was skipped and why), the host suites once, and a table of the room left in each slot. A failing build is shown as the end of its own log. `--quick` is the Pico W image and the suites.
 - `tools/boards.py`: the boards attached to a computer, by USB serial, with their accounts from a private config file (`~/.config/rpcortex/boards.toml`, mode 600). `boards.py pretest --all --flash` puts the build on every board that may be flashed and runs pretest on each, one at a time, with the Pico W's radio off for its HTTPS check, and prints one table. Boards are claimed first, and one somebody else has claimed or whose port is open is left alone.
 - `tools/soak.py --all`: a soak on every board at once, one process and one log each, with a running summary and an END table. `--exclude` leaves a board out.
 - `tools/worktree.sh <branch>`: a git worktree that builds straight away, with the SDK, littlefs and picotool linked.
 - `tools/release.py criteria`: the v2.0 stable list from RELEASING.md, with the host suites, the room in each image, the pretest record and the Known issues checked.
+
 ### Improved
+
+- `pkg search` marks a package with no build the board can run `[not for this board]`, rather than leaving `pkg install` to say so.
 
 ### Fixed
 
@@ -38,6 +45,14 @@ Summary:
 - CI runs the host suites once instead of once per board, through `./check`, on every branch.
 - The GitHub release page: a "Which file" table with the standard image for each board and the variants folded under it with what each one trades, an Upgrading section, how to check the download (`SHA256SUMS`, now with `SHA256SUMS.sig` signed by the release key), a link to the full comparison with the previous release, and Known issues folded. A milestone's title carries its codename (`RPCortex v2.0.990 "Vela II"`) and only a milestone is GitHub's Latest. After a milestone is cut, the next release is a beta again unless `release.py label final` is run.
 ### Known issues
+
+- On the ESP32-S3, only WebAssembly packages install, and the repository has two so far (`hello` and `hello-rs`); htop, calc, browse, tailnet and the other native packages are built for the Picos' ARM processors. `pkg install` refuses them before downloading anything.
+- The ESP32-S3 has no Bluetooth yet (no link to RPC Studio over Bluetooth, no Web Bluetooth), no microSD, no USB drive or keyboard, no network bridge, no CPU clock control (`pulse`) and no `power`; each command says it is not on the ESP32 yet. The S3 has no Bluetooth Classic at all.
+- On the ESP32-S3 every OS task runs on one core, taking turns as they do on a Pico, and a task that never gives up the core is ended by the watchdog restarting the board (after 16 s). `ps` and `top` show no stack use for its tasks.
+- On the ESP32-S3, `features add` and `features remove` list what each feature costs but do not switch images; one standard image is published.
+- On the ESP32-S3, an HTTPS download now and then stops partway ("nothing arrived within the read timeout"), most often the first one after a restart while SSH logins are starting; the next one works.
+- After a computer resets the ESP32-S3 (esptool, `rpc flash`), the first time its own USB port is opened can show the end of the boot banner typed in at the login prompt, where it reads as a user name that does not exist. Enter again gives a clean prompt.
+- The rpc.novalabs.app Get page and browser flasher do not flash an ESP32-S3 yet; use RPCortex Studio or esptool.
 
 ## v2.0.971-beta, 2026-12-07
 
