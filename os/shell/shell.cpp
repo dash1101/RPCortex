@@ -23,6 +23,8 @@ bool sysapps_explain(const char *cmd);   // sysapps.cpp
 #include "apps.h"
 #include "pkg.h"
 #include "history.h"
+#include "rpc_app.h"
+static_assert(HIST_LINE_MAX == RPC_SHELL_LINE_MAX, "history keeps whole what the prompt takes");
 #include "out.h"
 #include "path.h"
 #include "fsguard.h"
@@ -601,7 +603,8 @@ static int cmd_run(int argc, char **argv) {
 // The line is copied onto the heap because the caller's buffer is a stack local
 // that will be gone before the task first runs. The task frees it on the way
 // out, which is the only place that can know it is finished with it.
-struct BgJob { char line[128]; bool trusted; };
+// Sized to the line: a cut one would run something else in the background.
+struct BgJob { bool trusted; char line[]; };
 
 static int run_segment(char *seg);      // defined with the pipeline machinery
 
@@ -623,9 +626,10 @@ static int bg_entry(void *arg) {
 // needs the pid to watch what it started. `trusted` is for the supervisor only.
 int shell_bg_spawn(const char *line, bool trusted) {
     if (!line || !line[0]) return -1;
-    BgJob *job = (BgJob *)malloc(sizeof(BgJob));
+    size_t n = strlen(line) + 1;
+    BgJob *job = (BgJob *)malloc(sizeof(BgJob) + n);
     if (!job) return -1;
-    snprintf(job->line, sizeof(job->line), "%s", line);
+    memcpy(job->line, line, n);
     job->trusted = trusted;
     // The task is named after the command, the way `ps` has always shown them.
     char name[TASK_NAME_MAX];
@@ -642,11 +646,15 @@ int shell_bg_spawn(const char *line, bool trusted) {
 static int cmd_bg(int argc, char **argv) {
     if (argc < 2) { help_usage("bg"); return 1; }
 
-    char line[sizeof(((BgJob *)nullptr)->line)];
+    char line[HIST_LINE_MAX];
     line[0] = 0;
     for (int i = 1; i < argc; i++) {
-        if (i > 1) strncat(line, " ", sizeof(line) - strlen(line) - 1);
-        strncat(line, argv[i], sizeof(line) - strlen(line) - 1);
+        if (strlen(line) + 1 + strlen(argv[i]) >= sizeof(line)) {
+            out_err("That command is too long to run in the background whole.");
+            return 1;
+        }
+        if (i > 1) strcat(line, " ");
+        strcat(line, argv[i]);
     }
 
     int pid = shell_bg_spawn(line, /*trusted*/false);
@@ -1288,7 +1296,7 @@ void shell_prompt_text(char *out, unsigned cap) {
 }
 
 void shell_run(void) {
-    char line[128];
+    char line[HIST_LINE_MAX];   // what history keeps whole
 
     // So the watchdog and task_kill know which task must never be terminated.
     // Ending the shell leaves a device nobody can type at.

@@ -490,7 +490,7 @@ static int tab_shell(void *arg) {
             le.history = tab_history;
             le.history_ctx = t;
             le.prompt = prompt;
-            char line[128];
+            char line[HIST_LINE_MAX];   // what history keeps whole
             t->line_ended = false;
             line_edit(&le, line, sizeof(line));
             if (t->hangup) break;
