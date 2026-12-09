@@ -384,12 +384,19 @@ static struct altcp_tls_config *tls_config(void) {
     // No CA chain in the config: the roots come from ca_lookup instead.
     g_tls_cfg = altcp_tls_create_config_client(nullptr, 0);
     if (!g_tls_cfg) {
-        snprintf(g_tls_why, sizeof(g_tls_why), "the TLS configuration could not be made");
+        // Not remembered: the next request tries again. The configuration and
+        // its random generator come out of lwIP's 16 KB arena (MEM_SIZE), which
+        // an SSH session's traffic can fill for a moment, and a failure that
+        // stuck left a Pico W without HTTPS until a reboot (seen 2026-12-09,
+        // twice in five boots with a session open).
+        g_tls_tried = false;
+        snprintf(g_tls_why, sizeof(g_tls_why), "the TLS configuration could not be made just now");
         return nullptr;
     }
     // lwIP's struct altcp_tls_config begins with its mbedtls_ssl_config (lwIP
     // 2.2, altcp_tls_mbedtls.c), which is what this reaches. Verification is
     // REQUIRED (lwipopts.h), and on_connected checks the result as well.
+    g_tls_why[0] = 0;
     mbedtls_ssl_config *conf = (mbedtls_ssl_config *)g_tls_cfg;
     mbedtls_ssl_conf_authmode(conf, MBEDTLS_SSL_VERIFY_REQUIRED);
     mbedtls_ssl_conf_ca_cb(conf, ca_lookup, nullptr);
@@ -404,7 +411,7 @@ bool http_tls_available(void) { return tls_config() != nullptr; }
 struct altcp_tls_config *http_tls_client_config(void) { return tls_config(); }
 
 const char *http_tls_why(void) {
-    tls_config();
+    if (!g_tls_why[0]) tls_config();   // after a failure, the reason it gave
     return g_tls_why[0] ? g_tls_why : "no trusted certificates";
 }
 

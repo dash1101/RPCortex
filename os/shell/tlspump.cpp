@@ -218,6 +218,17 @@ extern "C" void rpc_tls_kick(void) { g_work = true; }
 extern "C" void rpc_tls_retry_wait(void) { task_sleep_ms(5); }
 
 extern "C" uint32_t rpc_tls_now_ms(void) { return task_now_ms(); }
+extern "C" uint32_t rpc_tls_now_us(void) { return time_us_32(); }
+
+// After the handshake each record is decrypted where lwIP hands it over, in the
+// radio's interrupt, in one call: up to 16 KB at a time. Timed, so ps -s says what
+// that costs rather than leaving it to be found as an anonymous stall. Written from
+// core 0's interrupt only (the radio's core), read by ps.
+static volatile uint32_t g_rec_worst_us, g_rec_count;
+extern "C" void rpc_tls_record_read(uint32_t us) {
+    g_rec_count++;
+    if (us > g_rec_worst_us) g_rec_worst_us = us;
+}
 
 extern "C" void rpc_tls_turn_begin(void) {
     g_turn_cpu = g_turn_longest = g_turn_yields = 0;
@@ -375,4 +386,8 @@ void tls_pump_report(void) {
     if (g_inline_turns)
         out_multi("    turns taken by the waiting task: %lu, its stack at least %lu bytes from full",
                   (unsigned long)g_inline_turns, (unsigned long)g_inline_least);
+    if (g_rec_count)
+        out_multi("    records decrypted in the radio's interrupt: %lu, the longest %lu.%lu ms",
+                  (unsigned long)g_rec_count, (unsigned long)(g_rec_worst_us / 1000u),
+                  (unsigned long)((g_rec_worst_us / 100u) % 10u));
 }

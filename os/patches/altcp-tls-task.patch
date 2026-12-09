@@ -16,9 +16,9 @@ core/tlsq.h says who frees a state the pump is part-way through.
 
 lwIP is Copyright (c) 2017 Simon Goldschmidt, BSD licence (see the file).
 
---- a/altcp_tls_mbedtls.c	2026-12-09 00:51:42.283108816 -0500
-+++ b/altcp_tls_mbedtls.c	2026-12-09 00:51:42.295109089 -0500
-@@ -91,6 +91,76 @@
+--- a/altcp_tls_mbedtls.c
++++ b/altcp_tls_mbedtls.c
+@@ -91,6 +91,78 @@
  #endif
  
  #include <string.h>
@@ -69,6 +69,8 @@ lwIP is Copyright (c) 2017 Simon Goldschmidt, BSD licence (see the file).
 +u32_t rpc_tls_now_ms(void);
 +void rpc_tls_handshake_over(const char *host, int ret, u32_t ms, u32_t cpu_us,
 +                            u32_t longest_us, u32_t yields, u32_t turns);
++u32_t rpc_tls_now_us(void);
++void rpc_tls_record_read(u32_t us); /* a record's decryption, still in lwIP's callback */
 +
 +static void
 +rpc_tls_want_turn(altcp_mbedtls_state_t *state)
@@ -95,7 +97,7 @@ lwIP is Copyright (c) 2017 Simon Goldschmidt, BSD licence (see the file).
  
  #ifndef ALTCP_MBEDTLS_ENTROPY_PTR
  #define ALTCP_MBEDTLS_ENTROPY_PTR   NULL
-@@ -288,51 +358,137 @@
+@@ -288,51 +360,137 @@
  altcp_mbedtls_lower_recv_process(struct altcp_pcb *conn, altcp_mbedtls_state_t *state)
  {
    if (!(state->flags & ALTCP_MBEDTLS_FLAGS_HANDSHAKE_DONE)) {
@@ -272,7 +274,22 @@ lwIP is Copyright (c) 2017 Simon Goldschmidt, BSD licence (see the file).
  }
  
  /* Pass queued decoded rx data to application */
-@@ -472,10 +628,35 @@
+@@ -405,7 +563,13 @@
+     }
+ 
+     /* decrypt application data, this pulls encrypted RX data off state->rx pbuf chain */
+-    ret = mbedtls_ssl_read(&state->ssl_context, (unsigned char *)buf->payload, PBUF_POOL_BUFSIZE);
++    /* RPCortex: timed, for `ps -s`. After the handshake a record (up to 16 KB) is
++       still decrypted here, in the radio's interrupt, in one call. */
++    {
++      u32_t rpc_t0 = rpc_tls_now_us();
++      ret = mbedtls_ssl_read(&state->ssl_context, (unsigned char *)buf->payload, PBUF_POOL_BUFSIZE);
++      rpc_tls_record_read(rpc_tls_now_us() - rpc_t0);
++    }
+     if (ret < 0) {
+       if (ret == MBEDTLS_ERR_SSL_CLIENT_RECONNECT) {
+         /* client is initiating a new connection using the same source port -> close connection or make handshake */
+@@ -472,10 +636,35 @@
  /** Receive callback function called from mbedtls (set via mbedtls_ssl_set_bio)
   * This function mainly copies data from pbufs and frees the pbufs after copying.
   */
@@ -309,7 +326,7 @@ lwIP is Copyright (c) 2017 Simon Goldschmidt, BSD licence (see the file).
    altcp_mbedtls_state_t *state;
    struct pbuf *p;
    u16_t ret;
-@@ -483,11 +664,10 @@
+@@ -483,11 +672,10 @@
    err_t err;
  
    LWIP_UNUSED_ARG(err); /* for LWIP_NOASSERT */
@@ -323,7 +340,7 @@ lwIP is Copyright (c) 2017 Simon Goldschmidt, BSD licence (see the file).
    p = state->rx;
  
    /* @todo: return MBEDTLS_ERR_NET_CONN_RESET/MBEDTLS_ERR_NET_RECV_FAILED? */
-@@ -539,6 +719,14 @@
+@@ -539,6 +727,14 @@
      altcp_mbedtls_state_t *state = (altcp_mbedtls_state_t *)conn->state;
      LWIP_ASSERT("state", state != NULL);
      LWIP_ASSERT("pcb mismatch", conn->inner_conn == inner_conn);
@@ -338,7 +355,7 @@ lwIP is Copyright (c) 2017 Simon Goldschmidt, BSD licence (see the file).
      /* calculate TLS overhead part to not send it to application */
      overhead = state->overhead_bytes_adjust + state->ssl_context.out_left;
      if ((unsigned)overhead > len) {
-@@ -574,10 +762,15 @@
+@@ -574,10 +770,15 @@
      /* check if there's unreceived rx data */
      if (conn->state) {
        altcp_mbedtls_state_t *state = (altcp_mbedtls_state_t *)conn->state;
@@ -358,7 +375,7 @@ lwIP is Copyright (c) 2017 Simon Goldschmidt, BSD licence (see the file).
        }
      }
      if (conn->poll) {
-@@ -634,10 +827,15 @@
+@@ -634,10 +835,15 @@
    }
    LWIP_ASSERT("invalid inner_conn", conn != inner_conn);
  
@@ -378,7 +395,7 @@ lwIP is Copyright (c) 2017 Simon Goldschmidt, BSD licence (see the file).
    }
    /* initialize mbedtls context: */
    mbedtls_ssl_init(&state->ssl_context);
-@@ -645,11 +843,12 @@
+@@ -645,11 +851,12 @@
    if (ret != 0) {
      LWIP_DEBUGF(ALTCP_MBEDTLS_DEBUG, ("mbedtls_ssl_setup failed\n"));
      /* @todo: convert 'ret' to err_t */
@@ -394,7 +411,7 @@ lwIP is Copyright (c) 2017 Simon Goldschmidt, BSD licence (see the file).
  
    altcp_mbedtls_setup_callbacks(conn, inner_conn);
    conn->inner_conn = inner_conn;
-@@ -1137,6 +1336,10 @@
+@@ -1137,6 +1344,10 @@
      return ERR_VAL;
    }
    conn->connected = connected;
@@ -405,7 +422,7 @@ lwIP is Copyright (c) 2017 Simon Goldschmidt, BSD licence (see the file).
    return altcp_connect(conn->inner_conn, ipaddr, port, altcp_mbedtls_lower_connected);
  }
  
-@@ -1153,6 +1356,8 @@
+@@ -1153,6 +1364,8 @@
      /* Free members of the ssl context (not used on listening pcb). This
         includes freeing input/output buffers, so saves ~32KByte by default */
      mbedtls_ssl_free(&state->ssl_context);
@@ -414,7 +431,7 @@ lwIP is Copyright (c) 2017 Simon Goldschmidt, BSD licence (see the file).
  
      conn->inner_conn = lpcb;
      altcp_accept(lpcb, altcp_mbedtls_lower_accept);
-@@ -1299,21 +1504,46 @@
+@@ -1299,21 +1512,46 @@
   * This function is either called during handshake or when sending application
   * data via @ref altcp_mbedtls_write (or altcp_write)
   */
@@ -466,7 +483,7 @@ lwIP is Copyright (c) 2017 Simon Goldschmidt, BSD licence (see the file).
  
    while (size_left) {
      u16_t write_len = (u16_t)LWIP_MIN(size_left, 0xFFFF);
-@@ -1326,6 +1556,9 @@
+@@ -1326,6 +1564,9 @@
        if (written) {
          return written;
        }
@@ -476,7 +493,7 @@ lwIP is Copyright (c) 2017 Simon Goldschmidt, BSD licence (see the file).
        return 0; /* MBEDTLS_ERR_SSL_WANT_WRITE; */
      } else {
        LWIP_ASSERT("tls_write, tcp_write: err != ERR MEM", 0);
-@@ -1353,15 +1586,19 @@
+@@ -1353,15 +1594,19 @@
    if (conn) {
      altcp_mbedtls_state_t *state = (altcp_mbedtls_state_t *)conn->state;
      if (state) {
