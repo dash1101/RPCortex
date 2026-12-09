@@ -54,8 +54,9 @@
       "sandbox": false,
       "flash": "esptool",
       "requires": "16 MB flash and 8 MB PSRAM (an N16R8)",
-      "status": "untested",
-      "notes": "Flashed from a computer with esptool (rpc flash the .factory.bin), on its USB-serial port or its own USB. Shell, files, Wi-Fi, HTTPS, SSH and WebAssembly apps; native packages and Bluetooth are not on it yet."
+      "status": "verified",
+      "notes": "Flashed from a computer with esptool (rpc flash the .factory.bin), on its USB-serial port or its own USB. Pretest passes: memory, files, timers, the shell, Wi-Fi DNS and HTTPS, a bad certificate refused, a WebAssembly app, the update check and the link; updates over the air with rollback, and SSH, run on it. Native packages and Bluetooth are not on it yet.",
+      "verified_build": 1039
     }
   ]
 }
