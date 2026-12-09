@@ -136,30 +136,17 @@ script to run at boot puts it in `/etc` for this reason.
 
 ## Over SSH
 
-A remote login is its own session, with its own 5 minutes. In a session with a
-terminal, sudo asks on that terminal as at the console. A command run without one,
-`ssh dev 'sudo pkg install gps'`, is refused, because the password would be typed
-into something that echoes it or stores it in a script:
-
-```
-[!] sudo needs a terminal to ask for the password; connect with ssh -t.
-```
-
-`ssh -t dev 'sudo pkg install gps'` asks for it. A login never inherits sudo from
-whatever started its task.
+A remote login is its own session, with its own 5 minutes, and sudo asks on its
+terminal as at the console. A command run without a terminal (`ssh dev 'sudo ...'`)
+is refused rather than asking; `ssh -t` gives it one. A login never inherits sudo
+from whatever started its task. SSH.md, "sudo in a remote session", has the details.
 
 ## The host tools
 
-`rpc` and the browser tool send `AUTH` (link protocol 2, see LINK.md) the first time
-the device says a request needs sudo, with the password asked for once (or taken
-from `$RPC_PASSWORD` for `rpc`), and then repeat the request. `rpc --sudo` asks
-first, for a long job that should not stop half way. With older firmware they ask
-nothing, because there is nothing to ask.
-
-The network bridge (LINK.md, protocol 3) changes none of this. A board without Wi-Fi
-that fetches through the host still runs `sudo pkg install` and `sudo update
-install` with sudo, asked for at its own prompt in `rpc term` and through `AUTH`
-from `rpc exec`; the host only fetches the bytes, and decides which URLs it will.
+`rpc` and the browser tool prove the password with link mode's `AUTH` when a request
+needs sudo, and repeat the request (LINK.md, "AUTH"). The network bridge changes none
+of this: a board that fetches through the host still installs with sudo, and the host
+only fetches the bytes.
 
 ## Forgotten passwords
 

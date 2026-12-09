@@ -194,31 +194,10 @@ keys (its host key and the key `ssh keygen` makes are ECDSA).
 
 ## Testing
 
-On a computer, from `os/host`:
-
-```
-./run_all.sh            # everything; the SSH parts are below
-```
-
-- `ssh_test` checks the encodings, the key exchange maths, signatures and
-  fingerprints against published values and against OpenSSH's own output, and
-  plays a client against the server with a deliberately misbehaving peer.
-- `ed25519_test` holds the Ed25519 check to RFC 8032: the RFC's own test vectors,
-  taken from its text, and the cases its strict rules are there for (S out of
-  range, keys and R values that do not decode, a signature that only a cofactored
-  check would accept).
-- `ssh_fuzz_test` feeds damaged input to everything a peer can send.
-- `ssh_interop_test.sh` runs the server code behind a local socket and connects the
-  system's `ssh` to it with every algorithm in turn, then runs the client code
-  against that server and against a real `sshd`. It says SKIPPED when there is no
-  `ssh` to test against.
-- `identity_test` proves the per-session identity: a guest session cannot read
-  protected files or run admin commands while root is at the console.
-- `sudo_test` proves sudo per session: a remote login with a terminal is asked on
-  it, one without a terminal is refused, a job from a login uses that login's
-  grace and nobody else's, and a login started by a task running with sudo does
-  not have it. `ssh_interop_test.sh` checks the same with a real OpenSSH client,
-  with and without `-tt`.
+The protocol code is tested on a computer (`os/host/run_all.sh ssh identity sudo`):
+`ssh_test`, `ssh_fuzz_test`, `ed25519_test`, `ssh_interop_test.sh` (the server and
+client against the system's real OpenSSH, every algorithm in turn), `identity_test`
+and `sudo_test`. TESTING.md says what each one proves.
 
 On a Pico 2 W (OpenSSH 10.0 on Linux as the other end), the server has done:
 logging in with an ECDSA key and with a password, a wrong password refused, a
