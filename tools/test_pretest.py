@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
-"""Checks for tools/pretest.py --wifi-off, against a pretend board: the radio goes off
+"""Checks for tools/pretest.py. Its --wifi-off, against a pretend board: the radio goes off
 on a Pico W even when it reads off, comes back when it should, is never touched on
-another board, and an HTTPS check that went over Wi-Fi anyway fails."""
+another board, and an HTTPS check that went over Wi-Fi anyway fails.
+
+The ESP32-S3's checks (esp_verdicts) are read from output taken from the board,
+and each board gets its own image (image_for)."""
 import os
 import sys
 import unittest
@@ -67,6 +70,71 @@ class WifiOff(unittest.TestCase):
         res = self.run_one(FakeBoard("pico_w"))
         https = [c for c in res["checks"] if c["name"] == "https"][0]
         self.assertEqual(https["result"], "PASS")
+
+
+TOKEN = "pt12345"
+GOOD = {
+    "memory": (0, "  Total : 8508 KB\n  Used  : 193 KB  (2%)\n  Free  : 8314 KB\n  Largest block : 8063 KB\n", 0.4),
+    "fs": (0, "pt12345\n8\n  TYPE   SIZE     MODIFIED             NAME\n  ----\n  FILE   1.4M     -                    bl.bin\n", 0.6),
+    "timers": (0, "[:] real 1.000 s\n", 1.4),
+    "shell": (0, "3\n", 0.3),
+    "registry": (0, "[@] Pretest.Token  =  pt12345\npt12345\n[@] Pretest.Token  =  done\n", 0.4),
+    "dns": (0, "  github.com  ->  140.82.112.4\n", 0.5),
+    "https": (0, "[:] Fetching https://raw.githubusercontent.com/x/latest.json\n[@] Saved /tmp/pretest-latest.json (2834 bytes)\n2834\n", 2.1),
+    "tls": (1, "[!] could not connect - self-signed.badssl.com:443\n  refused the server: its certificate "
+               "does not lead to a root this board trusts (flags 0x8).\n", 1.0),
+    "wasm": (0, "[@] Installed hello 1.0 (674 bytes, wasm).\nHello from WebAssembly on esp32s3.\n", 3.0),
+    "update": (0, "[:] Checking for an update (rolling channel)...\n[!] No release listed for this board (esp32s3).\n", 1.5),
+}
+
+
+def verdicts(outs, host_len=2834):
+    return {n: (ok, text) for n, ok, text in pretest.esp_verdicts(outs, TOKEN, host_len)}
+
+
+class EspChecks(unittest.TestCase):
+    def test_a_healthy_board_passes_everything(self):
+        v = verdicts(GOOD)
+        self.assertEqual(sorted(v), sorted(n for n, _ in pretest.esp_commands(TOKEN)))
+        for n, (ok, text) in v.items():
+            self.assertIs(ok, True, "%s: %s" % (n, text))
+        self.assertIn("140.82.112.4", v["dns"][1])
+        self.assertIn("1.000 s", v["timers"][1])
+
+    def broken(self, name, out, **kw):
+        outs = dict(GOOD)
+        outs[name] = (1, out, 1.0)
+        return verdicts(outs, **kw)[name]
+
+    def test_each_check_can_fail(self):
+        self.assertFalse(self.broken("memory", "  Free  : 300 KB\n  Largest block : 100 KB\n")[0])
+        self.assertFalse(self.broken("fs", "pt12345\n8\n  FILE   8        -                    pretest.txt\n")[0], "not removed")
+        self.assertFalse(self.broken("fs", "pt12345\n3\n")[0], "short copy")
+        self.assertFalse(self.broken("timers", "[:] real 2.400 s\n")[0])
+        self.assertFalse(self.broken("shell", "2\n")[0])
+        self.assertFalse(self.broken("registry", "pt12345\n")[0])
+        self.assertFalse(self.broken("dns", "[!] no answer for github.com\n")[0])
+        self.assertFalse(self.broken("https", "[@] Saved /tmp/pretest-latest.json (2700 bytes)\n2700\n")[0], "short body")
+        self.assertFalse(self.broken("https", "[!] could not connect\n")[0])
+        self.assertFalse(self.broken("tls", "<html><head><title>self-signed.badssl.com</title>")[0])
+        self.assertFalse(self.broken("wasm", "[!] Could not install hello\n")[0])
+        self.assertFalse(self.broken("update", "[!] The release list's signature did not verify.\n")[0])
+
+    def test_https_without_a_host_copy_still_passes_on_a_body(self):
+        ok, text = verdicts(GOOD, host_len=None)["https"]
+        self.assertTrue(ok)
+        self.assertIn("not compared", text)
+
+    def test_the_update_check_passes_with_an_entry_too(self):
+        outs = dict(GOOD)
+        outs["update"] = (0, "  Channel    rolling\n  Installed  v2.0.990-beta\n  Available  2.0.990\n[@] Already up to date.\n", 1.0)
+        self.assertTrue(verdicts(outs)["update"][0])
+
+
+class Images(unittest.TestCase):
+    def test_each_board_gets_its_own_image(self):
+        self.assertTrue(pretest.image_for("esp32s3").endswith(os.path.join("out", "rpcortex-v2-esp32s3.factory.bin")))
+        self.assertTrue(pretest.image_for("pico2_w").endswith(os.path.join("out", "rpcortex-v2-pico2_w.uf2")))
 
 
 if __name__ == "__main__":

@@ -8,7 +8,9 @@
     tools/pretest.py --out reports/       also write <version>-<board>.md there
     tools/pretest.py --flash              first put this build's image on each board:
                                           out/rpcortex-v2-<board>.uf2, picked by what
-                                          the board says it is (./build.sh first)
+                                          the board says it is (./build.sh first); an
+                                          ESP32-S3 gets out/rpcortex-v2-esp32s3.factory.bin
+                                          through esptool (rpc flash)
     tools/pretest.py --wifi-off           on a Pico W, turn the radio off for the checks,
                                           so HTTPS goes through the bridge (selftest and
                                           a TLS session do not fit its heap together),
@@ -18,6 +20,9 @@
 tools/boards.py pretest --all runs this on every attached board with the right
 account, password and options for each (TESTING.md).
 
+An ESP32-S3 is not found by itself: name its console with --port (the
+/dev/serial/by-id name, which stays the same when its USB resets).
+
 For each board it:
 
   * reads what it is (sysinfo, the partition it runs from);
@@ -25,7 +30,9 @@ For each board it:
     selftest.app), or from the repository when there is no build, and runs it:
     memory, the filesystem, sha256, timers, tasks, the shell, the registry,
     random numbers, and the network (DNS, HTTPS, and a certificate that has to
-    be refused);
+    be refused). selftest is a native package, which an ESP32-S3 cannot load,
+    so there the same ground is covered with shell commands over the link
+    (ESP_CHECKS), plus a WebAssembly app installed and run and `update check`;
   * sends 128 KB to the board and fetches it back over the link, checksummed
     both ways, and reports the speed.
 
@@ -87,6 +94,16 @@ def stable(port):
     return port
 
 
+# The boards flashed with esptool, and the image `rpc flash` gives them: the whole
+# image for offset 0 (tools/release.py, ESP_BOARDS).
+ESP_BOARDS = ("esp32s3",)
+
+
+def image_for(board):
+    ext = ".factory.bin" if board in ESP_BOARDS else ".uf2"
+    return os.path.join(ROOT, "out", "rpcortex-v2-{}{}".format(board, ext))
+
+
 def flash(port, user):
     """Put this build's image for the board on it and wait for it to come back. The
     board's port, by its stable name; None when it could not be done."""
@@ -96,11 +113,13 @@ def flash(port, user):
     if not plat:
         print("{}: did not say what board it is; not flashed".format(port))
         return None
-    img = os.path.join(ROOT, "out", "rpcortex-v2-{}.uf2".format(plat.group(1)))
+    img = image_for(plat.group(1))
     if not os.path.exists(img):
         print("{}: no {} (./build.sh {} first); not flashed".format(port, os.path.basename(img), plat.group(1)))
         return None
-    rc, out = rpc(port, user, "flash", img, timeout=300)
+    # An ESP32 is backed up first by rpc flash if this computer has no copy of it
+    # (rpctool/esp.py), which takes a few minutes more.
+    rc, out = rpc(port, user, "flash", img, timeout=900 if plat.group(1) in ESP_BOARDS else 300)
     print("{}: {} -> {}".format(port, os.path.basename(img), "flashed" if rc == 0 else "FAILED: " + out.strip()[-160:]))
     if rc != 0:
         return None
@@ -189,7 +208,15 @@ def one_board(port, user, out_dir, wifi_off=False, results=None, flashed=False):
 
 
 def _checks(port, user, board, say):
-    """selftest and the link, each reported through say()."""
+    """selftest (on an ESP32-S3, esp_checks) and the link, each reported through say()."""
+    if board in ESP_BOARDS:
+        esp_checks(port, user, say)
+    else:
+        native_selftest(port, user, board, say)
+    link_check(port, user, say)
+
+
+def native_selftest(port, user, board, say):
     # selftest: this build's, else the repository's.
     app = os.path.join(ROOT, "os", "build_" + board, "apps", "selftest.app")
     if os.path.exists(app):
@@ -209,6 +236,117 @@ def _checks(port, user, board, say):
     if not seen:
         say("selftest", False, "printed nothing a check could be read from: " + out.strip()[-160:])
 
+
+LATEST_URL = "https://raw.githubusercontent.com/dash1101/RPCortex/main/releases/latest.json"
+
+
+def esp_checks(port, user, say):
+    """What selftest checks, for a board that cannot load it (an ESP32-S3: native
+    packages are ARM code), done with the shell's own commands. Each check's
+    verdict is read from what the command printed (esp_verdicts)."""
+    token = "pt{}".format(int(time.time()) % 100000)
+    cmds = esp_commands(token)
+    outs = {}
+    for name, line in cmds:
+        sudo = line.startswith("sudo ")
+        t0 = time.monotonic()
+        rc, out = rpc(port, user, *((["--sudo"] if sudo else []) + ["exec", line]), timeout=180)
+        outs[name] = (rc, out, time.monotonic() - t0)
+    host_len = None
+    try:
+        import urllib.request
+        with urllib.request.urlopen(LATEST_URL, timeout=30) as r:
+            host_len = len(r.read())
+    except Exception:
+        pass
+    for name, ok, text in esp_verdicts(outs, token, host_len):
+        say(name, ok, text)
+
+
+def esp_commands(token):
+    """(check, command line) for esp_checks, in order."""
+    return [
+        ("memory", "meminfo"),
+        ("fs", "echo {0} > /tmp/pretest.txt ; cat /tmp/pretest.txt ; cp /tmp/pretest.txt /tmp/pretest2.txt ; "
+               "wc -c /tmp/pretest2.txt ; rm /tmp/pretest.txt /tmp/pretest2.txt ; ls /tmp".format(token)),
+        ("timers", "time sleep 1"),
+        ("shell", "echo one two three | wc -w"),
+        ("registry", "reg set Pretest.Token {0} ; reg get Pretest.Token ; reg set Pretest.Token done".format(token)),
+        ("dns", "nslookup github.com"),
+        ("https", "wget {} /tmp/pretest-latest.json ; wc -c /tmp/pretest-latest.json ; rm /tmp/pretest-latest.json".format(LATEST_URL)),
+        ("tls", "curl https://self-signed.badssl.com/"),
+        ("wasm", "sudo pkg install hello ; hello"),
+        ("update", "update check"),
+    ]
+
+
+def esp_verdicts(outs, token, host_len=None):
+    """[(check, True/False/None, what it measured)] from {check: (rc, output, seconds)}."""
+    res = []
+
+    def get(name):
+        return outs.get(name, (1, "", 0.0))
+
+    rc, out, _ = get("memory")
+    free = re.search(r"Free\s*:\s*(\d+)\s*KB", out)
+    big = re.search(r"Largest block\s*:\s*(\d+)\s*KB", out)
+    if free and big:
+        res.append(("memory", int(free.group(1)) >= 1024 and int(big.group(1)) >= 256,
+                    "{} KB free, largest block {} KB".format(free.group(1), big.group(1))))
+    else:
+        res.append(("memory", False, "meminfo said: " + out.strip()[-120:]))
+
+    rc, out, _ = get("fs")
+    n = re.search(r"^\s*(\d+)(?:\s+\S*pretest2\.txt)?\s*$", out, re.M)   # wc -c: the count
+    after = out[n.end():] if n else ""             # what ls /tmp listed once they were removed
+    ok = token in out and n is not None and int(n.group(1)) == len(token) + 1 and "pretest" not in after
+    res.append(("fs", ok, "written, read back, copied ({} bytes) and removed".format(n.group(1)) if ok
+                else "said: " + out.strip()[-160:]))
+
+    rc, out, _ = get("timers")
+    t = re.search(r"real\s+([\d.]+)\s*s", out)
+    secs = float(t.group(1)) if t else None
+    res.append(("timers", secs is not None and 0.95 <= secs <= 1.3,
+                "sleep 1 took {:.3f} s".format(secs) if secs is not None else "said: " + out.strip()[-120:]))
+
+    rc, out, _ = get("shell")
+    res.append(("shell", out.strip().splitlines()[-1:] == ["3"] if out.strip() else False,
+                "a pipe: echo one two three | wc -w" if out.strip().endswith("3") else "said: " + out.strip()[-120:]))
+
+    rc, out, _ = get("registry")
+    res.append(("registry", out.count(token) >= 2, "set and read back" if out.count(token) >= 2 else "said: " + out.strip()[-120:]))
+
+    rc, out, _ = get("dns")
+    a = re.search(r"->\s*(\d+\.\d+\.\d+\.\d+)", out)
+    res.append(("dns", bool(a), "github.com is " + a.group(1) if a else "said: " + out.strip()[-120:]))
+
+    rc, out, secs = get("https")
+    n = re.search(r"^\s*(\d+)(?:\s+\S*pretest-latest\.json)?\s*$", out, re.M)
+    if n and host_len is not None:
+        ok = int(n.group(1)) == host_len
+        res.append(("https", ok, "latest.json, {} bytes in {:.1f} s ({} here)".format(n.group(1), secs, host_len)))
+    elif n:
+        res.append(("https", True, "latest.json, {} bytes in {:.1f} s (not compared: this computer could not fetch it)".format(n.group(1), secs)))
+    else:
+        res.append(("https", False, "said: " + out.strip()[-160:]))
+
+    rc, out, _ = get("tls")
+    refused = re.search(r"could not connect|certificate|refused", out, re.I) and "<html" not in out.lower()
+    res.append(("tls", bool(refused), "self-signed.badssl.com refused, as it must be" if refused
+                else "self-signed.badssl.com was ACCEPTED: " + out.strip()[-120:]))
+
+    rc, out, _ = get("wasm")
+    ok = "Hello from WebAssembly" in out
+    res.append(("wasm", ok, "hello installed and ran" if ok else "said: " + out.strip()[-160:]))
+
+    rc, out, _ = get("update")
+    ok = "Installed" in out or "No release listed for this board" in out
+    res.append(("update", ok, " ".join(ln.strip() for ln in out.strip().splitlines()[-2:]) if ok
+                else "said: " + out.strip()[-160:]))
+    return res
+
+
+def link_check(port, user, say):
     # The link: 128 KB there and back.
     data = os.urandom(128 * 1024)
     fd, local = tempfile.mkstemp(suffix=".bin", prefix="pretest-")
