@@ -3,13 +3,12 @@
 // v1's editor was its own 700-line program with its own screen handling. This
 // one is the text buffer and the keys; the framework does the rest.
 //
-// The text is a paged store of fixed-width lines rather than anything clever. A
-// rope or a gap buffer is the right answer at a megabyte; at this size, on a
-// device whose whole heap is under 400 KB and often fragmented, fixed lines in
-// small chunks are faster and — the reason for the paging — never ask the heap
-// for one big block it may not have. See linestore.h for why that block used to
-// stop `edit` opening at all. The limits are stated up front and enforced rather
-// than discovered.
+// The text is an array of lines, each its own small allocation the size of what
+// it holds, rather than anything clever. A rope or a gap buffer is the right
+// answer at a megabyte; at this size, on a device whose whole heap can be under
+// 100 KB, short lines in small blocks cost the least and never ask the heap for
+// one big piece. See linestore.h for the two shapes before this one and what
+// each cost. The limits are stated up front and enforced rather than discovered.
 
 #include "command.h"
 #include "out.h"
@@ -35,9 +34,8 @@ namespace { struct ScreenFree { void *p; ~ScreenFree() { free(p); } }; }
 #include <stdarg.h>
 
 // The file is streamed into the store a block at a time rather than read whole
-// into a 32 KB buffer first — one more large allocation the editor no longer
-// makes. The block is small and sized under a chunk, so it never becomes the
-// largest thing the editor holds.
+// into a 32 KB buffer first, one more large allocation the editor no longer
+// makes.
 #define ED_READ_BLOCK 2048
 
 struct Editor {
@@ -63,9 +61,7 @@ static void ed_note(Editor *e, const char *fmt, ...) {
 
 static bool ed_load(Editor *e, const char *path) {
     e->count = 0;
-    char *line = ls_line(&e->ls, 0);
-    if (!line) { ed_note(e, "not enough memory to open it"); return false; }
-    line[0] = 0;
+    if (!ls_fit(&e->ls, 0, 1)) { ed_note(e, "not enough memory to open it"); return false; }
 
     bool is_dir = false; uint32_t size = 0;
     if (!storage_stat(path, &is_dir, &size)) {
@@ -78,20 +74,25 @@ static bool ed_load(Editor *e, const char *path) {
     AppSource src; void *h = nullptr;
     if (!storage_open_source(path, &src, &h)) { ed_note(e, "could not open %s", path); return false; }
 
-    // Streamed a block at a time, straight into the store — the file never lands
-    // in RAM whole. The store grows a chunk at a time as the rows fill, so the
-    // most memory in one piece while opening is one chunk, not the file. The read
-    // block is smaller than a chunk, so it is never the largest thing held.
-    uint8_t *buf = (uint8_t *)malloc(ED_READ_BLOCK);
+    // Streamed a block at a time; the file never lands in RAM whole. Each line is
+    // gathered in `cur` and then kept in a buffer of its own length.
+    uint8_t *buf = (uint8_t *)malloc(ED_READ_BLOCK + ED_MAX_COL);
     if (!buf) { storage_close_source(h); ed_note(e, "not enough memory to open it"); return false; }
+    char *cur = (char *)buf + ED_READ_BLOCK;
 
     int row = 0, col = 0;
     bool oom = false;
     uint32_t off = 0;
-    // `line` tracks row's buffer. It is fetched once per row, at the growth edge
-    // below; a new chunk allocated for a later row never moves this one, because
-    // each chunk is its own allocation.
-    while (row < ED_MAX_LINES) {
+    // Keeps `cur` as line `row`. False when there is no memory for it, and then
+    // the line does not exist (or, for row 0, is still the empty one made above).
+    auto keep = [&]() -> bool {
+        char *l = ls_fit(&e->ls, row, col + 1);
+        if (!l) return false;
+        memcpy(l, cur, (size_t)col);
+        l[col] = 0;
+        return true;
+    };
+    while (row < ED_MAX_LINES && !oom) {
         int got = src.read(src.ctx, off, buf, ED_READ_BLOCK);
         if (got <= 0) break;                 // end of file, or a read error: stop with what we have
         off += (uint32_t)got;
@@ -99,35 +100,31 @@ static bool ed_load(Editor *e, const char *path) {
             char c = (char)buf[i];
             if (c == '\r') continue;
             if (c == '\n') {
-                line[col] = 0;
+                if (!keep()) { oom = true; break; }
                 row++; col = 0;
-                if (row < ED_MAX_LINES) {
-                    line = ls_line(&e->ls, row);   // growth edge: the one place a chunk is added
-                    if (!line) { oom = true; break; }
-                }
                 continue;
             }
             // A line too long is CUT rather than wrapped: wrapping would change the
             // file's meaning on save, and silently rewriting someone's file is worse
             // than refusing part of a line.
-            if (col + 1 < ED_MAX_COL) line[col++] = c;
+            if (col + 1 < ED_MAX_COL) cur[col++] = c;
             else e->truncated = true;
         }
-        if (oom) break;
     }
-    free(buf);
     storage_close_source(h);
+    // The final line, whether or not it ended in a newline, is kept before `buf`
+    // goes: `cur` is inside it.
+    bool whole = !oom && row < ED_MAX_LINES && keep();
+    free(buf);
 
-    if (oom || row >= ED_MAX_LINES) {
+    if (!whole) {
         // Out of heap partway in, or more lines than the store holds. What loaded
-        // is complete up to here and every counted row is allocated; it is just
-        // not the whole file, so it is marked exactly like one too tall — readable,
-        // never savable. count = row leaves out the row whose chunk could not be
-        // added, so no counted index is missing its buffer.
+        // is complete up to here and every counted row has its buffer; it is just
+        // not the whole file, so it is marked exactly like one too tall: readable,
+        // never savable. count = row leaves out the row that could not be kept.
         e->truncated = true;
     } else {
-        line[col] = 0;      // terminate the final, unterminated line
-        row++;
+        row++;              // the final line, kept above whether or not it ended in a newline
     }
     e->count = row ? row : 1;
 
@@ -158,7 +155,7 @@ static bool ed_save(Editor *e) {
     }
     bool ok = true;
     for (int i = 0; i < e->count && ok; i++) {
-        const char *l = ls_line(&e->ls, i);       // i < count, so allocated by the invariant
+        const char *l = ls_get(&e->ls, i);        // i < count, so it exists
         uint32_t len = (uint32_t)strlen(l);
         if (len) ok = storage_sink_write(h, (const uint8_t *)l, len);
         if (ok)  ok = storage_sink_write(h, (const uint8_t *)"\n", 1);
@@ -172,16 +169,18 @@ static bool ed_save(Editor *e) {
 // --- editing ----------------------------------------------------------------
 
 static void ed_insert(Editor *e, char c) {
-    char *l = ls_line(&e->ls, e->cy);      // cy < count, so allocated
+    char *l = ls_get(&e->ls, e->cy);       // cy < count, so it exists
     int len = (int)strlen(l);
     if (len + 1 >= ED_MAX_COL) { ed_note(e, "line is full (%d)", ED_MAX_COL - 1); return; }
+    l = ls_fit(&e->ls, e->cy, len + 2);    // may move the line, never another
+    if (!l) { ed_note(e, "out of memory - not typed"); return; }
     memmove(l + e->cx + 1, l + e->cx, (size_t)(len - e->cx + 1));
     l[e->cx++] = c;
     e->dirty = true;
 }
 
 static void ed_backspace(Editor *e) {
-    char *l = ls_line(&e->ls, e->cy);      // cy < count, so allocated
+    char *l = ls_get(&e->ls, e->cy);       // cy < count, so it exists
     if (e->cx > 0) {
         int len = (int)strlen(l);
         memmove(l + e->cx - 1, l + e->cx, (size_t)(len - e->cx + 1));
@@ -191,13 +190,13 @@ static void ed_backspace(Editor *e) {
     }
     if (e->cy == 0) return;
     // Join with the line above, which is where the cursor lands.
-    char *up = ls_line(&e->ls, e->cy - 1);
+    char *up = ls_get(&e->ls, e->cy - 1);
     int ulen = (int)strlen(up), llen = (int)strlen(l);
     if (ulen + llen >= ED_MAX_COL) { ed_note(e, "joined line would be too long"); return; }
+    up = ls_fit(&e->ls, e->cy - 1, ulen + llen + 1);    // moves only the line above
+    if (!up) { ed_note(e, "out of memory - lines not joined"); return; }
     memcpy(up + ulen, l, (size_t)llen + 1);
-    // Shifting up only touches indices already below count — all allocated.
-    for (int i = e->cy; i < e->count - 1; i++)
-        memcpy(ls_line(&e->ls, i), ls_line(&e->ls, i + 1), ED_MAX_COL);
+    ls_remove(&e->ls, e->cy, e->count);
     e->count--;
     e->cy--;
     e->cx = ulen;
@@ -206,16 +205,12 @@ static void ed_backspace(Editor *e) {
 
 static void ed_newline(Editor *e) {
     if (e->count + 1 >= ED_MAX_LINES) { ed_note(e, "file is full (%d lines)", ED_MAX_LINES); return; }
-    // The growth edge. Index `count` is the new last line; touch it first so the
-    // one chunk this might add is added here, where failure can still be refused.
-    // If it fails, count is left unchanged and the invariant holds: every index
-    // below count still has its buffer. Every memcpy below is then to an index
-    // that exists.
-    if (!ls_line(&e->ls, e->count)) { ed_note(e, "out of memory - line not added"); return; }
-    for (int i = e->count; i > e->cy + 1; i--)
-        memcpy(ls_line(&e->ls, i), ls_line(&e->ls, i - 1), ED_MAX_COL);
-    char *l = ls_line(&e->ls, e->cy);
-    snprintf(ls_line(&e->ls, e->cy + 1), ED_MAX_COL, "%s", l + e->cx);
+    // The new line is made, sized for the tail it takes, before anything moves:
+    // if there is no memory for it the file is exactly as it was.
+    char *l = ls_get(&e->ls, e->cy);
+    char *n = ls_insert(&e->ls, e->cy + 1, e->count, (int)strlen(l + e->cx) + 1);
+    if (!n) { ed_note(e, "out of memory - line not added"); return; }
+    strcpy(n, l + e->cx);       // inserting moved pointers after cy, not line cy itself
     l[e->cx] = 0;
     e->count++;
     e->cy++;
@@ -226,7 +221,7 @@ static void ed_newline(Editor *e) {
 static void ed_clamp(Editor *e, int rows, int cols) {
     if (e->cy < 0) e->cy = 0;
     if (e->cy >= e->count) e->cy = e->count - 1;
-    int len = (int)strlen(ls_line(&e->ls, e->cy));    // cy now in [0,count), allocated
+    int len = (int)strlen(ls_get(&e->ls, e->cy));     // cy now in [0,count), so it exists
     if (e->cx > len) e->cx = len;
     if (e->cx < 0) e->cx = 0;
 
@@ -245,12 +240,8 @@ static int cmd_edit(int argc, char **argv) {
 
     Editor *e = (Editor *)calloc(1, sizeof(Editor));
     if (!e) { out_err("Not enough memory."); return 1; }
-    // The text store starts empty and grows a chunk at a time from ed_load. There
-    // is no 80 KB line array to reserve up front any more — that single block was
-    // what stopped `edit` opening on a board with Nova D1 resident, where the heap
-    // has plenty free but never that much in one piece. calloc zeroed the store, so
-    // it is ready to use; the first chunk is asked for (and can be refused) inside
-    // ed_load, where the memory is actually needed.
+    // calloc zeroed the store, so it is ready to use; each line is asked for
+    // (and can be refused) inside ed_load, where the memory is actually needed.
 
     path_resolve(fs_cwd(), argv[1], e->path, sizeof(e->path));
     if (!fs_allow_change(e->path)) { ls_free(&e->ls); free(e); return 1; }
@@ -260,31 +251,41 @@ static int cmd_edit(int argc, char **argv) {
         return 1;
     }
 
-    // On the heap, not in bss.
-    //
-    // A TuiScreen is twelve kilobytes, and holding it statically meant every
-    // device paid for the editor and the settings panel whether or not either
-    // was ever opened — twenty-four kilobytes of RAM reserved at build time for
-    // two screens that are open for seconds at a time. Allocated here, it costs
-    // nothing until it is used and comes back when the screen closes.
-    TuiScreen *sp = (TuiScreen *)malloc(sizeof(TuiScreen));
-    if (!sp) { out_err("Not enough memory to open this screen."); ls_free(&e->ls); free(e); return 1; }
-    sp->cap = 0;                 // room for the largest grid (tui.h)
-    TuiScreen &s = *sp;
-    ScreenFree _sf{sp};
     tuiterm_begin();
     if (!tuiterm_active()) {
         out_err("Could not start the editor.");
         ls_free(&e->ls); free(e);
         return 1;
     }
+    // The screen is on the heap and sized to this terminal (tui_alloc): 5.8 KB
+    // for 80x24, where a screen with room for the largest grid is 12 KB. A window
+    // made bigger later gets a bigger screen if there is one to be had, and
+    // otherwise keeps this one, cut to the rows it holds (tui_resize).
     uint16_t tw = 80, th = 24;
     tuiterm_size(&tw, &th);
-    tui_resize(&s, tw, th);
+    TuiScreen *s = tui_alloc(tw, th);
+    if (!s) {
+        tuiterm_end();
+        out_err("Not enough memory to open this screen (%u KB in one piece).",
+                (unsigned)(heap_largest() / 1024));
+        ls_free(&e->ls); free(e);
+        return 1;
+    }
+    ScreenFree _sf{s};
+    auto fit_screen = [&](uint16_t w, uint16_t h) {
+        uint16_t cw = w, ch = h;
+        tui_clamp(&cw, &ch);
+        if ((uint32_t)cw * ch > tui_capacity(s)) {
+            TuiScreen *bigger = tui_alloc(w, h);
+            if (bigger) { free(s); s = bigger; _sf.p = bigger; }
+        }
+        tui_resize(s, w, h);
+    };
+    tui_resize(s, tw, th);
 
     // Not const: Ctrl+L can change the window under us.
-    int rows = s.h - 2;                // one header line, one status line
-    int cols = s.w;
+    int rows = s->h - 2;                // one header line, one status line
+    int cols = s->w;
 
     // Reset per session. A function-static would leave the second `edit` of a
     // boot already armed, so it would quit on the first Ctrl+X and discard.
@@ -300,30 +301,30 @@ static int cmd_edit(int argc, char **argv) {
 
         if (dirty_screen) {
             dirty_screen = false;
-            tui_clear(&s);
+            tui_clear(s);
 
             // Header: what is open and whether it has unsaved changes.
             char head[TUI_MAX_W + 1];
             snprintf(head, sizeof(head), " %s%s", e->path, e->dirty ? "  *modified*" : "");
-            tui_fill(&s, 0, 0, s.w, 1, ' ', TUI_REVERSE, TUI_DEFAULT);
-            tui_text_clip(&s, 0, 0, head, s.w - 18, TUI_REVERSE, TUI_DEFAULT);
+            tui_fill(s, 0, 0, s->w, 1, ' ', TUI_REVERSE, TUI_DEFAULT);
+            tui_text_clip(s, 0, 0, head, s->w - 18, TUI_REVERSE, TUI_DEFAULT);
             char pos[24];
             snprintf(pos, sizeof(pos), "%d:%d of %d", e->cy + 1, e->cx + 1, e->count);
-            tui_text(&s, s.w - 18, 0, pos, TUI_REVERSE, TUI_DEFAULT);
+            tui_text(s, s->w - 18, 0, pos, TUI_REVERSE, TUI_DEFAULT);
 
             for (int r = 0; r < rows; r++) {
                 int i = e->top + r;
                 if (i >= e->count) break;
-                const char *l = ls_line(&e->ls, i);   // i < count, so allocated
+                const char *l = ls_get(&e->ls, i);    // i < count, so it exists
                 int len = (int)strlen(l);
-                if (e->left < len) tui_text(&s, 0, r + 1, l + e->left, TUI_NORMAL, TUI_DEFAULT);
+                if (e->left < len) tui_text(s, 0, r + 1, l + e->left, TUI_NORMAL, TUI_DEFAULT);
             }
 
-            tui_fill(&s, 0, s.h - 1, s.w, 1, ' ', TUI_REVERSE, TUI_DEFAULT);
-            tui_text_clip(&s, 1, s.h - 1, e->status, s.w - 26, TUI_REVERSE, TUI_DEFAULT);
-            tui_text(&s, s.w - 25, s.h - 1, "^S saves   ^X exits", TUI_REVERSE, TUI_DEFAULT);
+            tui_fill(s, 0, s->h - 1, s->w, 1, ' ', TUI_REVERSE, TUI_DEFAULT);
+            tui_text_clip(s, 1, s->h - 1, e->status, s->w - 26, TUI_REVERSE, TUI_DEFAULT);
+            tui_text(s, s->w - 25, s->h - 1, "^S saves   ^X exits", TUI_REVERSE, TUI_DEFAULT);
 
-            tuiterm_present(&s);
+            tuiterm_present(s);
             // The cursor is placed after presenting, so it ends up where the
             // text is rather than wherever the last diffed cell left it.
             tuiterm_cursor(e->cx - e->left, e->cy - e->top + 1, true);
@@ -337,9 +338,9 @@ static int cmd_edit(int argc, char **argv) {
 
             // The window changed size (an SSH client): the same as Ctrl+L, unasked.
             if (ev.kind == TUI_EV_RESIZE) {
-                tui_resize(&s, ev.x, ev.y);
-                rows = s.h - 2;
-                cols = s.w;
+                fit_screen(ev.x, ev.y);
+                rows = s->h - 2;
+                cols = s->w;
                 continue;
             }
             if (ev.kind == TUI_EV_MOUSE) {
@@ -358,16 +359,16 @@ static int cmd_edit(int argc, char **argv) {
             switch (ev.key) {
                 case TUI_KEY_UP:    e->cy--; break;
                 case TUI_KEY_DOWN:  e->cy++; break;
-                case TUI_KEY_LEFT:  if (e->cx) e->cx--; else if (e->cy) { e->cy--; e->cx = (int)strlen(ls_line(&e->ls, e->cy)); } break;
-                case TUI_KEY_RIGHT: if (e->cx < (int)strlen(ls_line(&e->ls, e->cy))) e->cx++;
+                case TUI_KEY_LEFT:  if (e->cx) e->cx--; else if (e->cy) { e->cy--; e->cx = (int)strlen(ls_get(&e->ls, e->cy)); } break;
+                case TUI_KEY_RIGHT: if (e->cx < (int)strlen(ls_get(&e->ls, e->cy))) e->cx++;
                                     else if (e->cy < e->count - 1) { e->cy++; e->cx = 0; } break;
                 case TUI_KEY_HOME:  e->cx = 0; break;
-                case TUI_KEY_END:   e->cx = (int)strlen(ls_line(&e->ls, e->cy)); break;
+                case TUI_KEY_END:   e->cx = (int)strlen(ls_get(&e->ls, e->cy)); break;
                 case TUI_KEY_PGUP:  e->cy -= rows - 1; break;
                 case TUI_KEY_PGDN:  e->cy += rows - 1; break;
                 case TUI_KEY_DELETE: {
                     // Delete-forward is backspace from one place further on.
-                    int len = (int)strlen(ls_line(&e->ls, e->cy));
+                    int len = (int)strlen(ls_get(&e->ls, e->cy));
                     if (e->cx < len) { e->cx++; ed_backspace(e); }
                     else if (e->cy < e->count - 1) { e->cy++; e->cx = 0; ed_backspace(e); }
                     break;
@@ -399,9 +400,9 @@ static int cmd_edit(int argc, char **argv) {
                 case 12:            // Ctrl+L — re-measure and repaint
                     if (tuiterm_refresh()) {
                         tuiterm_size(&tw, &th);
-                        tui_resize(&s, tw, th);
-                        rows = s.h - 2;
-                        cols = s.w;
+                        fit_screen(tw, th);
+                        rows = s->h - 2;
+                        cols = s->w;
                     }
                     break;
                 default:

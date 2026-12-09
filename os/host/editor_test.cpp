@@ -1,19 +1,16 @@
-// The editor's paged text store, and the editing that runs on it.
+// The editor's text store, and the editing that runs on it.
 //
-// The editor used to hold its text as one 80,000-byte block. A board with Nova
-// D1 resident has plenty of heap free but never that much in one piece, so the
-// single allocation failed and `edit` refused to open on the device it is most
-// wanted on. The store is paged now (linestore.h): the same fixed-width lines,
-// grouped into 6,400-byte chunks allocated as the file grows into them.
+// The store has been one 80,000-byte block, then fixed 200-byte rows in
+// 6,400-byte chunks, and is now one small allocation per line, sized to what it
+// holds (linestore.h). The chunked store charged a 2 KB note of short lines
+// 25-38 KB, and on a Pico W the editor's screen did not fit after it: `edit`
+// would not open with 46 KB free in one piece.
 //
-// Two things have to be proven and neither shows up in a flat array. First, the
-// seam a flat array never had — the boundary between two chunks — has to behave
-// exactly like the middle of one: a cursor moving across it, a line joined
-// across it, a split that lands on it. Second, running out of heap partway now
-// has more than one moment it can happen, and every one of them has to refuse
-// cleanly and leave the invariant every read depends on intact: every index
-// below `count` has its chunk allocated. This drives the real ed_* functions
-// through a faked filesystem to check both.
+// What has to hold: a short file costs about what it holds; every operation
+// that can run out of memory refuses before it changes anything, so the
+// invariant every read depends on (every index below `count` has its line)
+// survives; and lines moved by an insert or a join keep their text. This drives
+// the real ed_* functions through a faked filesystem to check it.
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -100,6 +97,9 @@ bool  storage_close_sink(void *) { return true; }
 // registry, the cwd, the poll-loop sleep. None of it is reached — cmd_edit runs
 // the interactive loop and these tests never call it — but it all has to link.
 void tui_clear(TuiScreen *) {}
+TuiScreen *tui_alloc(uint16_t, uint16_t) { return NULL; }
+void tui_clamp(uint16_t *, uint16_t *) {}
+uint32_t tui_capacity(const TuiScreen *) { return 0; }
 void tui_resize(TuiScreen *, uint16_t, uint16_t) {}
 void tui_fill(TuiScreen *, int, int, int, int, char, uint8_t, uint8_t) {}
 int  tui_text(TuiScreen *, int, int, const char *, uint8_t, uint8_t) { return 0; }
@@ -155,72 +155,64 @@ static void load_str(Editor *e, const char *s) {
 
 int main(void) {
     // =====================================================================
-    //  The store on its own — boundaries, the chunk seam, the shape guard.
+    //  The store on its own: limits, sizes, and refusing cleanly.
     // =====================================================================
     {
         LineStore ls; ls_init(&ls);
+        ck(ls_fit(&ls, -1, 1) == NULL,            "a negative index is refused, not wrapped");
+        ck(ls_fit(&ls, ED_MAX_LINES, 1) == NULL,  "one past the last line is refused");
+        ck(ls_fit(&ls, 0, ED_MAX_COL + 1) == NULL, "a line longer than ED_MAX_COL is refused");
+        ck(ls_get(&ls, 3) == NULL,                "a line never made does not exist");
 
-        ck(ls_line(&ls, -1) == NULL,            "a negative index is refused, not wrapped");
-        ck(ls_line(&ls, ED_MAX_LINES) == NULL,  "one past the last line is refused");
+        char *l0 = ls_fit(&ls, 0, 1);
+        ck(l0 && l0[0] == 0 && ls.held == LS_GRAIN, "a new line is empty and one grain");
 
-        char *l0 = ls_line(&ls, 0);
-        char *lN = ls_line(&ls, ED_MAX_LINES - 1);
-        ck(l0 && lN && l0 != lN, "the first and last line are both real and distinct");
+        // Full width: ED_MAX_COL-1 characters and the terminator.
+        char *w = ls_fit(&ls, 1, ED_MAX_COL);
+        memset(w, 'a', ED_MAX_COL - 1); w[ED_MAX_COL - 1] = 0;
+        ck((int)strlen(ls_get(&ls, 1)) == ED_MAX_COL - 1, "a line holds ED_MAX_COL-1 characters");
 
-        // A full-width line: ED_MAX_COL-1 characters and the terminator, read back.
-        char *w = ls_line(&ls, 5);
-        memset(w, 'a', ED_MAX_COL - 1);
-        w[ED_MAX_COL - 1] = 0;
-        ck((int)strlen(w) == ED_MAX_COL - 1, "a line holds ED_MAX_COL-1 characters");
+        // Growing copies the text and frees the old buffer; a fit that already
+        // has the room changes nothing.
+        strcpy(l0, "short");
+        char *g = ls_fit(&ls, 0, 40);
+        ck(g && strcmp(g, "short") == 0, "a line that grows keeps its text");
+        ck(ls_fit(&ls, 0, 10) == g, "a fit within what it holds does not move it");
+        ck(ls.max_alloc <= ED_MAX_COL + LS_GRAIN, "no allocation is larger than one full line");
 
-        // Within a chunk, consecutive lines are exactly ED_MAX_COL apart — the
-        // layout a whole-row memcpy relies on.
-        ck(ls_line(&ls, 1) - ls_line(&ls, 0) == ED_MAX_COL, "lines in a chunk are contiguous");
+        // Out of memory: null, and the line is exactly as it was.
+        reset_alloc(); g_fail_at = 0;
+        ck(ls_fit(&ls, 0, ED_MAX_COL) == NULL, "a line that cannot grow returns null");
+        ck(ls_insert(&ls, 0, 2, 5) == NULL,    "an insert that cannot allocate returns null");
+        reset_alloc();
+        ck(strcmp(ls_get(&ls, 0), "short") == 0 && ls_get(&ls, 2) == NULL,
+           "and neither failure changed or moved anything");
 
-        // The seam: line 31 ends chunk 0, line 32 begins chunk 1. They must be
-        // independent buffers — writing one cannot touch the other.
-        char *a = ls_line(&ls, LS_LINES_PER_CHUNK - 1);
-        char *b = ls_line(&ls, LS_LINES_PER_CHUNK);
-        strcpy(a, "end-of-chunk-0");
-        strcpy(b, "start-of-chunk-1");
-        ck(strcmp(a, "end-of-chunk-0") == 0 && strcmp(b, "start-of-chunk-1") == 0,
-           "the two sides of a chunk boundary are independent");
-
-        // The shape guard, at runtime. No single allocation the store ever makes
-        // is larger than one chunk — the whole point of the change. The
-        // compile-time half is the static_assert in linestore.h.
-        ck(ls.max_alloc == LS_CHUNK_BYTES, "the largest allocation is exactly one chunk");
-        ck(LS_CHUNK_BYTES <= 8 * 1024,     "a chunk is small enough to fit a busy heap");
-        ck((uint32_t)ED_MAX_LINES * ED_MAX_COL > 40u * 1024u,
-           "...where the old flat buffer would not have");
-
+        // Insert and remove move pointers: the text goes with its line.
+        char *mid = ls_insert(&ls, 1, 2, 4);
+        strcpy(mid, "mid");
+        ck(strcmp(ls_get(&ls, 0), "short") == 0 && strcmp(ls_get(&ls, 1), "mid") == 0 &&
+           (int)strlen(ls_get(&ls, 2)) == ED_MAX_COL - 1, "an insert moves the lines after it down");
+        ls_remove(&ls, 0, 3);
+        ck(strcmp(ls_get(&ls, 0), "mid") == 0 && ls_get(&ls, 2) == NULL,
+           "a remove moves the lines after it up and clears the last");
         ls_free(&ls);
+        ck(ls.held == 0 && ls_get(&ls, 0) == NULL, "freeing leaves an empty store");
     }
 
-    // Lazy allocation: touching a high line allocates only its own chunk, not the
-    // ones below it. A small file must not pay for four hundred lines.
+    // The bug: a note of short lines. 190 lines of 20 characters held 6 chunks
+    // (38 KB) in fixed rows; one buffer per line holds it in under 8 KB.
     {
-        LineStore ls; ls_init(&ls);
-        ls_line(&ls, 200);
-        int allocated = 0;
-        for (int c = 0; c < LS_CHUNKS; c++) if (ls.chunk[c]) allocated++;
-        ck(allocated == 1, "touching one line allocates one chunk, not the file");
-        ls_free(&ls);
-    }
-
-    // Out of heap: ls_line reports it by returning null, and a line already
-    // handed out is untouched by the failure. This is the mechanism every
-    // growth-edge refusal is built on.
-    {
-        LineStore ls; ls_init(&ls);
-        char *keep = ls_line(&ls, 0);
-        strcpy(keep, "still here");
-        reset_alloc();
-        g_fail_at = 0;                       // fail the next allocation
-        ck(ls_line(&ls, LS_LINES_PER_CHUNK) == NULL, "a chunk that cannot be allocated returns null");
-        reset_alloc();
-        ck(strcmp(ls_line(&ls, 0), "still here") == 0, "the failure left the existing line intact");
-        ls_free(&ls);
+        static char note[190 * 21 + 1];
+        int p = 0;
+        for (int i = 0; i < 190; i++) { p += snprintf(note + p, 22, "soak line %010d\n", i); }
+        Editor e0;
+        memset(&e0, 0, sizeof(e0));
+        g_file = note; g_file_len = (uint32_t)p; g_open_source_fails = false;
+        ed_load(&e0, "/f");
+        ck(e0.count == 191 && !e0.truncated, "the note loads whole");
+        ck(e0.ls.held < 8 * 1024, "and its lines hold under 8 KB, not 38");
+        ls_free(&e0.ls);
     }
 
     // =====================================================================
@@ -234,20 +226,20 @@ int main(void) {
 
     load_str(&e, "alpha\nbeta\ngamma\n");
     ck(e.count == 4, "three lines and a trailing newline load as four (the last empty)");
-    ck(strcmp(ls_line(&e.ls, 0), "alpha") == 0, "first line loaded");
-    ck(strcmp(ls_line(&e.ls, 2), "gamma") == 0, "third line loaded");
+    ck(strcmp(ls_get(&e.ls, 0), "alpha") == 0, "first line loaded");
+    ck(strcmp(ls_get(&e.ls, 2), "gamma") == 0, "third line loaded");
     ck(!e.truncated, "a file that fits is not marked truncated");
     ls_free(&e.ls);
 
     load_str(&e, "no-newline-at-end");
-    ck(e.count == 1 && strcmp(ls_line(&e.ls, 0), "no-newline-at-end") == 0,
+    ck(e.count == 1 && strcmp(ls_get(&e.ls, 0), "no-newline-at-end") == 0,
        "a final line with no newline still loads");
     ls_free(&e.ls);
 
     // Windows line endings: CR is dropped, so a pasted-in CRLF file is not full
     // of stray carriage returns.
     load_str(&e, "a\r\nb\r\n");
-    ck(e.count == 3 && strcmp(ls_line(&e.ls, 0), "a") == 0 && strcmp(ls_line(&e.ls, 1), "b") == 0,
+    ck(e.count == 3 && strcmp(ls_get(&e.ls, 0), "a") == 0 && strcmp(ls_get(&e.ls, 1), "b") == 0,
        "CRLF line endings lose the CR");
     ls_free(&e.ls);
 
@@ -259,7 +251,7 @@ int main(void) {
         big[sizeof(big) - 1] = 0;
         load_str(&e, big);
         ck(e.truncated, "a line too long marks the file truncated");
-        ck((int)strlen(ls_line(&e.ls, 0)) == ED_MAX_COL - 1, "the over-long line is cut to fit");
+        ck((int)strlen(ls_get(&e.ls, 0)) == ED_MAX_COL - 1, "the over-long line is cut to fit");
         ls_free(&e.ls);
     }
 
@@ -274,10 +266,8 @@ int main(void) {
         ck(e.truncated, "more lines than fit marks the file truncated");
         ck(e.count == ED_MAX_LINES, "the line count is capped");
         bool all = true;
-        // The raw chunk pointer, not ls_line — ls_line would allocate a missing
-        // chunk on demand and hide the very gap this is looking for.
-        for (int i = 0; i < e.count; i++) if (!e.ls.chunk[i / LS_LINES_PER_CHUNK]) all = false;
-        ck(all, "every counted line has its chunk (the invariant holds after a full load)");
+        for (int i = 0; i < e.count; i++) if (!ls_get(&e.ls, i)) all = false;
+        ck(all, "every counted line exists (the invariant holds after a full load)");
         ls_free(&e.ls);
     }
 
@@ -291,17 +281,16 @@ int main(void) {
         fresh(&e);
         g_file = lines; g_file_len = (uint32_t)p; g_open_source_fails = false;
         reset_alloc();
-        g_fail_at = 2;              // chunk 0 (#0) and the read buffer (#1) succeed; chunk 1 (#2) fails
+        // Line 0 (#0) and the read buffer (#1) are made first; line 0's text fits
+        // the grain it has. Lines 1..9 are #2..#10, and line 10 (#11) fails.
+        g_fail_at = 11;
         ed_load(&e, "/f");
         reset_alloc();
         ck(e.truncated, "an allocation failure mid-load marks the file truncated");
-        ck(e.count == LS_LINES_PER_CHUNK, "the count stops at the last line that fit");
+        ck(e.count == 10, "the count stops at the last line that fit");
         bool all = true;
-        // Raw chunk pointers again: after the load, the injected failure is off,
-        // so ls_line could re-allocate the failed chunk and paper over a count
-        // that ran one line too far. The chunk that failed must still be absent.
-        for (int i = 0; i < e.count; i++) if (!e.ls.chunk[i / LS_LINES_PER_CHUNK]) all = false;
-        ck(all, "every counted line is allocated despite the failure (no crash, invariant held)");
+        for (int i = 0; i < e.count; i++) if (!ls_get(&e.ls, i)) all = false;
+        ck(all && ls_get(&e.ls, 10) == NULL, "every counted line exists and the failed one does not");
         ls_free(&e.ls);
     }
 
@@ -314,60 +303,32 @@ int main(void) {
     e.cx = 5; e.cy = 0;
     ed_newline(&e);
     ck(e.count == 3, "splitting a line adds one (plus the trailing empty)");
-    ck(strcmp(ls_line(&e.ls, 0), "hello") == 0, "the head stays on the first line");
-    ck(strcmp(ls_line(&e.ls, 1), " world") == 0, "the tail moves to the next");
+    ck(strcmp(ls_get(&e.ls, 0), "hello") == 0, "the head stays on the first line");
+    ck(strcmp(ls_get(&e.ls, 1), " world") == 0, "the tail moves to the next");
     ls_free(&e.ls);
 
-    // A split that crosses the chunk boundary. With chunk 0 full (32 lines), any
-    // newline pushes a line into chunk 1 — the shift writes across the seam.
+    // A split in the middle of a file: the lines after it move down with their text.
     {
-        // No trailing newline, so this loads as exactly LS_LINES_PER_CHUNK lines —
-        // chunk 0 full, chunk 1 not yet allocated. A trailing newline would add an
-        // empty final line and pre-allocate chunk 1, hiding the seam.
-        static char b[LS_LINES_PER_CHUNK * 8];
-        int p = 0;
-        for (int i = 0; i < LS_LINES_PER_CHUNK; i++) {
-            b[p++] = (char)('0' + (i % 10));
-            if (i < LS_LINES_PER_CHUNK - 1) b[p++] = '\n';
-        }
-        b[p] = 0;
-        load_str(&e, b);
-        ck(e.count == LS_LINES_PER_CHUNK, "thirty-two lines fill exactly one chunk");
-        char last_before[8];
-        snprintf(last_before, sizeof(last_before), "%s", ls_line(&e.ls, LS_LINES_PER_CHUNK - 1));
-        e.cy = 0; e.cx = 0;
-        reset_alloc();
-        ed_newline(&e);            // count -> 33, so line 32 is needed: chunk 1 is allocated here
-        reset_alloc();
-        ck(e.count == LS_LINES_PER_CHUNK + 1, "the newline grew the file past the chunk boundary");
-        ck(ls_line(&e.ls, LS_LINES_PER_CHUNK) != NULL, "the line in the new chunk exists");
-        ck(strcmp(ls_line(&e.ls, LS_LINES_PER_CHUNK), last_before) == 0,
-           "the row that shifted across the seam kept its contents");
+        load_str(&e, "a\nb\nc\nd");
+        e.cy = 1; e.cx = 1;
+        ed_newline(&e);
+        ck(e.count == 5 && strcmp(ls_get(&e.ls, 1), "b") == 0 && strcmp(ls_get(&e.ls, 2), "") == 0 &&
+           strcmp(ls_get(&e.ls, 3), "c") == 0 && strcmp(ls_get(&e.ls, 4), "d") == 0,
+           "a split moves the lines after it down, intact");
         ls_free(&e.ls);
     }
 
-    // The growth-edge refusal. With count at a chunk boundary, the new line needs
-    // a new chunk; fail that allocation and ed_newline must refuse and leave the
-    // file exactly as it was.
+    // The refusal: no memory for the new line, and the file is exactly as it was.
     {
-        // Exactly LS_LINES_PER_CHUNK lines (no trailing newline), so the next line
-        // genuinely needs a new chunk.
-        static char b[LS_LINES_PER_CHUNK * 8];
-        int p = 0;
-        for (int i = 0; i < LS_LINES_PER_CHUNK; i++) {
-            b[p++] = 'a';
-            if (i < LS_LINES_PER_CHUNK - 1) b[p++] = '\n';
-        }
-        b[p] = 0;
-        load_str(&e, b);
-        int before = e.count;      // == LS_LINES_PER_CHUNK
-        e.cy = 0; e.cx = 0;
+        load_str(&e, "hello world\nnext");
+        e.cy = 0; e.cx = 5;
         reset_alloc();
-        g_fail_at = 0;             // fail the chunk this newline would add
+        g_fail_at = 0;
         ed_newline(&e);
         reset_alloc();
-        ck(e.count == before, "a newline that cannot get its chunk leaves the count unchanged");
-        ck(strcmp(ls_line(&e.ls, 0), "a") == 0, "and leaves the existing lines untouched");
+        ck(e.count == 2 && strcmp(ls_get(&e.ls, 0), "hello world") == 0 &&
+           strcmp(ls_get(&e.ls, 1), "next") == 0, "a newline with no memory changes nothing");
+        ck(strstr(e.status, "out of memory") != NULL, "and says so");
         ls_free(&e.ls);
     }
 
@@ -393,25 +354,39 @@ int main(void) {
     load_str(&e, "ab\ncd\n");
     e.cy = 1; e.cx = 0;
     ed_backspace(&e);
-    ck(e.count == 2 && strcmp(ls_line(&e.ls, 0), "abcd") == 0, "backspace at column 0 joins with the line above");
+    ck(e.count == 2 && strcmp(ls_get(&e.ls, 0), "abcd") == 0, "backspace at column 0 joins with the line above");
     ls_free(&e.ls);
 
-    // Join across the boundary: line 32 (chunk 1) folded up into line 31 (chunk
-    // 0). The read is from one chunk, the write to another.
+    // A join that must grow the line above, with no memory to: nothing changes.
     {
-        static char b[LS_LINES_PER_CHUNK * 8];
-        int p = 0;
-        for (int i = 0; i <= LS_LINES_PER_CHUNK; i++) { b[p++] = 'a'; b[p++] = '\n'; }
-        b[p] = 0;
-        load_str(&e, b);           // LS_LINES_PER_CHUNK + 2 lines (0..32 plus a trailing empty)
-        ck(e.count >= LS_LINES_PER_CHUNK + 1, "the file spans two chunks");
-        e.cy = LS_LINES_PER_CHUNK;  // first line of chunk 1
-        e.cx = 0;
-        int before = e.count;
+        load_str(&e, "abcdefghijkl\nmnopqrstuvwx\nz");
+        e.cy = 1; e.cx = 0;
+        reset_alloc();
+        g_fail_at = 0;
         ed_backspace(&e);
-        ck(e.count == before - 1, "a cross-chunk join removes a line");
-        ck(strcmp(ls_line(&e.ls, LS_LINES_PER_CHUNK - 1), "aa") == 0,
-           "the join merged the line from chunk 1 into chunk 0");
+        reset_alloc();
+        ck(e.count == 3 && strcmp(ls_get(&e.ls, 0), "abcdefghijkl") == 0 &&
+           strcmp(ls_get(&e.ls, 1), "mnopqrstuvwx") == 0, "a join with no memory changes nothing");
+        ed_backspace(&e);
+        ck(e.count == 2 && strcmp(ls_get(&e.ls, 0), "abcdefghijklmnopqrstuvwx") == 0 &&
+           strcmp(ls_get(&e.ls, 1), "z") == 0, "with memory it joins, and the line after moves up");
+        ls_free(&e.ls);
+    }
+
+    // Typing past what a line holds grows it; with no memory the key is refused.
+    {
+        load_str(&e, "abc");
+        e.cy = 0; e.cx = 3;
+        for (int i = 0; i < 40; i++) ed_insert(&e, 'x');
+        ck((int)strlen(ls_get(&e.ls, 0)) == 43, "typing grows a line past its first grain");
+        e.cx = 0;
+        reset_alloc();
+        g_fail_at = 0;
+        int before = (int)strlen(ls_get(&e.ls, 0));
+        for (int i = 0; i < 40; i++) ed_insert(&e, 'y');
+        reset_alloc();
+        ck((int)strlen(ls_get(&e.ls, 0)) < before + 40 && strstr(e.status, "out of memory") != NULL,
+           "with no memory to grow, the keys past its room are refused");
         ls_free(&e.ls);
     }
 
@@ -423,12 +398,12 @@ int main(void) {
     // overrunning its buffer.
     {
         load_str(&e, NULL);
-        char *l = ls_line(&e.ls, 0);
+        char *l = ls_fit(&e.ls, 0, ED_MAX_COL);
         memset(l, 'z', ED_MAX_COL - 1);
         l[ED_MAX_COL - 1] = 0;
         e.cy = 0; e.cx = ED_MAX_COL - 1;
         ed_insert(&e, 'q');
-        ck((int)strlen(ls_line(&e.ls, 0)) == ED_MAX_COL - 1, "a full line refuses another character");
+        ck((int)strlen(ls_get(&e.ls, 0)) == ED_MAX_COL - 1, "a full line refuses another character");
         ls_free(&e.ls);
     }
 
