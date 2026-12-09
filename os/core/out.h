@@ -137,6 +137,9 @@ bool     out_capture_begin_term(char *buf, uint32_t cap, OutSinkFn sink, void *c
 // out_capture_end returns what is left after the last spill.
 typedef bool (*OutSpillFn)(void *ctx, const char *data, uint32_t len);
 bool     out_capture_begin_spill(char *buf, uint32_t cap, OutSpillFn spill, void *ctx);
+// The same with the tagged status lines, as out_capture_begin_all: for a link
+// EXEC, whose output goes to the computer as it is printed (shell/link.cpp).
+bool     out_capture_begin_spill_all(char *buf, uint32_t cap, OutSpillFn spill, void *ctx);
 uint32_t out_capture_end(void);       // bytes captured; ends the capture
 // Give back every frame a finished task left open. A task ended by the
 // watchdog never reaches its out_capture_end, and the frame table is small.

@@ -244,6 +244,22 @@ static void hello(LinkState *st) {
           LINK_CHUNK, LINK_EXEC_MAX, bridge_available() ? 1 : 0, blelink_available() ? 1 : 0);
 }
 
+// An EXEC's output goes to the computer AS IT IS PRINTED, from the printing
+// task, wherever that printed from: the same places a command at the console
+// prints to the USB port from. Declined (kept in the buffer, sent at the next
+// chance or at the end) where a write must not be made: an interrupt handler,
+// a lock other than the filesystem's own, a stack too short for it
+// (storage_write_safe_here asks exactly that, for the redirect's spill).
+static bool exec_spill(void *ctx, const char *data, uint32_t len) {
+    if (!storage_write_safe_here()) return false;
+    LinkState *st = (LinkState *)ctx;
+    for (uint32_t i = 0; i < len; i += LINK_CHUNK) {
+        uint32_t m = len - i < LINK_CHUNK ? len - i : LINK_CHUNK;
+        frame_data(st, "OUT", (const uint8_t *)data + i, m);
+    }
+    return true;
+}
+
 static void do_exec(LinkState *st, const char *line) {
     if (!line[0]) { ERR(st, "badreq", "EXEC needs a command"); return; }
     // The output buffer takes at most a quarter of what is free, so the command it
@@ -252,9 +268,18 @@ static void do_exec(LinkState *st, const char *line) {
     // command 14 KB, and `pkg install` of a 7 KB package failed with "out of
     // memory" through RPC Studio while it worked at the console. Output beyond
     // the buffer is cut and the reply says truncated=1.
+    //
+    // Over the console the output is sent as it is printed (exec_spill), so
+    // the buffer only holds what was printed where a frame cannot be written,
+    // and a sixteenth will do: 2 KB on a Pico W. Those 6 KB were what a package
+    // with a full TLS handshake to make was short of there (selftest 1.5's
+    // https check passed at the console and failed through RPC Studio). Over
+    // SSH or Bluetooth a frame goes out through the session's terminal, which
+    // the capture sits on top of, so the output is held to the end as before.
+    const bool stream = !g_link_remote;
     uint32_t cap = LINK_EXEC_MAX;
     const uint32_t room = heap_free();
-    while (cap > 2048 && cap > room / 4) cap /= 2;
+    while (cap > 2048 && cap > room / (stream ? 16 : 4)) cap /= 2;
     char *out = nullptr;
     while (cap >= 2048 && !(out = (char *)malloc(cap))) cap /= 2;
     if (!out) { ERR(st, "busy", "not enough memory to run it"); return; }
@@ -264,7 +289,8 @@ static void do_exec(LinkState *st, const char *line) {
     // and a Ctrl+C from before must not stop this one.
     intr_clear();
     intr_stash_clear();
-    if (!out_capture_begin_all(out, cap)) {
+    if (!(stream ? out_capture_begin_spill_all(out, cap, exec_spill, st)
+                 : out_capture_begin_all(out, cap))) {
         free(out);
         ERR(st, "busy", "too many captures running at once");
         return;

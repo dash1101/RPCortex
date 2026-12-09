@@ -331,12 +331,18 @@ static bool begin(char *buf, uint32_t cap, bool tags) {
 
 bool out_capture_begin(char *buf, uint32_t cap)     { return begin(buf, cap, false); }
 
-bool out_capture_begin_spill(char *buf, uint32_t cap, OutSpillFn spill, void *ctx) {
-    if (!spill || !begin(buf, cap, false)) return false;
+static bool begin_spill(char *buf, uint32_t cap, bool tags, OutSpillFn spill, void *ctx) {
+    if (!spill || !begin(buf, cap, tags)) return false;
     CapFrame *f = cur();
     f->sink_ctx = ctx;
     f->spill = spill;
     return true;
+}
+bool out_capture_begin_spill(char *buf, uint32_t cap, OutSpillFn spill, void *ctx) {
+    return begin_spill(buf, cap, false, spill, ctx);
+}
+bool out_capture_begin_spill_all(char *buf, uint32_t cap, OutSpillFn spill, void *ctx) {
+    return begin_spill(buf, cap, true, spill, ctx);
 }
 bool out_capture_begin_all(char *buf, uint32_t cap) { return begin(buf, cap, true); }
 

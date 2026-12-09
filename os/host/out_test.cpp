@@ -370,6 +370,31 @@ int main(int argc, char **argv) {
         ck(ne.got.find("during") == std::string::npos, "it is not in what was handed on");
     }
 
+    // A link EXEC's capture (out_capture_begin_spill_all): what a person would
+    // see, status lines included, handed on as it is printed rather than held
+    // to the end, so its buffer can be small.
+    {
+        struct Spill2 {
+            std::string got; int calls = 0;
+            static bool fn(void *ctx, const char *d, uint32_t n) {
+                Spill2 *s = (Spill2 *)ctx; s->calls++; s->got.append(d, n); return true;
+            }
+        };
+        char sb[64];
+        Spill2 sp;
+        ck(out_capture_begin_spill_all(sb, sizeof(sb), Spill2::fn, &sp), "a tagged spilling capture begins");
+        out_info("a status line");
+        for (int i = 0; i < 30; i++) out_multi("row %02d", i);
+        out_err("and an error");
+        uint32_t n = out_capture_end();
+        sp.got.append(sb, n);
+        ck(sp.got.find("a status line") != std::string::npos && sp.got.find("and an error") != std::string::npos,
+           "the status lines come too");
+        ck(sp.got.find("row 00") < sp.got.find("row 29") && sp.got.find("row 29") != std::string::npos &&
+           !out_capture_overflowed(), "30 rows through a 64-byte buffer, whole and in order");
+        ck(sp.calls > 5, "handed on as it was printed");
+    }
+
     printf("  out: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }
