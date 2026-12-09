@@ -1213,6 +1213,18 @@ bool storage_ab_invalidate_idle(void) {
     return guarded_erase(&ea) == 0;
 }
 
+// One sector, erased and programmed whole. A cut in it leaves the idle
+// partition as unstartable as the boot ROM left it, and the running one as it
+// was: nothing the board starts from is touched.
+bool storage_ab_restore_idle_first(const uint8_t *sector) {
+    if (g_ab_part < 0 || !sector) return false;
+    uint32_t off = storage_ab_part_offset(1 - g_ab_part);
+    EraseArgs ea{off, FLASH_SECTOR_SIZE};
+    if (guarded_erase(&ea) != 0) return false;
+    ProgArgs pa{off, sector, FLASH_SECTOR_SIZE};
+    return guarded_prog(&pa) == 0;
+}
+
 // --- the USB transfer area --------------------------------------------------
 //
 // The staging slot, borrowed. It sits between the firmware and the filesystem

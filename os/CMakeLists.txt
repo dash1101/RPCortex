@@ -142,6 +142,7 @@ add_executable(rpcortex_v2
     ${OS_ROOT}/core/textcore.cpp
     ${OS_ROOT}/core/history.cpp
     ${OS_ROOT}/core/sha256.cpp
+    ${OS_ROOT}/core/abkeep.cpp
     ${OS_ROOT}/core/sha512.cpp
     ${OS_ROOT}/core/ed25519.cpp
     ${OS_ROOT}/core/relsig.cpp

@@ -54,6 +54,8 @@ declare -A SRC=(
     [websearch_test]=""
     [browse_test]=""
     [ablayout_test]=""
+    # The sector a same-build A/B switch keeps, and the check that puts it back.
+    [abkeep_test]="$CORE/abkeep.cpp $CORE/sha256.cpp"
     [relsig_test]="$CORE/relsig.cpp $CORE/ed25519.cpp $CORE/sha512.cpp $CORE/b64.cpp $CORE/sha256.cpp"
     [httpd_test]=""
     # Ported from v1: the same three, each with its package source included and

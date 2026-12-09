@@ -44,6 +44,7 @@ bool sys_on_core0(void);          // sys.cpp: core 1 can only be stopped from co
 #include "session.h"
 #include "logring.h"
 #include "rollback.h"
+#include "abkeep.h"
 #include "update.h"
 // sysapps.cpp and update_net.cpp: the system packages.
 int sysapps_status(void);
@@ -213,9 +214,22 @@ static void stage_progress(void *, uint32_t done, uint32_t total) {
 // longer describes the partition (the USB drive wrote over it, an update was
 // cut short) refuses rather than switching to something that will not start.
 #define AB_PREV_KEY "Update.AB_Prev"
+// The first sector of the partition a same-build switch left, which the boot
+// ROM erases (core/abkeep.h). Kept only while the record describes it.
+#define AB_SECTOR_FILE "/os/ab_sector.bin"
 
 void update_ab_forget(void) {
+    storage_remove(AB_SECTOR_FILE);
     if (reg_get(AB_PREV_KEY, "")[0]) { reg_set(AB_PREV_KEY, ""); persist_save_registry(); }
+}
+
+static void ab_alive(void) { task_alive(); }
+
+// The saved sector, or null. The caller frees it.
+static uint8_t *ab_saved_sector(void) {
+    uint8_t *b = (uint8_t *)malloc(AB_KEEP_SECTOR);
+    if (b && storage_read_file(AB_SECTOR_FILE, b, AB_KEEP_SECTOR) != AB_KEEP_SECTOR) { free(b); b = nullptr; }
+    return b;
 }
 
 static void sha_hex(const uint8_t *p, uint32_t len, char out[65]) {
@@ -234,6 +248,7 @@ static void sha_hex(const uint8_t *p, uint32_t len, char out[65]) {
 // Note the RUNNING firmware as the one to go back to; called just before the
 // board restarts into the new one.
 static void ab_record_current(void) {
+    storage_remove(AB_SECTOR_FILE);       // a sector kept for a record this replaces
     uint32_t len = storage_firmware_bytes();
     char sha[65];
     sha_hex((const uint8_t *)XIP_BASE, len, sha);
@@ -242,7 +257,14 @@ static void ab_record_current(void) {
     reg_set(AB_PREV_KEY, rec);
 }
 
+static bool ab_prev_check(int *part, char *ver, uint32_t vcap, bool verify, bool *restore);
+
 bool update_ab_prev(int *part, char *ver, uint32_t vcap, bool verify) {
+    return ab_prev_check(part, ver, vcap, verify, nullptr);
+}
+
+static bool ab_prev_check(int *part, char *ver, uint32_t vcap, bool verify, bool *restore) {
+    if (restore) *restore = false;
     char rec[160];
     snprintf(rec, sizeof(rec), "%s", reg_get(AB_PREV_KEY, ""));
     int p = -1; unsigned long len = 0; char sha[65] = "", v[48] = "";
@@ -262,9 +284,18 @@ bool update_ab_prev(int *part, char *ver, uint32_t vcap, bool verify) {
     if (part) *part = p;
     if (ver) snprintf(ver, vcap, "%s", v);
     if (!verify) return true;
-    char now[65];
-    sha_hex((const uint8_t *)storage_flash_ptr(storage_ab_part_offset(p)), (uint32_t)len, now);
-    return strcmp(now, sha) == 0;
+    if (strlen(sha) != 64) return false;
+    uint8_t want[32];
+    auto nib = [](char c) { return c <= '9' ? c - '0' : c - 'a' + 10; };
+    for (int i = 0; i < 32; i++) want[i] = (uint8_t)(nib(sha[i * 2]) << 4 | nib(sha[i * 2 + 1]));
+    // As it is, or with the sector a same-build switch saved put back in place:
+    // either can be gone back to; only the second needs a write first.
+    uint8_t *saved = ab_saved_sector();
+    AbKeep st = ab_keep_check((const uint8_t *)storage_flash_ptr(storage_ab_part_offset(p)),
+                              (uint32_t)len, want, saved, ab_alive);
+    free(saved);
+    if (restore) *restore = st == AB_KEEP_RESTORABLE;
+    return st != AB_KEEP_GONE;
 }
 
 // Erase the first sector of the RUNNING partition and restart. The boot ROM then
@@ -287,15 +318,35 @@ bool update_ab_switch_back(bool at_boot) {
         return false;
     }
     if (!at_boot) out_info("Checking %s in partition %c...", ver, 'A' + part);
-    if (!update_ab_prev(&part, ver, sizeof(ver), true)) {
+    bool restore = false;
+    if (!ab_prev_check(&part, ver, sizeof(ver), true, &restore)) {
         update_ab_forget();
         if (!at_boot) out_err("Partition %c no longer holds %s (it was written over). Not switching.", 'A' + part, ver);
         return false;
+    }
+    // A same-build switch: the boot ROM erased the first sector of what it
+    // left, and the copy taken before the restart goes back first. Checked
+    // again after, whole, before anything is left: a sector that did not
+    // write is a partition that will not start, and this one still does.
+    // DEVICE-UNCONFIRMED until run on a Pico 2 (see the commit).
+    if (restore) {
+        uint8_t *saved = ab_saved_sector();
+        bool ok = saved && storage_ab_restore_idle_first(saved);
+        free(saved);
+        bool again = false;
+        if (!ok || !ab_prev_check(&part, ver, sizeof(ver), true, &again) || again) {
+            if (!at_boot) out_err("Could not put back the start of %s in partition %c. Not switching.", ver, 'A' + part);
+            log_addf(LOG_K_ERR, "rollback: the saved first sector of %s did not go back", ver);
+            return false;
+        }
+        if (!at_boot) out_info("Put back the start of %s, which the boot ROM had cleared.", ver);
+        log_addf(LOG_K_WARN, "rollback: put back the first sector of partition %c", 'A' + part);
     }
     log_addf(LOG_K_WARN, "rollback: back to %s in partition %c", ver, 'A' + part);
     // The record goes: once the board is running that firmware, there is
     // nothing kept in the other partition any more.
     reg_set(AB_PREV_KEY, "");
+    storage_remove(AB_SECTOR_FILE);
     reg_set("System.Update_From", RPC_OS_LONG);
     reg_set("System.Update_To", ver);
     persist_save_registry();
@@ -480,9 +531,24 @@ bool update_apply_file(const char *path, const char *to_version, bool at_boot) {
             out_info("Keeping %s in partition %c to go back to.", RPC_OS_VERSION, 'A' + storage_ab_part());
             ab_record_current();
         } else {
-            out_warn("Not newer than what is running (%u.%u), so it is started by force;",
+            // Started by force (below), and the boot ROM then erases the first
+            // sector of this partition: kept here first, so the firmware can
+            // still be gone back to (core/abkeep.h).
+            out_info("Not newer than what is running (%u.%u), so it is started by force.",
                      (unsigned)maj, (unsigned)min);
-            out_multi("  the boot ROM then clears the other partition, and no copy is kept.");
+            ab_record_current();
+            // Through RAM: littlefs may program straight from the buffer it is
+            // given, and a flash write cannot read its source from flash.
+            uint8_t *sec = (uint8_t *)malloc(AB_KEEP_SECTOR);
+            if (sec) memcpy(sec, (const void *)XIP_BASE, AB_KEEP_SECTOR);
+            bool kept = sec && storage_write_file(AB_SECTOR_FILE, sec, AB_KEEP_SECTOR);
+            free(sec);
+            if (kept) {
+                out_info("Keeping %s in partition %c to go back to.", RPC_OS_VERSION, 'A' + storage_ab_part());
+            } else {
+                reg_set(AB_PREV_KEY, "");
+                out_warn("No room to keep the start of %s, so it cannot be gone back to.", RPC_OS_VERSION);
+            }
         }
         persist_save_registry();
         persist_flush();          // and the accounts and per-user settings, if waiting

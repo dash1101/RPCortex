@@ -29,6 +29,7 @@ Summary:
 - On the Pico 2 and Pico 2 W, a power cut while a rollback (`update rollback`, or the automatic one) cleared the running firmware to start the other could leave it half erased but still marked as startable, and the boot ROM could start it. The mark is now cleared before the erase.
 - A registry larger than 4 KB (about 40 long settings) lost everything past that point at the next start, the setting the cut fell in came back shorter, and the backup copy was then written from what was left. The whole file is read now; the fullest registry is under 9 KB.
 - On the Pico 2 and Pico 2 W, a power cut in the last moment of writing an update into the other partition could leave one the boot ROM would start with most of its first 4 KB blank, so the board needed BOOTSEL. The part that makes a partition startable is now written after every other byte of it.
+- On the Pico 2 and Pico 2 W, switching to an image of the same build (the usual `features add`) left nothing to go back to: the boot ROM clears the start of the firmware it leaves. That start is now saved before the restart and put back by `update rollback` and by the automatic recovery, after the whole firmware is checked against its recorded SHA-256. Tried on a Pico 2: a same-build switch from partition A to B, then `update rollback --now` back to A.
 
 ### Security
 

@@ -158,6 +158,9 @@ uint32_t storage_ab_part_offset(int part);
 uint32_t storage_ab_part_bytes(void);
 // Erase the first sector of the partition that is not running.
 bool     storage_ab_invalidate_idle(void);
+// Write `sector` (4 KB, in RAM) over the first sector of the partition that is
+// not running: what the boot ROM erased after a same-build switch (core/abkeep.h).
+bool     storage_ab_restore_idle_first(const uint8_t *sector);
 
 uint32_t storage_fw_slot_bytes(void);      // the most a firmware image may be
 uint32_t storage_stage_offset(void);       // flash offset of the staging slot
