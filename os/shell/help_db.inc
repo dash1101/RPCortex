@@ -309,7 +309,7 @@ H("diag", "r", "crash diagnose debug status health", "", "", "", "logdump")
 H("logdump", "r", "journal syslog errors",
   "logdump\tthe log, which survives a restart\nlogdump save <file>\nlogdump clear", "", "", "diag")
 H("mpu", "r", "sandbox fault", "mpu [reset]", "", "", "")
-H("compat", "r", "hardware capabilities support", "compat [-q]\t-q: the quick probes", "", "", "features")
+H("compat", "r", "hardware capabilities support", "compat [-q]\t-q: skip the key-press check", "", "", "features")
 H("inputstat", "r", "keys keyboard escape", "", "", "", "")
 H("fscheck", "r", "fsck filesystem scan bad flash",
   "fscheck\tcheck the OS layout\nfscheck --fix\tput back what is missing\n"
@@ -321,7 +321,7 @@ H("regreset", "r", "reset settings defaults registry", "sudo regreset --yes",
   "Every setting back to its default. Accounts and files stay.", "", "reg factoryreset")
 H("factoryreset", "r", "wipe format reset everything clean", "",
   "Removes every account, setting and package, and /home, /etc and /tmp. "
-  "The OS stays. It asks first, then for the password.", "", "regreset")
+  "The OS stays. It asks before it erases anything.", "", "regreset")
 H("failboot", "r", "bootloop ladder", "sudo failboot [n]\tas if n boots had failed (2)",
   "Tests the recovery ladder at the next restart: 2 reaches a start with "
   "nothing loaded, 3 puts back the saved firmware if one is kept.", "", "safeboot")
