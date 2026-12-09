@@ -1,8 +1,8 @@
 # Changelog
 
 Newest first. Notes for the next release are written under **Unreleased** as the work
-happens: one `Summary:` line in plain words, then bullets under Added, Changed, Fixed and
-Known limitations. `tools/release.py cut` turns that section into a dated entry, builds
+happens: one `Summary:` line in plain words, then bullets under New, Improved, Fixed,
+Security, Changed and Known issues. `tools/release.py cut` turns that section into a dated entry, builds
 the images, publishes the release, and updates the file the websites read. How to write
 good notes is in `RELEASING.md`.
 
