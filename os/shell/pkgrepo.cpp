@@ -253,6 +253,10 @@ static bool list_cb(void *ctx, const RepoEntry *e) {
     const char *tag = "";
     if      (e->kind[0] == 't') tag = "  [test]";
     else if (e->kind[0] == 'e') tag = "  [example]";
+    // One that has no build this board can run says so here, rather than at
+    // install time (the same choice pkg install makes, repo_pick_build).
+    RepoBuild b;
+    if (!repo_pick_build(e, MY_ARCH, arch_runs_here(e->arch), &b)) tag = "  [not for this board]";
     out_multi("  %s%-14s%s %-8s %s%s", C_CYAN, e->name, C_RESET, e->ver, e->desc, tag);
     c->shown++;
     return true;

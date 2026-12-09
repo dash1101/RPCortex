@@ -24,6 +24,10 @@ every STUCK, FAIL, NO HTTPS, SLOW and RESET counted from its log. The options
 after --hours (--load, --interval, --pause, ...) are passed to every board; --ssid
 comes from each board's config entry, and is given to Wi-Fi boards only.
 
+An ESP32-S3 is soaked on its own USB port; give its /dev/serial/by-id/ name,
+which stays the same when a reset makes the port come back under another
+ttyACM number.
+
 One line per sample, flushed as it is written, so the log survives whatever
 happens to the host. A sample is `uptime`, `meminfo`, `df`, `ps` and the tail of
 `logdump` (with --load also `meminfo -v` and `ps -s`); once an hour
@@ -40,7 +44,8 @@ picked at random from what the board can do:
   * full-screen apps started and dropped: htop and tuidemo (when installed) and
     the editor (a line typed and saved);
   * `tabs`: a second tab opened, output scrolled through it, closed, left;
-  * a package reinstalled from a copy on the board (`sudo pkg install`);
+  * a package reinstalled from a copy on the board (`sudo pkg install`): a
+    native one (.app), or on a board that runs only WebAssembly, a .wasm app;
   * with Wi-Fi (--ssid): `pkg update`, `update check`, and the link dropped and
     joined again with an HTTPS request straight after (logged as JOIN+HTTPS);
   * with --ssh: SSH sessions opened and closed in the background, one or two at
@@ -229,6 +234,13 @@ def parse_uptime(text):
         return None
     d, h, mi, s = (int(x or 0) for x in m.groups())
     return ((d * 24 + h) * 60 + mi) * 60 + s
+
+
+def update_checked(out):
+    """`update check` reached the release list and read it: it names the
+    installed version, or (a board no release lists yet) says there is none
+    for it, which takes the same HTTPS fetch and signature check."""
+    return "Installed" in out or "No release listed for this board" in out
 
 
 def num(pattern, text):
@@ -469,7 +481,8 @@ class Soak:
 
         ld = self.cmd("logdump", 30)
         for ln in ld.splitlines():
-            if "[!]" in ln and ln not in self.seen:
+            # A board no release lists yet says so at every update check; not news.
+            if "[!]" in ln and ln not in self.seen and "No release listed for this board" not in ln:
                 self.seen.add(ln)
                 self.log.line("NEW [!]  " + ln.strip())
         return True
@@ -489,7 +502,7 @@ class Soak:
         mem = self.cmd("meminfo", 15)
         free = num(r"Free\s*:\s*(\d+)\s*KB", mem)
         out = self.cmd("update check", 90)
-        ok = "Installed" in out
+        ok = update_checked(out)
         self.stats.result("https", ok)
         if ok:
             self.log.line("HTTPS ok  (heap free before: {} KB)".format(free))
@@ -500,16 +513,18 @@ class Soak:
 
     def setup_load(self):
         pl = self.cmd("pkg list", 15)
-        self.installed = set(re.findall(r"^\s*(\w+)\s+\d+\.\d+", pl, re.M))
+        self.installed = set(re.findall(r"^\s*([\w-]+)\s+\d+\.\d+", pl, re.M))
+        wasm = set(re.findall(r"^\s*([\w-]+)\s+\S+\s+WebAssembly", pl, re.M))
         if "soak" not in self.cmd("ls /", 10):
             self.cmd("mkdir /soak", 10)
         # A package to reinstall: a copy of one already installed, kept in /soak.
-        for name in ("calc", "greet", "tuidemo", "htop"):
+        for name in ("calc", "greet", "tuidemo", "htop", "hello", "hello-rs"):
             if name not in self.installed:
                 continue
-            self.cmd("cp /os/pkg/{0}.app /soak/{0}.app".format(name), 15)
-            if "{}.app".format(name) in self.cmd("ls /soak", 10):
-                self.reinstall = name
+            f = name + (".wasm" if name in wasm else ".app")
+            self.cmd("cp /os/pkg/{0} /soak/{0}".format(f), 15)
+            if f in self.cmd("ls /soak", 10):
+                self.reinstall = f
                 break
         self.log.line("LOAD  features: {}; packages: {}; reinstalls {}".format(
             " ".join(self.features), " ".join(sorted(self.installed)) or "none", self.reinstall))
@@ -608,7 +623,7 @@ class Soak:
     def act_reinstall(self):
         if not self.reinstall:
             return None
-        out = self.cmd("sudo pkg install /soak/{}.app".format(self.reinstall), 90, yes=True)
+        out = self.cmd("sudo pkg install /soak/{}".format(self.reinstall), 90, yes=True)
         ok = bool(re.search(r"(?i)installed|updated|already", out))
         if not ok:
             self.log.block("FAIL  reinstall {}".format(self.reinstall), out[-600:])
@@ -617,7 +632,7 @@ class Soak:
     def act_net(self):
         c = random.choice(["pkg update", "update check"])
         out = self.cmd(c, 90)
-        ok = ("Installed" in out) if c == "update check" else bool(
+        ok = update_checked(out) if c == "update check" else bool(
             re.search(r"(?i)packages|index|up to date", out)) and "rror" not in out
         if not ok:
             self.log.block("FAIL  {}".format(c), out[-800:])
@@ -633,7 +648,7 @@ class Soak:
             self.cmd("wifi off", 30)
             time.sleep(random.uniform(1, 5))
             out = self.cmd("wifi connect {} ; update check".format(self.a.ssid), 120)
-            ok = "Installed" in out
+            ok = update_checked(out)
             self.stats.result("join+https", ok)
             if ok:
                 self.log.line("JOIN+HTTPS ok")
