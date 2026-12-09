@@ -839,14 +839,15 @@ def cmd_cut(a):
 
 # What may change between the build the boards were pretested on and the build that
 # is cut without the images being different: releases/ (the record itself, and the
-# files an earlier cut wrote), documents, CI, and the host tools no build runs.
+# files an earlier cut wrote), documents, CI, the host suites and the host tools
+# no build runs.
 # Anything else is taken to reach an image.
 HOST_ONLY_TOOLS = ("release.py", "pretest.py", "soak.py", "boards.py", "check.py", "worktree.sh",
                    "devsmoke.py", "benchmark.py", "bench.py", "heaptrace.py", "putfile.py", "rpc-push.sh")
 
 
 def not_in_image(path):
-    if path.startswith(("releases/", "docs/", ".github/")) or path.endswith(".md"):
+    if path.startswith(("releases/", "docs/", ".github/", "os/host/")) or path.endswith(".md") or path == "check":
         return True
     d, _, f = path.rpartition("/")
     return d == "tools" and (f in HOST_ONLY_TOOLS or (f.startswith("test_") and f.endswith(".py")))
