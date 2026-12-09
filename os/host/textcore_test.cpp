@@ -48,6 +48,40 @@ int main(void) {
     text_for_lines(buf2, 0, grab, &c3);
     ck(c3.n == 0, "empty buffer yields no lines");
 
+    // In pieces: the same counts as whole, however the text is cut.
+    {
+        const char *t = "alpha beta\ngamma  delta epsilon\n\nzeta eta theta iota kappa\nlast";
+        uint32_t n = (uint32_t)strlen(t), L, W, B;
+        text_count(t, n, &L, &W, &B);
+        bool all = true;
+        for (uint32_t piece = 1; piece <= n; piece++) {
+            TextCounter c{0, 0, 0, false};
+            for (uint32_t at = 0; at < n; at += piece) text_count_more(&c, t + at, n - at < piece ? n - at : piece);
+            if (c.lines != L || c.words != W || c.bytes != B) all = false;
+        }
+        ck(all, "wc in pieces of every size matches wc of the whole");
+
+        Cap whole{}; char copy[128]; strcpy(copy, t);
+        text_for_lines(copy, n, grab, &whole);
+        bool same = true;
+        for (uint32_t piece = 1; piece <= n; piece++) {
+            Cap got{}; char lb[64];
+            LineJoiner j{lb, sizeof(lb), 0, 0, 0, false};
+            for (uint32_t at = 0; at < n; at += piece) text_lines_more(&j, t + at, n - at < piece ? n - at : piece, grab, &got);
+            text_lines_end(&j, grab, &got);
+            if (strcmp(got.out, whole.out) != 0 || j.cut) same = false;
+        }
+        ck(same, "lines in pieces of every size are the lines of the whole, numbered alike");
+
+        // A line longer than the joiner holds: given cut, counted, and the
+        // lines after it keep their numbers.
+        Cap got{}; char lb[8];
+        LineJoiner j{lb, sizeof(lb), 0, 0, 0, false};
+        const char *u = "short\nthis line is long\nok\n";
+        text_lines_more(&j, u, (uint32_t)strlen(u), grab, &got);
+        text_lines_end(&j, grab, &got);
+        ck(!strcmp(got.out, "[1:short][2:this li][3:ok]") && j.cut == 1, "an overlong line is given cut and counted once");
+    }
     printf("\n%d/%d passed\n", checks - fails, checks);
     return fails ? 1 : 0;
 }
