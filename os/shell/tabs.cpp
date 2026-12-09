@@ -1419,7 +1419,12 @@ static int cmd_tabs(int argc, char **argv) {
 
         // Keys, while the tab in front has room for them: a paste waits on the
         // wire rather than being dropped.
-        for (int i = 0; i < 64; i++) {
+        //
+        // None once leaving: every tab is closing, and a key read now went to one
+        // of them and was lost. Left on the wire, it reaches the shell `tabs`
+        // returns to. Seen as the soak's Enter vanishing while a tab took its
+        // time to stop.
+        for (int i = 0; i < 64 && !m->leaving; i++) {
             if (m->n && in_free(m->tab[m->front]) < TABKEY_BUF + 8) break;
             int c = intr_getkey();
             if (c < 0) break;
