@@ -64,6 +64,9 @@ enum CmdForms : uint8_t {
     FORMS_SWAP,         // swap: on and off (status and test are anyone's)
     FORMS_FEATURES,     // features: add, remove, cancel (the list and available are anyone's)
     FORMS_DRIVER,       // driver: install, remove, use (list, info are anyone's; scan an admin's)
+    FORMS_DATE,         // date set (an admin's); reading the date is anyone's
+    FORMS_NTP,          // ntp, ntp sync, ntp server <host> (an admin's); ntp show and the server's name are anyone's
+    FORMS_ALIAS,        // alias name=..., unalias name (sudo, like reg set Alias.*); listing is anyone's
     FORMS_COUNT
 };
 

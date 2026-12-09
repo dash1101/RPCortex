@@ -21,10 +21,16 @@ Summary:
 
 ### Fixed
 
+- A package's own User-Agent now reaches the server through RPC Studio's bridge, as it does over Wi-Fi. The board dropped it before sending, so `browse`'s agent for DuckDuckGo's text version never arrived and the page could turn the request away.
+- On a Pico 2 or Pico 2 W, `download` warns and asks before it uses the other firmware partition when the previous firmware is kept there to roll back to. The USB drive lives in that partition, and opening it used to give up the rollback copy without a word; `update rollback` then pointed at a partition that held a USB volume. `-y` skips the question.
+
 - `help` had a few commands wrong. `cd` with no path goes to the home folder, not `/`; `update rollback` on its own only shows what is kept, and `update rollback --now` goes back to it; `fscheck` on its own only checks, and `fscheck --fix` puts back what is missing; and the `alias` example no longer makes a name that is already taken. `regreset`, `factoryreset` and `failboot` now say what they do and what they take.
 - On an ESP32-S3 image built without Wi-Fi, first-run setup says the image has no Wi-Fi, instead of that Wi-Fi is not on the ESP32 yet.
 
 ### Security
+
+- `ntp` and `ntp sync` set the clock, and `ntp server <host>` changes a System setting, but ran for any account. They now need an admin, as `date set` does. Reading is still anyone's: `date` (which needed an admin just to show the time) and `ntp show`.
+- Defining or removing an alias now needs sudo, the same as `reg set Alias.*`: an alias runs in everyone's shell before any command is looked up. `alias` alone still lists them for anyone. `sudo -l` now names every setting that needs sudo and `update channel`.
 
 ### Changed
 

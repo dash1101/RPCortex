@@ -278,10 +278,13 @@ static void test_simple(void) {
     bool ct = false, et = false;
     for (auto &l : hd.lines) { if (l == "Content-Type: application/octet-stream") ct = true; if (l == "ETag: \"abc\"") et = true; }
     ok(ct && et, "the headers the host passed on reach the caller");
+    bool agent = false;
     for (auto &x : h.req_headers) {
-        ok(x.find("Host:") != 0 && x.find("User-Agent:") != 0 && x.find("Accept-Encoding:") != 0 &&
-           x.find("Connection:") != 0, "httpfetch's own headers are not forwarded");
+        ok(x.find("Host:") != 0 && x.find("Accept-Encoding:") != 0 &&
+           x.find("Connection:") != 0, "the connection's own headers are not forwarded");
+        if (x.find("User-Agent:") == 0) agent = true;
     }
+    ok(agent, "the User-Agent is forwarded, so the host can send the board's own");
 }
 
 static void test_no_len(void) {

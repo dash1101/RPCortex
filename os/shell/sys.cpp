@@ -817,7 +817,7 @@ static int cmd_memfrag(int argc, char **argv) {
 void sys_register(void) {
     static const Command cmds[] = {
         {"uptime",  "time since boot",              cmd_uptime,  nullptr},
-        {"date",    "show or set the date and time",     cmd_date,    nullptr, LEVEL_ADMIN},
+        {"date",    "show or set the date and time",     cmd_date,    nullptr, LEVEL_USER, FORMS_DATE},
         {"sysinfo", "system overview",              cmd_sysinfo, nullptr},
         {"meminfo", "RAM usage (-v: the largest free blocks)", cmd_meminfo, nullptr},
         {"ver",     "version and board",            cmd_ver,     nullptr},

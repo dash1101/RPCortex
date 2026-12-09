@@ -36,6 +36,8 @@
 #include "storage.h"
 #include "task.h"
 #include "usbhid.h"
+#include "session.h"
+#include "update.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -198,6 +200,30 @@ static int cmd_download(int argc, char **argv) {
         out_err("'download' waits for a key at the prompt, so it cannot run in the background.");
         return 1;
     }
+    bool yes = false;
+    for (int i = 1; i < argc; i++)
+        if (!strcmp(argv[i], "-y") || !strcmp(argv[i], "--yes")) yes = true;
+#if defined(RPC_AB) && RPC_AB
+    // On a board with A/B partitions the drive lives in the partition that is not
+    // running, which is also where an update keeps the firmware it replaced. Opening
+    // the drive formats it, so say so before giving up the way back, and forget the
+    // record afterwards so `update rollback` never points at a partition that now
+    // holds a USB volume.
+    {
+        int part = -1;
+        char ver[48] = "";
+        if (update_ab_prev(&part, ver, sizeof(ver), false)) {
+            out_warn("The USB drive uses the other firmware partition, where %s is kept to roll back to.", ver);
+            out_multi("  Opening it writes over that copy, so 'update rollback' has nothing to go back to");
+            out_multi("  until the next update keeps one again.");
+            if (!yes && !session_confirm("  Open the drive anyway?")) {
+                out_info("Cancelled. The copy of %s is still there.", ver);
+                return 0;
+            }
+            update_ab_forget();
+        }
+    }
+#endif
     // The drive and the keyboard are never on together. Take STORAGE mode
     // first, so a keyboard that is mid-payload is reported plainly rather than
     // as a vague failure to prepare the transfer area.
@@ -229,6 +255,7 @@ static int cmd_download(int argc, char **argv) {
     // The same mode serves both directions, which is why there is no second
     // command for it.
     for (int i = 1; i < argc; i++) {
+        if (!strcmp(argv[i], "-y") || !strcmp(argv[i], "--yes")) continue;
         char src[128];
         path_resolve(fs_cwd(), argv[i], src, sizeof(src));
         if (!fs_allow_read(src)) continue;                // copying it out is reading it

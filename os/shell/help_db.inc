@@ -44,9 +44,11 @@ H("put", "f", "upload send transfer",
   "How the computer tools send a file over the serial port: the bytes follow the "
   "command. From a computer, 'rpc put' does it for you.", "", "download")
 H("download", "f", "transfer copy storage drag drop msc",
-  "download [file...]",
+  "download [file...] [-y]\t-y: do not ask first (Pico 2, Pico 2 W)",
   "Shows the board to the computer as a USB drive. What is in /usb goes out; "
-  "what is dropped on the drive comes into /usb. A key at the prompt ends it.", "", "put sd")
+  "what is dropped on the drive comes into /usb. A key at the prompt ends it. "
+  "On a Pico 2 or Pico 2 W the drive uses the other firmware partition, so it asks "
+  "first when the previous firmware is kept there to roll back to.", "", "put sd")
 // memory
 H("meminfo", "m", "heap memory used fragmentation",
   "meminfo [-v]\t-v: the largest free blocks",
