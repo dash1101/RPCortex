@@ -132,10 +132,23 @@ class Slow(devsmoke.Board):
             time.sleep(gap)
 
     def keys(self, data, pause=0.3):
-        """Raw bytes, for a full-screen app: no Enter, no waiting for a prompt."""
+        """Raw bytes, for a full-screen app: no Enter, no waiting for a prompt.
+
+        The port is read (and what came discarded) through the pause, as a
+        terminal would. Left unread, the host's buffer fills after about 6 KB, the
+        board's USB stdout drops what it cannot send, and a prompt printed in
+        that time never arrives: a STUCK no person at a terminal would see."""
         self.ser.write(data)
         self.ser.flush()
-        time.sleep(pause)
+        end = time.time() + pause
+        while True:
+            left = end - time.time()
+            if left <= 0:
+                break
+            n = self.ser.in_waiting
+            if n:
+                self.ser.read(n)
+            time.sleep(min(0.05, left))
 
     def collect(self, wait=20.0, settle=0.8, answer=True, yes=False):
         """Read until the shell's prompt has been quiet for `settle` seconds,
@@ -594,7 +607,7 @@ class Soak:
                 self.cmd("rm /soak/note.txt", 15)
             mark = "soak line {}".format(int(time.time()))
             b.type("edit /soak/note.txt\r")
-            time.sleep(2)
+            b.keys(b"", 2)
             b.type(mark + "\r", gap=0.02)
             b.ser.reset_input_buffer()
             b.keys(b"\x13", 1.5)           # Ctrl+S
@@ -615,7 +628,7 @@ class Soak:
                 saved = False
         else:
             b.type(app + "\r")
-            time.sleep(random.uniform(3, 8))
+            b.keys(b"", random.uniform(3, 8))
             b.keys(b"q" if app == "htop" else CTRL_C, 1.0)
             return self.back_to_prompt(app)
         # An edit that did not save is a failed step, not only a logged one: the
@@ -626,13 +639,13 @@ class Soak:
         b = self.board
         b.ser.reset_input_buffer()
         b.type("tabs\r")
-        time.sleep(2)
+        b.keys(b"", 2)
         b.keys(CTRL_B + b"c", 1.5)          # a second tab
         b.type("tree /os ; ps ; help -a\r")
-        time.sleep(4)
+        b.keys(b"", 4)
         b.keys(CTRL_B + b"n", 1.0)          # back to the first
         b.type("meminfo\r")
-        time.sleep(1.5)
+        b.keys(b"", 1.5)
         b.keys(CTRL_B + b"n", 1.0)
         b.keys(CTRL_B + b"x", 1.0)          # close the second
         b.keys(b"y", 1.0)
