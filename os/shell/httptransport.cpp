@@ -620,8 +620,14 @@ static int lw_open_once(void *ctx, const char *host, uint16_t port, bool tls, bo
         // read exactly like a reboot during the wait.
         bb_note_phase("http: handshake gave up");
         if (tls) {
-            NetOwn own;                  // the radio's lock only works from the radio's core
-            if (own.ok) { cyw43_arch_lwip_begin(); sess_forget(host, port); cyw43_arch_lwip_end(); }
+            // The radio's lock only works from the radio's core, and only while
+            // there is a radio: `wifi off` during the handshake (which no longer
+            // holds core 0 for seconds, so it can arrive) leaves no driver, and
+            // its lock is then a call through a null pointer (seen 2026-12-09).
+            NetOwn own;
+            if (own.ok && net_radio_is_up()) {
+                cyw43_arch_lwip_begin(); sess_forget(host, port); cyw43_arch_lwip_end();
+            }
         }
         conn_release(c);
         bb_note_phase("http: handshake torn down");
@@ -629,7 +635,7 @@ static int lw_open_once(void *ctx, const char *host, uint16_t port, bool tls, bo
     }
     if (tls) {
         NetOwn own;                      // the radio's lock only works from the radio's core
-        if (own.ok) {
+        if (own.ok && conn_live(c)) {
             cyw43_arch_lwip_begin();
             if (c->pcb) sess_keep((mbedtls_ssl_context *)altcp_tls_context(c->pcb), host, port);
             cyw43_arch_lwip_end();
@@ -673,7 +679,7 @@ static void nomem_reason(char *out, unsigned cap) {
     bool lw_heap_ok = true, pcb_ok = true;
     {
         NetOwn own;
-        if (own.ok) {
+        if (own.ok && net_radio_is_up()) {   // asked after failures, wifi off among them
             cyw43_arch_lwip_begin();
             void *m = mem_malloc(2048);
             lw_heap_ok = m != nullptr;
