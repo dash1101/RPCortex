@@ -118,8 +118,7 @@ struct TlsStats {
     uint32_t count, failed;
     uint32_t worst_us;               // longest stretch without yielding, any handshake
     char     worst_host[40];
-    uint32_t last_ms, last_cpu_us, last_longest_us, last_yields, last_turns;
-    int      last_ret;
+    uint32_t last_longest_us;        // the last one's, for the log line
     char     last_host[40];
     uint32_t stack_used, stack_size;
     bool     log_pending;
@@ -248,12 +247,12 @@ extern "C" void rpc_tls_turn_end(uint32_t *cpu_us, uint32_t *longest_us, uint32_
 // Under lwIP's lock, or with the connection gone: plain stores, no lock, no log.
 extern "C" void rpc_tls_handshake_over(const char *host, int ret, uint32_t ms, uint32_t cpu_us,
                                        uint32_t longest_us, uint32_t yields, uint32_t turns) {
+    (void)ms; (void)cpu_us; (void)yields; (void)turns;   // the patch's figures; ps -s keeps the worst
     TlsStats &s = g_stats;
     s.count++;
     if (ret) s.failed++;
     snprintf(s.last_host, sizeof s.last_host, "%s", host ? host : "?");
-    s.last_ms = ms; s.last_cpu_us = cpu_us; s.last_longest_us = longest_us;
-    s.last_yields = yields; s.last_turns = turns; s.last_ret = ret;
+    s.last_longest_us = longest_us;
     if (longest_us > s.worst_us) {
         s.worst_us = longest_us;
         snprintf(s.worst_host, sizeof s.worst_host, "%s", s.last_host);
@@ -270,9 +269,8 @@ static int take_turn(void) {
     if (r == 1) g_work = true;      // there may be another queued: look again
     if (g_stats.log_pending) {
         g_stats.log_pending = false;
-        log_addf(LOG_K_WARN, "tls: %s handshake ran %lu ms without yielding (%lu ms of crypto, %lu yields)",
-                 g_stats.last_host, (unsigned long)(g_stats.last_longest_us / 1000u),
-                 (unsigned long)(g_stats.last_cpu_us / 1000u), (unsigned long)g_stats.last_yields);
+        log_addf(LOG_K_WARN, "tls: %s handshake ran %lu ms without yielding",
+                 g_stats.last_host, (unsigned long)(g_stats.last_longest_us / 1000u));
     }
     return r;
 }
@@ -369,25 +367,17 @@ extern "C" bool tls_pump_help(void) {
 void tls_pump_report(void) {
     const TlsStats &s = g_stats;
     if (!s.count) return;
-    out_multi("  TLS handshakes (run by the 'tls' task, yielding every %u ms): %lu, %lu failed",
-              (unsigned)(TLS_SLICE_US / 1000u), (unsigned long)s.count, (unsigned long)s.failed);
-    out_multi("    longest without yielding %lu.%lu ms (%s)",
-              (unsigned long)(s.worst_us / 1000u), (unsigned long)((s.worst_us / 100u) % 10u), s.worst_host);
-    out_multi("    last: %s, %lu ms, %lu ms of it computing, longest %lu.%lu ms, %lu yields, %lu turns%s",
-              s.last_host, (unsigned long)s.last_ms, (unsigned long)(s.last_cpu_us / 1000u),
-              (unsigned long)(s.last_longest_us / 1000u), (unsigned long)((s.last_longest_us / 100u) % 10u),
-              (unsigned long)s.last_yields, (unsigned long)s.last_turns, s.last_ret ? ", failed" : "");
-    if (g_worst_us)
-        out_multi("    that stretch ran from 0x%08lx to 0x%08lx (1: a turn's start, 2: its end)",
-                  (unsigned long)g_worst_from, (unsigned long)g_worst_to);
-    if (s.stack_size)
-        out_multi("    the 'tls' task's stack: %lu of %lu bytes at most", (unsigned long)s.stack_used,
-                  (unsigned long)s.stack_size);
-    if (g_inline_turns)
-        out_multi("    turns taken by the waiting task: %lu, its stack at least %lu bytes from full",
-                  (unsigned long)g_inline_turns, (unsigned long)g_inline_least);
+    // From and to are the code that called the yield points either side of the
+    // stretch (addr2line -e rpcortex_v2.elf), or 1 and 2 for a turn's start and end.
+    out_multi("  TLS handshakes: %lu, %lu failed; longest without yielding %lu.%lu ms (%s), 0x%08lx to 0x%08lx",
+              (unsigned long)s.count, (unsigned long)s.failed,
+              (unsigned long)(s.worst_us / 1000u), (unsigned long)((s.worst_us / 100u) % 10u), s.worst_host,
+              (unsigned long)g_worst_from, (unsigned long)g_worst_to);
+    out_multi("    stacks: the 'tls' task %lu of %lu bytes; a waiting task (%lu turns) %lu from full",
+              (unsigned long)s.stack_used, (unsigned long)s.stack_size,
+              (unsigned long)g_inline_turns, (unsigned long)(g_inline_turns ? g_inline_least : 0));
     if (g_rec_count)
-        out_multi("    records decrypted in the radio's interrupt: %lu, the longest %lu.%lu ms",
+        out_multi("    records decrypted in the radio's interrupt: %lu, longest %lu.%lu ms",
                   (unsigned long)g_rec_count, (unsigned long)(g_rec_worst_us / 1000u),
                   (unsigned long)((g_rec_worst_us / 100u) % 10u));
 }

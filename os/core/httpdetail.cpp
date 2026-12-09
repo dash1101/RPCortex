@@ -28,9 +28,7 @@ void http_detail_text(const HttpFacts *f, char *out, unsigned cap) {
     // else was recorded followed from that, and the heap and certificate guesses
     // below would send the reader the wrong way.
     if (f->radio_lost) {
-        snprintf(out, cap, "Wi-Fi went off during the request; %s, sent %lu, received %lu",
-                 f->handshook ? (f->tls ? "after the handshake" : "after it connected")
-                              : (f->tls ? "before the handshake finished" : "before it connected"),
+        snprintf(out, cap, "Wi-Fi went off during the request; sent %lu, received %lu",
                  (unsigned long)f->sent, (unsigned long)f->got);
         return;
     }
