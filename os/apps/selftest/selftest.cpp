@@ -19,12 +19,17 @@
 #include <string.h>
 #include <stdint.h>
 
-RPC_APP_VER_FLAGS("selftest", "1.5", RPC_APP_F_ON_DEMAND);
+RPC_APP_VER_FLAGS("selftest", "1.6", RPC_APP_F_ON_DEMAND);
 
 static int g_pass, g_fail, g_skip;
 static char g_line[160];
-static uint8_t g_buf[4096];          // static: a package gets 12 KB of fw_malloc per call
-static uint8_t g_back[4096];
+// Two 4 KB work buffers, one 8 KB block from fw_malloc (a package gets 12 KB of
+// it per call on the Pico 2 and Pico 2 W) held only through the checks that use
+// them and given back before the network check. As static data they were 8 KB
+// the HTTPS check could not have, on a Pico W where its TLS handshake had too
+// little memory to check the server's certificate.
+#define BUF 4096u
+static uint8_t *g_buf, *g_back;
 
 // The reading is in g_line already (snprintf: the ABI has no va_list form).
 static void report(const char *name, int ok) {
@@ -81,13 +86,13 @@ static void check_swap(void) {
     if (h == -3) { snprintf(g_line, sizeof(g_line), "swap is off ('sudo swap on' to test it)"); report("swap", -1); return; }
     if (h < 0) { snprintf(g_line, sizeof(g_line), "fw_vm_alloc(%u) = %d", (unsigned)n, h); report("swap", 0); return; }
     int ok = 1;
-    for (uint32_t off = 0; ok && off < n; off += sizeof(g_buf)) {
-        for (uint32_t i = 0; i < sizeof(g_buf); i++) g_buf[i] = (uint8_t)((off + i) * 13 + 5);
-        ok = fw_vm_write(h, off, g_buf, sizeof(g_buf)) == (int)sizeof(g_buf);
+    for (uint32_t off = 0; ok && off < n; off += BUF) {
+        for (uint32_t i = 0; i < BUF; i++) g_buf[i] = (uint8_t)((off + i) * 13 + 5);
+        ok = fw_vm_write(h, off, g_buf, BUF) == (int)BUF;
     }
-    for (uint32_t off = 0; ok && off < n; off += sizeof(g_back)) {
-        ok = fw_vm_read(h, off, g_back, sizeof(g_back)) == (int)sizeof(g_back);
-        for (uint32_t i = 0; ok && i < sizeof(g_back); i++) ok = g_back[i] == (uint8_t)((off + i) * 13 + 5);
+    for (uint32_t off = 0; ok && off < n; off += BUF) {
+        ok = fw_vm_read(h, off, g_back, BUF) == (int)BUF;
+        for (uint32_t i = 0; ok && i < BUF; i++) ok = g_back[i] == (uint8_t)((off + i) * 13 + 5);
     }
     int past = fw_vm_read(h, n - 10, g_back, 20);          // past the end: refused
     int freed = fw_vm_free(h);
@@ -103,12 +108,12 @@ static void check_fs(void) {
     fw_file_remove(path);
     unsigned char want[32], got[32];
     // 16 KB in four appends, hashed as written.
-    for (unsigned i = 0; i < sizeof(g_buf); i++) g_buf[i] = (uint8_t)(i * 13 + 5);
+    for (unsigned i = 0; i < BUF; i++) g_buf[i] = (uint8_t)(i * 13 + 5);
     uint32_t t0 = fw_millis();
     int ok = 1;
     for (int k = 0; k < 4 && ok; k++) {
         g_buf[0] = (uint8_t)k;                       // each piece different
-        ok = fw_file_append(path, g_buf, sizeof(g_buf)) >= 0;
+        ok = fw_file_append(path, g_buf, BUF) >= 0;
     }
     uint32_t t_write = fw_millis() - t0;
     if (!ok) {
@@ -117,13 +122,13 @@ static void check_fs(void) {
         fw_file_remove(path);
         return;
     }
-    ok = fw_file_size(path) == 4 * sizeof(g_buf);
+    ok = fw_file_size(path) == 4 * BUF;
     // Read back piece by piece and compare.
     t0 = fw_millis();
     for (int k = 0; k < 4 && ok; k++) {
         g_buf[0] = (uint8_t)k;
-        uint32_t n = fw_file_read_at(path, k * sizeof(g_back), g_back, sizeof(g_back));
-        fw_sha256(g_buf, sizeof(g_buf), want);
+        uint32_t n = fw_file_read_at(path, k * BUF, g_back, BUF);
+        fw_sha256(g_buf, BUF, want);
         fw_sha256(g_back, n, got);
         for (int i = 0; i < 32 && ok; i++) ok = want[i] == got[i];
     }
@@ -140,7 +145,7 @@ static void check_sha(void) {
     fw_sha256("abc", 3, d);
     int ok = d[0] == abc_want[0] && d[1] == abc_want[1] && d[2] == abc_want[2] && d[3] == abc_want[3];
     uint32_t t0 = fw_micros();
-    for (int i = 0; i < 64; i++) fw_sha256(g_buf, sizeof(g_buf), d);
+    for (int i = 0; i < 64; i++) fw_sha256(g_buf, BUF, d);
     uint32_t us = fw_micros() - t0;
     snprintf(g_line, sizeof(g_line), "known answer %s, %u KB/s", ok ? "right" : "WRONG", us ? (unsigned)(256u * 1000000u / us) : 0u);
     report("sha256", ok);
@@ -291,9 +296,13 @@ static void check_network(void) {
         report("https", -1);
         return;
     }
-    int got = n > 0 ? (int)fw_file_read("/tmp/selftest.http", g_back, sizeof(g_back) - 1) : 0;
-    g_back[got > 0 ? got : 0] = 0;
-    int ok = n > 0 && status == 200 && s_has((const char *)g_back, "\"packages\"");
+    // The request kept at most 2 KB; read back only after it, so the handshake
+    // had this memory too.
+    char *back = n > 0 ? (char *)fw_malloc(2049) : nullptr;
+    int got = back ? (int)fw_file_read("/tmp/selftest.http", back, 2048) : 0;
+    if (back) back[got > 0 ? got : 0] = 0;
+    int ok = n > 0 && status == 200 && back && s_has(back, "\"packages\"");
+    if (back) fw_free(back);
     // A request that got no answer has no status to show (the field is not
     // filled in), so it says so rather than printing whatever was there.
     if (n < 0)
@@ -315,9 +324,13 @@ static void check_network(void) {
 // The display (API 1.36), through the real calls: a pretend driver attaches in a task
 // of its own, a frame and a control go through, and the driver detaches. A board with
 // a real driver attached is left alone: that panel is somebody's screen.
-static volatile int g_drv;                  // 0 starting, 1 attached, -1 refused, -2 no display support
+static volatile int g_drv;                  // 0 starting, 1 attached, -1 refused, -2 no display support, -3 not started
 static volatile int g_drv_frame, g_drv_ctl;
-static uint8_t g_dframe[1024], g_dgot[1024];
+// The frame and what the driver got, in the two buffers the earlier checks use:
+// 2 KB of static data of their own was 2 KB less for the HTTPS check that comes
+// after, on a Pico W where that check had none to spare.
+#define g_dframe g_buf
+#define g_dgot   g_back
 
 static int drv_fn(void *) {
     FwDisplayInfo info;
@@ -336,7 +349,7 @@ static int drv_fn(void *) {
         ev.size = sizeof(ev);
         int r = fw_display_wait(&into, &ev, 200);
         if (r < 0) break;
-        if (r == 1 && ev.kind == FW_DISPLAY_EV_FRAME) g_drv_frame = memcmp(g_dgot, g_dframe, sizeof(g_dframe)) == 0 ? 1 : -1;
+        if (r == 1 && ev.kind == FW_DISPLAY_EV_FRAME) g_drv_frame = memcmp(g_dgot, g_dframe, 1024) == 0 ? 1 : -1;
         if (r == 1 && ev.kind == FW_DISPLAY_EV_CONTROL)
             g_drv_ctl = (ev.what == FW_DISPLAY_CONTRAST && ev.value == 77) ? 1 : -1;
     }
@@ -356,6 +369,7 @@ static void check_display(void) {
     }
     g_drv = 0; g_drv_frame = 0; g_drv_ctl = 0;
     if (fw_task_spawn("selftest-d", drv_fn, nullptr, 2048) <= 0) {
+        g_drv = -3;
         snprintf(g_line, sizeof(g_line), "could not start the pretend driver");
         report("display", 0);
         return;
@@ -391,8 +405,15 @@ static int cmd_selftest(int argc, char **argv) {
     uint32_t t0 = fw_millis();
     check_info();
     check_memory();     if (fw_task_should_stop()) return 1;
-    check_swap();       if (fw_task_should_stop()) return 1;
-    check_fs();         if (fw_task_should_stop()) return 1;
+    g_buf = (uint8_t *)fw_malloc(2 * BUF);
+    if (!g_buf) {
+        snprintf(g_line, sizeof(g_line), "no 8 KB block for the checks' buffers");
+        report("buffers", 0);
+        return 1;
+    }
+    g_back = g_buf + BUF;
+    check_swap();       if (fw_task_should_stop()) { fw_free(g_buf); return 1; }
+    check_fs();         if (fw_task_should_stop()) { fw_free(g_buf); return 1; }
     check_sha();
     check_timers();
     check_tasks();
@@ -400,7 +421,12 @@ static int cmd_selftest(int argc, char **argv) {
     check_shell();
     check_registry();
     check_random();
+    g_drv = -3;
     check_display();
+    // Not while the pretend driver might still write into g_back (it did not
+    // finish in time: the display check has already failed).
+    if (g_drv == 2 || g_drv < 0) fw_free(g_buf);
+    g_buf = g_back = nullptr;
     if (!quick) check_network();
     fw_printf("selftest: %d passed, %d failed, %d skipped, in %u ms\n", g_pass, g_fail, g_skip,
               (unsigned)(fw_millis() - t0));
