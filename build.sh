@@ -83,7 +83,17 @@ for arg in "$@"; do
     feat=$(python3 tools/features.py resolve esp32s3 --with "$ewith" --without "$ewithout") || exit 1
     eval "$feat"
     VARIANT="${FEAT_TAG:+-$FEAT_TAG}"
-    expect="${FEAT_TAG:-standard}"
+    expect="${FEAT_TAG}"
+    # The test images (os/esp32/main/CMakeLists.txt): named and marked apart.
+    test_cmake=""
+    if [ -n "${RPC_TEST_MANIFEST_URL:-}" ]; then
+        VARIANT="${VARIANT}-testlist"; expect="${expect:+$expect-}testlist"
+        test_cmake="-DRPC_TEST_MANIFEST_URL=$RPC_TEST_MANIFEST_URL"
+    fi
+    if [ -n "${RPC_TEST_BOOTLOOP:-}" ]; then
+        VARIANT="${VARIANT}-bootloop"; expect="${expect:+$expect-}bootloop"
+    fi
+    expect="${expect:-standard}"
     if ! command -v idf.py >/dev/null 2>&1; then
         if [ -z "${IDF_PATH:-}" ] && [ -f "$HOME/esp/esp-idf/export.sh" ]; then
             IDF_PATH="$HOME/esp/esp-idf"
@@ -107,7 +117,7 @@ for arg in "$@"; do
     idf() {
         # shellcheck disable=SC2086
         IDF_COMPONENT_MANAGER=0 idf.py -C os/esp32 -B "$dir" \
-            -DSDKCONFIG="$PWD/$dir/sdkconfig" $FEAT_CMAKE "$@" >>"$dir/build.log" 2>&1
+            -DSDKCONFIG="$PWD/$dir/sdkconfig" $FEAT_CMAKE $test_cmake "$@" >>"$dir/build.log" 2>&1
     }
     : >"$dir/build.log"
     # ESP-IDF writes sdkconfig once, from sdkconfig.defaults, and afterwards keeps

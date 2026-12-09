@@ -69,10 +69,15 @@ void busy_wait_us(uint64_t us) {
 // typed, with no CR->LF translation. stdout is a stream of our own (con_write)
 // that turns "\n" into "\r\n", as ESP-IDF's console did and the Pico SDK's does.
 #define CONSOLE_RX_BUF 4096
-#define USJ_BUF        2048
+// The USB port's buffers. Its transmit ring is small on purpose: whatever is in
+// it when nobody has the port open is sent the moment somebody opens it, and a
+// computer whose terminal settings are still the defaults (the first open after
+// the board's USB has reset, as it does after esptool) echoes that back as typing.
+#define USJ_RX_BUF     2048
+#define USJ_TX_BUF     256
 // The most one write hands the USB driver: its ring takes a write whole or not
 // at all, so a write longer than the ring would never go.
-#define USJ_CHUNK      512
+#define USJ_CHUNK      128
 enum { CON_BOTH = 0, CON_UART = 1, CON_USB = 2 };
 static bool g_console_up;
 static bool g_usj_up;
@@ -82,7 +87,19 @@ static volatile int g_con = CON_BOTH;
 // gets through whole, so the shell is never held up by a port nobody reads.
 static volatile bool g_usj_stalled;
 
-static bool usj_live(void) { return g_usj_up && usb_serial_jtag_is_connected(); }
+// Whether a computer is on the USB port. ESP-IDF's answer (start-of-frame packets
+// seen in the last 3 ms) flickers to "no" now and then on a port in use: it
+// counts down on every tick that saw none and only resets on a reconnection, so
+// a few late ticks over minutes make one. Output dropped in that flicker was a
+// lost link ACK in the middle of `rpc put` (1 transfer in 5). So the port counts
+// as gone only once it has said so for a quarter of a second.
+static uint64_t g_usj_seen_us;
+static bool usj_live(void) {
+    if (!g_usj_up) return false;
+    uint64_t now = time_us_64();
+    if (usb_serial_jtag_is_connected()) { g_usj_seen_us = now; return true; }
+    return g_usj_seen_us && now - g_usj_seen_us < 250000;
+}
 
 static void usj_out(const char *p, size_t n) {
     if (!usj_live()) return;
@@ -124,7 +141,7 @@ bool stdio_init_all(void) {
     if (g_console_up) return true;
     if (uart_driver_install(CONSOLE, CONSOLE_RX_BUF, 0, 0, nullptr, 0) != ESP_OK) return false;
     uart_vfs_dev_use_driver(CONSOLE);
-    usb_serial_jtag_driver_config_t uc = { USJ_BUF, USJ_BUF };
+    usb_serial_jtag_driver_config_t uc = { USJ_TX_BUF, USJ_RX_BUF };
     if (usb_serial_jtag_driver_install(&uc) == ESP_OK) {
         // Anything still written to the console device (ESP-IDF's secondary
         // console) goes through the driver now, not around it.

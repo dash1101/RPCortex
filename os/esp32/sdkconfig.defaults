@@ -73,3 +73,8 @@ CONFIG_LWIP_TCPIP_CORE_LOCKING=y
 # broken D line (ESP32.md, step 4). The driver's buffers are then in internal
 # RAM, as an interrupt during a flash write needs.
 CONFIG_UART_ISR_IN_IRAM=y
+
+# Updates go into the app partition that is not running (update_esp32.cpp). A new
+# image starts as "pending": if it restarts before marking itself good (at boot,
+# update_report_boot), the bootloader starts the previous one again.
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y

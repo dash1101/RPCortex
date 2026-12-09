@@ -1034,9 +1034,14 @@ uint32_t storage_firmware_bytes(void) {
 #endif
 // The most an image may be: a partition on RP2350 (also before the board is on
 // partitions, so the next update can move it there), the slot elsewhere.
+#if defined(ESP_PLATFORM)
+extern "C" uint32_t rpc_fw_slot_bytes(void);   // os/esp32/update_esp32.cpp: an app partition
+#endif
 uint32_t storage_fw_slot_bytes(void) {
 #if RPC_AB
     return storage_ab_part_bytes();
+#elif defined(ESP_PLATFORM)
+    return rpc_fw_slot_bytes();
 #else
     return RPC_FW_SLOT;
 #endif

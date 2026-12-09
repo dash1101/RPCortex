@@ -15,7 +15,7 @@ set(RPC_CORE
     path repoindex fatapp tui tuikey tuilist iostat rps cmdline interrupt advice stagesink featset
     svcpolicy powerpolicy framebuf task latency lock logring crashlog idle residency pkgcache pktring sbxladder clockcfg
     secret protect blackbox phasetrace joblist detach perms sudo lineedit fmt civil scanint sysapps pkgindex wasmcheck
-    textcore history sha256 sha512 ed25519 relsig imagecheck b64 linkreq
+    textcore history sha256 sha512 ed25519 relsig imagecheck b64 linkreq updchan
     registry users ident persist out banner vmem arena mpu ptrcheck governor
     rheap pager autoswap
     # The HTTP client is in every image; only its transport is Wi-Fi.
@@ -24,7 +24,7 @@ set(RPC_SHELL
     command session fs netlock apps pkg pkgrepo pkgwasm sysapps sysapps_builtin editor rpscmd text
     user help imagefeatures featurescmd swap ps logcmd devkey fsguard stock
     jobs fsinit shell tips sys diag tuiterm link iostatcmd hid usbdrive
-    httpclient pkgfetch
+    httpclient pkgfetch update_net
     # The stand-ins a Pico image without the feature uses: the commands exist
     # and say why they cannot run (imagefeatures.cpp, RPC_PORT_PENDING).
     bt_off btaudio_off sd_off periph_off)
@@ -133,6 +133,7 @@ set(srcs
     ${ESP}/platform_esp32.cpp
     ${ESP}/task_esp32.cpp
     ${ESP}/esp32_off.cpp
+    ${ESP}/update_esp32.cpp
     ${srcs_feat})
 foreach(f ${RPC_CORE})
     list(APPEND srcs ${OS}/core/${f}.cpp)
@@ -226,6 +227,9 @@ set_source_files_properties(${OS}/apps/wasm/wasm.cpp PROPERTIES
     COMPILE_DEFINITIONS app_main=wasm_pkg_main)
 set_property(SOURCE ${RPC_WAMR_SOURCES} APPEND PROPERTY COMPILE_OPTIONS -w)
 target_compile_definitions(${COMPONENT_LIB} PRIVATE RPC_WASM_BUILTIN=1 RPC_SYSAPPS_BUILTIN=1)
+# Updates go into the other app partition (update_esp32.cpp); `features add|remove`
+# does not switch images here, since one standard image is published for the board.
+target_compile_definitions(${COMPONENT_LIB} PRIVATE RPC_OTA_IMAGES=1 RPC_FEATURE_SWITCH=0)
 
 # The shared code is warning-clean with the Pico SDK's flags (-Wall -Wextra);
 # ESP-IDF turns some of those into errors. Kept as warnings here, so a
@@ -274,9 +278,30 @@ else()
 endif()
 # What `ver` and `features` print, and the marker build.sh checks.
 string(REPLACE ";" " " _rpc_list "${RPC_FEATURE_LIST}")
-if(RPC_FEATURE_VARIANT)
-    set(_rpc_variant "${RPC_FEATURE_VARIANT}")
-else()
+set(_rpc_variant "${RPC_FEATURE_VARIANT}")
+# Test images, as on the Picos (os/CMakeLists.txt), each its own variant so
+# release.py never publishes one: a release list read from elsewhere
+# (RPC_TEST_MANIFEST_URL, for update tests against a local server), and
+# firmware that restarts before it finishes booting (RPC_TEST_BOOTLOOP in the
+# environment, for the rollback test).
+if(RPC_TEST_MANIFEST_URL)
+    if(_rpc_variant)
+        set(_rpc_variant "${_rpc_variant}-testlist")
+    else()
+        set(_rpc_variant "testlist")
+    endif()
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE RPC_MANIFEST_URL="${RPC_TEST_MANIFEST_URL}")
+endif()
+if(DEFINED ENV{RPC_TEST_BOOTLOOP})
+    if(_rpc_variant)
+        set(_rpc_variant "${_rpc_variant}-bootloop")
+    else()
+        set(_rpc_variant "bootloop")
+    endif()
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE RPC_TEST_BOOTLOOP=1)
+    message(WARNING "RPC_TEST_BOOTLOOP: this image never finishes booting (a test build)")
+endif()
+if(NOT _rpc_variant)
     set(_rpc_variant "standard")
 endif()
 message(STATUS "Features: ${_rpc_list} (image: ${_rpc_variant})")

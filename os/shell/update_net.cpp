@@ -26,6 +26,9 @@
 #include "sysapps.h"
 #include "pkg.h"
 #include "pkgrepo.h"         // MY_ARCH
+#ifndef RPC_SYSAPPS_BUILTIN
+#define RPC_SYSAPPS_BUILTIN 0
+#endif
 
 #include <stdio.h>
 #include <string.h>
@@ -527,6 +530,8 @@ int update_system_run(const char *ver, const char *const *names, int n, bool sta
 // of what it staged have run on the host only; the fetch and the install they
 // share have run on a Pico W and a Pico 2.
 static void stage_system(const char *ver, bool unsigned_ok) {
+    // A firmware with its system packages built in (the ESP32-S3) has none to fetch.
+    if (RPC_SYSAPPS_BUILTIN) return;
     if (update_system_run(ver, nullptr, 0, /*stage*/true, unsigned_ok) == 0)
         out_multi("  The new firmware fetches them at its first boot instead ('update system').");
 }

@@ -28,24 +28,13 @@ static int not_yet(int, char **) {
 
 // --- commands whose files are RP2-only ------------------------------------------
 // The names exist, as they do in every Pico image, and say why they cannot run.
-void update_register(void) {
-    static const Command c{"update", "check for and apply a firmware update", not_yet,
-                           nullptr, LEVEL_ADMIN, FORMS_UPDATE};
-    cmd_register(&c);
-}
+// (`update` is update_esp32.cpp's, with update_net.cpp; in an image without
+// Wi-Fi, net_off.cpp answers its network half.)
 void power_register(void) {
     static const Command c{"power", "sleep, and what the board draws", not_yet,
                            nullptr, LEVEL_ADMIN};
     cmd_register(&c);
 }
-// `features add|remove` (featurescmd.cpp): no images over the air here yet, so
-// nothing is ever waiting for a reboot.
-bool update_images(UpdateImageFn, void *, bool) { not_yet(0, nullptr); return false; }
-bool update_fetch_pending(const RepoEntry *, const char *) { return not_yet(0, nullptr) == 0; }
-bool update_can_download_image(void) { return false; }
-bool update_pending_get(char *, unsigned, char *, unsigned) { return false; }
-void update_pending_cancel(void) {}
-void update_pending_apply(void) {}
 
 // The display (shell/display.cpp) listens to the console through the Pico SDK's
 // stdio drivers, which this port does not have; the command says so.
@@ -64,8 +53,6 @@ void driver_register(void) {
 void driver_boot(void) {}
 
 // --- boot hooks main.cpp calls ----------------------------------------------------
-// Nothing to report: there are no over-the-air updates here yet.
-void update_report_boot(void) {}
 // No CPU clock or power-state control yet; the chip runs at ESP-IDF's default.
 void power_apply_settings(void) {}
 void governor_start(void) {}
