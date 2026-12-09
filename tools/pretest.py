@@ -116,7 +116,7 @@ def flash(port, user):
     return None
 
 
-def one_board(port, user, out_dir, wifi_off=False, results=None):
+def one_board(port, user, out_dir, wifi_off=False, results=None, flashed=False):
     lines, failed = [], 0
     checks = []
 
@@ -147,21 +147,35 @@ def one_board(port, user, out_dir, wifi_off=False, results=None):
     # A Pico W's radio off, so the HTTPS checks go through the bridge. Only ever
     # on a board that SAYS it is a Pico W: on another W board this would take it
     # off its network, and whoever was reaching it over Wi-Fi with it.
-    radio_was_on = False
-    if wifi_off and board == "pico_w":
+    #
+    # `wifi off` is sent whatever the status says: a board that has just been
+    # flashed answers before it has joined its saved network, reads "off", and
+    # turns the radio on half way through the checks. It is harmless when the radio
+    # is already off. It goes back on afterwards when it was on, or when this run
+    # flashed the board (a fresh boot would have joined).
+    radio_back = False
+    off = wifi_off and board == "pico_w"
+    if off:
         rc, st = rpc(port, user, "exec", "wifi status", timeout=60)
-        radio_was_on = bool(re.search(r"Radio\s*:\s*on", st))
-        if radio_was_on:
-            rc, out = rpc(port, user, "exec", "wifi off", timeout=60)
-            print("  (radio off for the checks: {})".format("done" if rc == 0 else out.strip()[-80:]))
+        radio_back = flashed or bool(re.search(r"Radio\s*:\s*on", st))
+        rc, out = rpc(port, user, "exec", "wifi off", timeout=60)
+        print("  (radio off for the checks: {})".format("done" if rc == 0 else out.strip()[-80:]))
     elif wifi_off:
         print("  (--wifi-off is for a Pico W; this is a {}, left as it is)".format(board))
     try:
         _checks(port, user, board, say)
     finally:
-        if radio_was_on:
+        if radio_back:
             rc, out = rpc(port, user, "exec", "wifi autoconnect", timeout=120)
             print("  (radio back on: {})".format("rejoined" if rc == 0 else out.strip()[-80:]))
+    # And the check checks itself: with the radio off, HTTPS must have gone through
+    # the bridge. selftest says which way it went.
+    if off:
+        for c in checks:
+            if c["name"] == "https" and c["result"] == "PASS" and "via Wi-Fi" in c["text"]:
+                c["result"] = "FAIL"
+                c["text"] += " (the radio should have been off: --wifi-off did not hold)"
+                print("  https      FAIL  went over Wi-Fi although --wifi-off turned the radio off")
     failed = sum(1 for c in checks if c["result"] == "FAIL")
 
     if out_dir:
@@ -245,7 +259,7 @@ def main():
     report = []
     for p in ports:
         res = {"port": p}
-        failed, _ = one_board(p, a.user, a.out, a.wifi_off, res)
+        failed, _ = one_board(p, a.user, a.out, a.wifi_off, res, flashed=a.flash)
         res["failed"] = failed if res.get("checks") is not None else None
         report.append(res)
         total += failed

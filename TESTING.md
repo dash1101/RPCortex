@@ -3,6 +3,7 @@
 ```
 ./check                                     every image, the host suites, the room left
 ./check --quick                             the Pico W image and the host suites
+export RPC_CLAIM_OWNER=<your name>          who is claiming the boards, once per session
 tools/boards.py pretest --all --flash       this build on every board, then pretest
 tools/soak.py --all --hours 8 --load        a soak on every board at once
 ```

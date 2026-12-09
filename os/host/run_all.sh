@@ -554,9 +554,9 @@ fi
 
 # The workflow tools: check.py (what is built, the room table, a failing build's
 # own error on the screen), boards.py (the config, finding boards, claims) and
-# soak.py --all (reading a soak log). No board, no pyserial.
+# soak.py --all (reading a soak log) and pretest.py --wifi-off. No board, no pyserial.
 printf '  %-16s ' "workflow_py"
-if (cd ../../tools && python3 -m unittest test_check test_boards test_soak) > "$OUT/workflow_py.out" 2>&1; then
+if (cd ../../tools && python3 -m unittest test_check test_boards test_soak test_pretest) > "$OUT/workflow_py.out" 2>&1; then
     echo "ok  $(grep -o 'Ran [0-9]* tests' "$OUT/workflow_py.out")"
     pass=$((pass+1))
 else

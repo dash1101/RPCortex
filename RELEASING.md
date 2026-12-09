@@ -143,15 +143,21 @@ Guidelines for an entry:
    board status.
 3. `tools/release.py cut` is a dry run. It prints every step and the release notes exactly as GitHub
    will show them, and changes nothing.
-   Before publishing, flash the new images onto every board on hand and run `tools/pretest.py`
-   (`--out` keeps a report per board). It installs and runs the `selftest` package on each board
-   (memory, filesystem, timers, tasks, the shell, the registry, and the network: DNS, HTTPS, and a
-   certificate that must be refused) and times a 128 KB transfer each way. Any FAIL stops the
-   release; compare the readings with the last report, since a check can pass and still be slower.
+   Before publishing, `./check`, then flash the new images onto every board and pretest them:
+   `tools/boards.py pretest --all --flash --record --out <dir>` (a board whose config says
+   `flash = false` is flashed by hand first, `rpc flash`). It installs and runs the `selftest`
+   package on each board (memory, filesystem, timers, tasks, the shell, the registry, and the
+   network: DNS, HTTPS, and a certificate that must be refused) and times a 128 KB transfer each
+   way. Any FAIL stops the release; compare the readings with the last report, since a check can
+   pass and still be slower. `--record` writes each pass into `releases/boards.json`: commit it.
+   `cut --publish` refuses unless every board is recorded on the build being cut, or on an
+   earlier one when nothing that reaches an image has changed since (`releases/`, documents, CI,
+   the host suites and the host-only tools are all that may). `tools/release.py criteria` shows
+   the stable list with these checked.
    Do not edit the source while `release.py` builds: it builds the working tree.
 4. `tools/release.py cut --publish` then:
-   - builds each board's standard image and every variant in `VARIANTS` (image checks for each;
-     the host suites run with the first build only),
+   - builds each board's standard image and every variant in `VARIANTS` through `./check`, several
+     at once, then the host suites once,
    - checks each image was built as this version and build,
    - writes `releases/latest.json` and the images it points at, which is what `update install` reads,
      and each board's `releases/images-<board>.json` (every image for that board, variants included),
@@ -165,8 +171,10 @@ Guidelines for an entry:
    - turns Unreleased into a dated section of `CHANGELOG.md` and adds a fresh one,
    - adds the release to `releases/releases.json`, which the websites read,
    - commits, tags (the version as written: `v2.0.971-beta`), pushes, and creates the GitHub release,
-   - then, after a release candidate, steps `kernel.h` to the next one (`-rc` becomes `-rc2`) and
-     commits that. Otherwise nothing changes: the build number moves by itself.
+   - then, after a release candidate, steps `kernel.h` to the next one (`-rc` becomes `-rc2`), and
+     after a milestone puts it back to `-beta`, so the next cut is not a second milestone by
+     accident; that is committed and pushed. After a beta nothing changes: the build number moves
+     by itself.
 
 `tools/release.py notes` prints the release notes from Unreleased as GitHub will show them, and
 `cut --skip-build` uses the images already in `out/` (they must be for the build being cut).
