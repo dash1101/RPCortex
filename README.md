@@ -90,14 +90,14 @@ are variants, named for how they differ:
 So `rpcortex-v2-pico_w-btc-nosd.uf2` is a Pico W image with Bluetooth Classic and
 without microSD. A board can move between them and keep its files.
 
-**An ESP32-S3:** download `rpcortex-v2-esp32s3.factory.bin` from the releases page
-(the whole flash: bootloader, partition table and the OS) and write it at offset 0 with
-[RPCortex Studio](https://github.com/dash1101/rpcortex-studio)
-(`rpc --port <port> flash rpcortex-v2-esp32s3.factory.bin`), which saves a backup of the
-board's flash first, or with esptool
-(`esptool --chip esp32s3 --after watchdog-reset write-flash 0 rpcortex-v2-esp32s3.factory.bin`).
-The plain `rpcortex-v2-esp32s3.bin` is the OS alone, for updates; it does not start
-written at offset 0. [ESP32.md](ESP32.md) covers the build and the ports.
+**An ESP32-S3:** download `rpcortex-<version>-esp32s3.factory.bin` from the releases
+page (the whole flash: bootloader, partition table and the OS) and write it at offset 0
+with [RPCortex Studio](https://github.com/dash1101/rpcortex-studio)
+(`rpc --port <port> flash rpcortex-<version>-esp32s3.factory.bin`), which saves a backup
+of the board's flash first, or with esptool
+(`esptool --chip esp32s3 --after watchdog-reset write-flash 0 <that file>`).
+The plain `rpcortex-<version>-esp32s3.bin` is the OS alone, for updates; written at
+offset 0 it does not start. [ESP32.md](ESP32.md) covers the build and the ports.
 
 RPCortex Studio can flash a Pico too (`rpc flash`), and keeps the files on the board
 when it does.

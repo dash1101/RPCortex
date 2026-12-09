@@ -52,6 +52,7 @@ Summary:
 - On the ESP32-S3, `features add` and `features remove` list what each feature costs but do not switch images; one standard image is published.
 - On the ESP32-S3, an HTTPS download now and then stops partway ("nothing arrived within the read timeout"), most often the first one after a restart while SSH logins are starting; the next one works.
 - After a computer resets the ESP32-S3 (esptool, `rpc flash`), the first time its own USB port is opened can show the end of the boot banner typed in at the login prompt, where it reads as a user name that does not exist. Enter again gives a clean prompt.
+- RPCortex Studio 1.8.0 and earlier leave an ESP32-S3 flashed over its own USB port waiting in its download mode; press its reset button or plug it in again. Later versions restart it.
 - The rpc.novalabs.app Get page and browser flasher do not flash an ESP32-S3 yet; use RPCortex Studio or esptool.
 
 ## v2.0.971-beta, 2026-12-07
