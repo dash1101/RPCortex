@@ -123,6 +123,20 @@ bool     out_capture_begin_all(char *buf, uint32_t cap);
 // only where a line is formatted on its way through. Pipes and redirects
 // inside the session still capture over the top of it as usual.
 bool     out_capture_begin_term(char *buf, uint32_t cap, OutSinkFn sink, void *ctx);
+// A buffer capture, as out_capture_begin, that hands the buffer to `spill`
+// whenever it fills and carries on with it empty. For `cmd > f`, where the
+// output belongs in a file and has no reason to fit in memory. `spill` is
+// called on the printing task, with the bytes so far (escapes already out),
+// and returns true once it has taken them, or false to have them kept: it is
+// called from wherever the command happened to print (inside storage_walk, on a
+// package's stack, inside the scheduler's watchdog) and must decline where it
+// cannot do its work (storage_write_safe_here). A spill also runs once the
+// buffer is half full, so a stretch of output from somewhere a spill must
+// decline has half the buffer to land in. Only when the buffer is full and the
+// spill declines is anything lost, and then out_capture_overflowed says so.
+// out_capture_end returns what is left after the last spill.
+typedef bool (*OutSpillFn)(void *ctx, const char *data, uint32_t len);
+bool     out_capture_begin_spill(char *buf, uint32_t cap, OutSpillFn spill, void *ctx);
 uint32_t out_capture_end(void);       // bytes captured; ends the capture
 // Give back every frame a finished task left open. A task ended by the
 // watchdog never reaches its out_capture_end, and the frame table is small.

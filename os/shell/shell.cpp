@@ -29,6 +29,7 @@ static_assert(HIST_LINE_MAX == RPC_SHELL_LINE_MAX, "history keeps whole what the
 #include "path.h"
 #include "fsguard.h"
 #include "cmdline.h"
+#include "redirect.h"
 #include "perms.h"
 #include "sudo.h"
 #include "blackbox.h"
@@ -1110,6 +1111,41 @@ __attribute__((noinline)) static bool redirect_write(const char *outfile, bool a
     return ok;
 }
 
+// The redirect's state for a capture that spills into the file (core/redirect.h),
+// or null to capture as a pipe does: a path too long to resolve (redirect_write
+// says so at the end) or no memory for the state, which then fails the line
+// only if the output does not fit the buffer, as it did before.
+__attribute__((noinline)) static Redirect *redirect_open(const char *outfile, bool append) {
+    char path[128];
+    if (!path_resolve(fs_cwd(), outfile, path, sizeof(path))) return nullptr;
+    return redirect_new(path, append, fs_may_change);
+}
+
+// After the command, for a redirect that spilled: the rest of the output, the
+// close, and what to say if the file did not get all of it. The permission was
+// asked (silently) when the file was first opened, with the command's own sudo
+// in force; a refusal is explained here, with that sudo put back for the
+// explanation, by the same check the one-write path uses.
+__attribute__((noinline)) static bool redirect_close(Redirect *rd, const char *outfile,
+                                                     bool sudo_stage, const char *tail, uint32_t n) {
+    char path[128];
+    if (!path_resolve(fs_cwd(), outfile, path, sizeof(path))) path[0] = 0;
+    uint32_t written = 0;
+    RedirectResult r = redirect_end(rd, tail, n, &written);
+    if (r == REDIRECT_OK) return true;
+    if (r == REDIRECT_REFUSED) {
+        TaskShell *ts = task_shell();
+        bool was = ts->elevated;
+        if (sudo_stage) ts->elevated = true;
+        if (fs_allow_change(path)) out_err("Could not write %s.", path);
+        ts->elevated = was;
+        return false;
+    }
+    out_err("Could not write all of the output to %s: it holds only the first part (about %u bytes).",
+            path[0] ? path : outfile, (unsigned)written);
+    return false;
+}
+
 static int run_segment(char *seg) {
     bool append = false;
     char *outfile = cmdline_split_redirect(seg, &append);
@@ -1143,12 +1179,18 @@ static int run_segment(char *seg) {
         if (pipe) *pipe = 0;
 
         bool capturing = !last || outfile;
+        // `cmd > f` hands its buffer on to the file whenever it fills, so all of
+        // the output arrives however long it is. A pipe cannot: see cmdline.h.
+        Redirect *rd = (last && outfile) ? redirect_open(outfile, append) : nullptr;
         if (capturing) {
             if (!buf_a) buf_a = (char *)malloc(pipe_cap);
-            if (!buf_a) { out_err("Not enough memory for a pipeline."); status = 1; break; }
+            if (!buf_a) { redirect_free(rd); out_err("Not enough memory for a pipeline."); status = 1; break; }
             // A capture that did not start must not be ended or read: ending it
             // would end somebody else's, and buf_a holds nothing yet.
-            if (!out_capture_begin(buf_a, pipe_cap)) {
+            bool began = rd ? out_capture_begin_spill(buf_a, pipe_cap, redirect_spill, rd)
+                            : out_capture_begin(buf_a, pipe_cap);
+            if (!began) {
+                redirect_free(rd);
                 out_err("Too many pipes and redirects running at once to start another.");
                 status = 1;
                 break;
@@ -1162,13 +1204,23 @@ static int run_segment(char *seg) {
             uint32_t n = out_capture_end();
             bool truncated = out_capture_overflowed();
             if (last && outfile) {
-                // The head of the output still goes to the file, but the line
-                // fails, so nothing chained after it with && runs on a file
-                // that is not what it looks like (core/cmdline.h).
-                bool wrote = redirect_write(outfile, append, sudo_stage, buf_a, n);
+                // Output that fitted the buffer is written in one go, as it
+                // always was; output that did not has been going to the file as
+                // it came, and the rest follows it. Anything lost on the way (a
+                // file that could not be written, or output printed where the
+                // file could not be written from while the buffer was full)
+                // fails the line, so nothing chained after it with && runs on a
+                // file that is not what it looks like (core/cmdline.h).
+                bool wrote;
+                if (redirect_spilled(rd)) {
+                    wrote = redirect_close(rd, outfile, sudo_stage, buf_a, n);
+                } else {
+                    redirect_free(rd);
+                    wrote = redirect_write(outfile, append, sudo_stage, buf_a, n);
+                }
                 if (truncated && wrote)
-                    out_err("Output truncated at %u bytes: %s holds only that much of it.",
-                            (unsigned)n, outfile);
+                    out_err("Only part of the output reached %s: the rest could not be written out "
+                            "as it came, so this counts as a failure.", outfile);
                 status = cmdline_redirect_status(status, truncated, wrote);
             } else {
                 if (truncated) out_warn("Output truncated at %u bytes.", (unsigned)(pipe_cap - 1));

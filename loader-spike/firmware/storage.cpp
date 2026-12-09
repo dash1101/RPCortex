@@ -12,6 +12,7 @@
 #include "lock.h"
 #include "iostat.h"
 #include "task.h"
+#include "autoswap.h"
 
 // --- a second volume ----------------------------------------------------------
 //
@@ -681,7 +682,9 @@ bool storage_open_source(const char *name, AppSource *src, void **handle) {
 #define SINK_BUF 4096
 struct SinkHandle {
     lfs_file_t f;
-    char       name[64];
+    // The whole path, because the close stamps the time on it by name. At 64 a
+    // longer path (a redirect's can be 127) stamped some other file, or none.
+    char       name[128];
     bool       ok;
     uint8_t    buf[SINK_BUF];
     uint32_t   held;
@@ -725,14 +728,40 @@ static bool sink_flush(SinkHandle *h) {
     return h->ok;
 }
 
+// See storage.h. Three things make a write from here wrong, and none of them
+// shows when it goes wrong, which is why each is asked rather than assumed:
+//   - An interrupt handler (a panic report is one) cannot wait for the lock.
+//     DEVICE-UNCONFIRMED: IPSR is read on ARM only; the ESP32-S3 has no output
+//     printed from an interrupt to begin with.
+//   - Another lock held: taking the filesystem's on top of it is an order
+//     nothing else has agreed to. Holding the filesystem's own is fine (it is
+//     recursive), and is how `ls > f` prints: from inside storage_walk. Every
+//     lock held counts once in the task's crit depth per acquisition, so equal
+//     depths mean it holds nothing else. A crit_enter section counts too, and
+//     the scheduler's watchdog prints inside one (task_rp2.cpp) for this.
+//   - Too little stack: AS_STACK_NEED is what a littlefs write was measured to
+//     need below its caller (core/autoswap.h), and a package's output arrives on
+//     the package's stack.
+bool storage_write_safe_here(void) {
+#if defined(__arm__)
+    uint32_t ipsr;
+    __asm volatile ("mrs %0, ipsr" : "=r"(ipsr));
+    if (ipsr & 0x1ffu) return false;
+#endif
+    uint32_t mine = lock_held_by_me(&g_fs_lock) ? g_fs_lock.depth : 0;
+    if (task_crit_depth() != mine) return false;
+    return task_stack_left() >= AS_STACK_NEED;
+}
+
 // Files being written as streams: a download, a `put`, a `>` redirect, an
 // update. Whoever needs to know (Swap.Auto, shell/swappage.cpp: no page file
 // while one is filling) hears of each opening, write and close through one hook.
 static StorageSinkHook volatile g_sink_hook;
 void storage_set_sink_hook(StorageSinkHook fn) { g_sink_hook = fn; }
 
-void *storage_open_sink(const char *name) {
+static void *open_sink(const char *name, int flags) {
     if (SD_ROUTE(name)) return nullptr;
+    if (strlen(name) >= sizeof(((SinkHandle *)0)->name)) return nullptr;
     LockGuard _fs(&g_fs_lock);
     if (!g_mounted) return nullptr;
     // The length is not known here, so this only refuses a filesystem that is
@@ -749,12 +778,23 @@ void *storage_open_sink(const char *name) {
         lfs_ssize_t used = fs_used_blocks();
         h->base_used = used < 0 ? g_cfg_live.block_count : (uint32_t)used;
     }
-    if (lfs_file_open(&g_lfs, &h->f, name, LFS_O_WRONLY | LFS_O_CREAT | LFS_O_TRUNC) < 0) {
+    if (lfs_file_open(&g_lfs, &h->f, name, flags) < 0) {
         free(h);
         return nullptr;
     }
     if (StorageSinkHook f = g_sink_hook) f(STORAGE_SINK_OPEN, 0, 0);   // under the filesystem lock
     return h;
+}
+
+void *storage_open_sink(const char *name) {
+    return open_sink(name, LFS_O_WRONLY | LFS_O_CREAT | LFS_O_TRUNC);
+}
+
+// The same, adding to the end of what the file holds. Like the truncating one,
+// nothing it writes is part of the file until the close commits it: a power
+// cut before then leaves the file as it was.
+void *storage_open_sink_append(const char *name) {
+    return open_sink(name, LFS_O_WRONLY | LFS_O_CREAT | LFS_O_APPEND);
 }
 
 bool storage_sink_write(void *handle, const uint8_t *data, uint32_t len) {

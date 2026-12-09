@@ -323,6 +323,53 @@ int main(int argc, char **argv) {
         task_shell()->term = was;
     }
 
+    // A spilling capture (a redirect): the buffer is handed on when it fills
+    // and when it is half full; a spill that declines keeps the bytes, and only
+    // a full buffer with a declining spill loses any, which it reports.
+    {
+        struct Spill {
+            std::string got;
+            bool accept = true;
+            int calls = 0;
+            bool nested = false;
+            static bool fn(void *ctx, const char *d, uint32_t n) {
+                Spill *s = (Spill *)ctx;
+                s->calls++;
+                if (s->nested) out_multi("printed during the spill");
+                if (!s->accept) return false;
+                s->got.append(d, n);
+                return true;
+            }
+        };
+        char sb[64];
+        Spill sp;
+        std::string want;
+        ck(out_capture_begin_spill(sb, sizeof(sb), Spill::fn, &sp), "a spilling capture begins");
+        for (int i = 0; i < 40; i++) {
+            out_multi("%sline %02d%s", C_CYAN, i, C_RESET);
+            char l[16]; snprintf(l, sizeof(l), "line %02d\n", i); want += l;
+        }
+        uint32_t n = out_capture_end();
+        sp.got.append(sb, n);
+        ck(sp.got == want && !out_capture_overflowed(), "40 lines through a 64-byte buffer arrive whole and in order");
+        ck(sp.calls > 5, "handed on as it filled");
+
+        Spill no; no.accept = false;
+        out_capture_begin_spill(sb, sizeof(sb), Spill::fn, &no);
+        out_multi("0123456789");          // under half: kept, no loss
+        ck(!out_capture_overflowed(), "a declined spill keeps what fits");
+        for (int i = 0; i < 10; i++) out_multi("0123456789");
+        out_capture_end();
+        ck(out_capture_overflowed(), "and past a full buffer reports the loss");
+
+        Spill ne; ne.nested = true;
+        out_capture_begin_spill(sb, sizeof(sb), Spill::fn, &ne);
+        for (int i = 0; i < 10; i++) out_multi("0123456789");
+        n = out_capture_end();
+        ck(out_capture_overflowed(), "data printed during a spill is not mixed in, and counts as lost");
+        ck(ne.got.find("during") == std::string::npos, "it is not in what was handed on");
+    }
+
     printf("  out: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }

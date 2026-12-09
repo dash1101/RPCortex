@@ -413,7 +413,7 @@ if want powercut_test; then
     { $LFS_CC $LFS_DIR/lfs.c -o "$OUT/lfs/lfs.o" && $LFS_CC $LFS_DIR/lfs_util.c -o "$OUT/lfs/lfs_util.o"; } \
         > "$OUT/lfs/gen.out" 2>&1 || LFS_OK=2
 fi
-SRC[powercut_test]="$CORE/persist.cpp $CORE/registry.cpp $CORE/users.cpp $CORE/sha256.cpp $CORE/lock.cpp $CORE/task.cpp $CORE/latency.cpp $CORE/blackbox.cpp $CORE/iostat.cpp host_task_stub.cpp $OUT/lfs/lfs.o $OUT/lfs/lfs_util.o"
+SRC[powercut_test]="$CORE/out.cpp $CORE/logring.cpp $CORE/redirect.cpp $CORE/cmdline.cpp $CORE/persist.cpp $CORE/registry.cpp $CORE/users.cpp $CORE/sha256.cpp $CORE/lock.cpp $CORE/task.cpp $CORE/latency.cpp $CORE/blackbox.cpp $CORE/iostat.cpp host_task_stub.cpp $OUT/lfs/lfs.o $OUT/lfs/lfs_util.o"
 FLAGS[powercut_test]="-Ipcshim -I$LFS_DIR -Wno-type-limits"
 
 # Tests worth running a SECOND time with no sanitizer.

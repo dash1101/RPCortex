@@ -38,6 +38,11 @@ extern "C" void __attribute__((noreturn)) rpc_panic_handler(const char *fmt, ...
     // so it cannot take a lock, touch flash, or interleave its own output into
     // the middle of the report.
     multicore_reset_core1();
+    // From here the output layer takes no lock (core 1 may have died holding
+    // it) and captures nothing: a panic during `cmd > f` is said on the
+    // console, not put in a capture buffer that a redirect would then try to
+    // write to flash with interrupts off.
+    out_panic_mode();
 
     printf("\n");
     out_fatal("PANIC");

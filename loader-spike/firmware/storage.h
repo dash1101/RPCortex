@@ -38,6 +38,14 @@ void     storage_close_source(void *handle);
 void    *storage_open_sink(const char *name);          // truncating create
 bool     storage_sink_write(void *handle, const uint8_t *data, uint32_t len);
 bool     storage_close_sink(void *handle);             // false if the tail failed
+void    *storage_open_sink_append(const char *name);   // the same, adding to the end
+// Whether the calling code may start a littlefs write from where it is: on a
+// task (not in an interrupt handler), holding no lock but perhaps the
+// filesystem's own, and with the stack a write needs. For a write made on the
+// way through somebody else's code, which the output layer's redirect spill is
+// (core/redirect.h): ls prints from inside storage_walk, a package from its own
+// stack, the scheduler's watchdog from inside a yield.
+bool     storage_write_safe_here(void);
 // One hook told of every sink opening and closing (under the filesystem lock)
 // and every write (after it, outside the lock, with the sink's total so far and
 // this write's length). shell/swappage.cpp uses it; null removes it.

@@ -29,6 +29,9 @@
 //     running firmware are never touched; on an RP2350 with A/B partitions, the
 //     partition being written can only be started by the boot ROM (it holds a
 //     block start marker in its first sector) once all of it is there.
+//   * A redirect, `cmd > f` and `cmd >> f`, whose output is many times its
+//     capture buffer (core/redirect.cpp): the file holds all of it, and cut
+//     anywhere it is the old file or the whole new one.
 #define RPC_AB 1
 #define RPC_FW_RESERVE (64u * 1024u)
 #define RPC_PKG_SLOT_COUNT 0
@@ -38,6 +41,10 @@
 #include "persist.h"
 #include "registry.h"
 #include "users.h"
+#include "out.h"
+#include "redirect.h"
+#include "cmdline.h"
+#include "lock.h"
 
 #include <sys/mman.h>
 #include <unistd.h>
@@ -567,6 +574,246 @@ static void test_staging(bool ab) {
     }
 }
 
+// --- 4. a redirect that does not fit its buffer -----------------------------------
+//
+// `cmd > f` captures into a buffer of a sixteenth of the largest free block (2 to
+// 16 KB) and used to keep only that much. Now the buffer goes on into the file
+// whenever it fills (core/redirect.cpp, through out.cpp's spill), and this runs
+// the shell's sequence (shell.cpp, run_segment) over the real storage: begin a
+// spilling capture, let a "command" print, end it, then either write the whole
+// buffer at once (nothing spilled) or finish the spilled file.
+
+static bool g_may_write = true;
+static bool may_write(const char *) { return g_may_write; }
+
+struct RedirOut {
+    RedirectResult result;
+    bool truncated, spilled;
+    uint32_t written;
+};
+
+template <class F>
+static RedirOut redirect_run(const char *path, bool append, uint32_t cap, F command) {
+    RedirOut o{REDIRECT_FAILED, false, false, 0};
+    std::vector<char> buf(cap);
+    Redirect *rd = redirect_new(path, append, may_write);
+    if (!rd || !out_capture_begin_spill(buf.data(), cap, redirect_spill, rd)) {
+        redirect_free(rd);
+        return o;
+    }
+    command();
+    uint32_t n = out_capture_end();
+    o.truncated = out_capture_overflowed();
+    o.spilled = redirect_spilled(rd);
+    if (o.spilled) {
+        o.result = redirect_end(rd, buf.data(), n, &o.written);
+    } else {
+        redirect_free(rd);
+        bool ok = append ? storage_append_file(path, (const uint8_t *)buf.data(), n)
+                         : storage_write_file(path, (const uint8_t *)buf.data(), n);
+        o.result = ok ? REDIRECT_OK : REDIRECT_FAILED;
+        o.written = ok ? n : 0;
+    }
+    return o;
+}
+
+static std::string file_text(const char *p) {
+    static uint8_t b[200 * 1024];
+    bool d = false; uint32_t size = 0;
+    if (!storage_stat(p, &d, &size) || d) return "<none>";
+    uint32_t got = storage_read_file(p, b, sizeof(b));
+    return std::string((const char *)b, got);
+}
+
+// What a listing-style command prints, and the same text as the file must hold
+// (the colour codes come out on the way in).
+static std::string lines_text(uint32_t count, uint32_t seed) {
+    std::string t;
+    for (uint32_t i = 0; i < count; i++) {
+        char l[160];
+        snprintf(l, sizeof(l), "  line %05u  %s\n", i, pattern(40 + (i * 13 + seed) % 50, i + seed).c_str());
+        t += l;
+    }
+    return t;
+}
+static void print_lines(uint32_t count, uint32_t seed) {
+    for (uint32_t i = 0; i < count; i++)
+        out_multi("  %sline %05u%s  %s", C_CYAN, i, C_RESET, pattern(40 + (i * 13 + seed) % 50, i + seed).c_str());
+}
+
+static RpcLock g_other_lock;
+
+static void walk_print(void *, const char *name, bool is_dir, uint32_t size) {
+    out_multi("  %s%-5s%s %6u  %s", C_CYAN, is_dir ? "DIR" : "FILE", C_RESET, (unsigned)size, name);
+}
+
+static void test_redirect(void) {
+    printf("redirect: output longer than the capture buffer goes to the file whole\n");
+    map_flash(0);
+    ck(fresh_fs(), "a fresh filesystem");
+    const uint32_t CAP = 2048;          // the smallest buffer run_segment uses
+
+    // out_multi with colour, as ls prints; 700 lines is about 50 KB, 25 buffers.
+    std::string want = lines_text(700, 1);
+    RedirOut o = redirect_run("/list", false, CAP, [] { print_lines(700, 1); });
+    ck(o.result == REDIRECT_OK && !o.truncated, "cmd > f, 25 times the buffer: no error, nothing truncated");
+    ck(o.spilled, "and it went to the file as it came, not all at the end");
+    ck(file_text("/list") == want, "the file holds every line, colour codes out, in order");
+    if (file_text("/list") != want)
+        printf("    got %zu bytes, want %zu\n", file_text("/list").size(), want.size());
+
+    // out_write in pieces that do not line up with the buffer, as cat writes,
+    // with an escape sequence straddling two writes.
+    std::string raw = pattern(30000, 2);
+    o = redirect_run("/raw", false, CAP, [&] {
+        for (size_t at = 0; at < raw.size(); at += 333) {
+            size_t n = raw.size() - at < 333 ? raw.size() - at : 333;
+            out_write(raw.data() + at, (uint32_t)n);
+            if (at == 3330) { out_write("\033[9", 3); out_write("6m", 2); }
+        }
+        out_blank();
+    });
+    ck(o.result == REDIRECT_OK && !o.truncated && file_text("/raw") == raw + "\n",
+       "out_write and out_blank pieces, and an escape split across writes: the file is exact");
+
+    // One line longer than the whole buffer.
+    std::string longline = pattern(5000, 3);
+    o = redirect_run("/long", false, CAP, [&] { out_multi("a"); out_multi("%s", longline.c_str()); out_multi("b"); });
+    ck(o.result == REDIRECT_OK && !o.truncated && file_text("/long") == "a\n" + longline + "\nb\n",
+       "a line longer than the buffer arrives whole");
+
+    // Small output is written in one go, as before, and replaces the file.
+    o = redirect_run("/list", false, CAP, [] { out_multi("short"); });
+    ck(o.result == REDIRECT_OK && !o.spilled && file_text("/list") == "short\n",
+       "output that fits is one write, over the old file");
+
+    // >> adds to the end, spilled or not.
+    std::string more = lines_text(300, 4);
+    o = redirect_run("/list", true, CAP, [] { print_lines(300, 4); });
+    ck(o.result == REDIRECT_OK && o.spilled && file_text("/list") == "short\n" + more,
+       "cmd >> f, longer than the buffer: added after what was there");
+
+    // cat f > f: the old f is read to its end. Nothing written is part of f
+    // until the close, which is after the command has finished reading.
+    std::string self = pattern(40000, 5);
+    ck(write_file("/self", self), "a 40 KB file");
+    o = redirect_run("/self", false, CAP, [] {
+        AppSource src; void *h = nullptr;
+        if (!storage_open_source("/self", &src, &h)) return;
+        uint8_t chunk[128];
+        for (uint32_t off = 0; off < src.size; ) {
+            int n = src.read(src.ctx, off, chunk, sizeof(chunk));
+            if (n <= 0) break;
+            out_write((const char *)chunk, (uint32_t)n);
+            off += (uint32_t)n;
+        }
+        storage_close_source(h);
+    });
+    ck(o.result == REDIRECT_OK && file_text("/self") == self, "cat f > f, 40 KB: f is unchanged");
+
+    // ls > f in the directory being listed: the listing is printed from inside
+    // storage_walk, holding the filesystem lock, and the file is created in
+    // that same directory part way through.
+    ck(storage_mkdir("/d"), "a directory");
+    std::set<std::string> names;
+    for (int i = 0; i < 120; i++) {
+        char p[64]; snprintf(p, sizeof(p), "/d/entry_with_a_longish_name_%03d", i);
+        ck(write_file(p, pattern(10 + i, 6)), "a file to list");
+        names.insert(p + 3);
+    }
+    o = redirect_run("/d/listing", false, CAP, [] { storage_walk("/d", walk_print, nullptr); });
+    std::string got = file_text("/d/listing");
+    uint32_t found = 0, lines = 0;
+    for (size_t at = 0; at < got.size(); ) {
+        size_t nl = got.find('\n', at);
+        if (nl == std::string::npos) break;
+        std::string l = got.substr(at, nl - at);
+        lines++;
+        size_t sp = l.rfind(' ');
+        if (sp != std::string::npos && names.count(l.substr(sp + 1))) found++;
+        at = nl + 1;
+    }
+    ck(o.result == REDIRECT_OK && !o.truncated && o.spilled, "ls > f inside the listed directory: spilled from inside the walk");
+    ck(found == 120 && (lines == 120 || lines == 121), "every entry is in the file once (and the file itself at most once)");
+    Names after;
+    ck(storage_walk("/d", walk_cb, &after) && after.v.size() == 121, "the directory lists 120 entries and the new file");
+    ck(remount() && file_text("/d/listing") == got, "and it all mounts again as written");
+
+    // Printed while holding another lock: the spill declines (taking the
+    // filesystem's lock on top of an unrelated one is an order nobody agreed
+    // to). Less than half a buffer of it waits and goes later; more than a
+    // whole buffer is lost, and says so.
+    o = redirect_run("/locked", false, CAP, [] {
+        print_lines(40, 7);
+        { LockGuard g(&g_other_lock); out_multi("%s", pattern(CAP / 2 - 100, 8).c_str()); }
+        print_lines(40, 9);
+    });
+    ck(o.result == REDIRECT_OK && !o.truncated &&
+       file_text("/locked") == lines_text(40, 7) + pattern(CAP / 2 - 100, 8) + "\n" + lines_text(40, 9),
+       "under half a buffer printed under another lock waits for the next spill");
+    o = redirect_run("/locked", false, CAP, [] {
+        LockGuard g(&g_other_lock);
+        print_lines(200, 10);
+    });
+    ck(o.truncated, "a buffer's worth printed under another lock: overflowed");
+    ck(cmdline_redirect_status(0, o.truncated, o.result == REDIRECT_OK) == 1, "which fails the line");
+
+    // Refused: nothing is created.
+    g_may_write = false;
+    o = redirect_run("/refused", false, CAP, [] { print_lines(400, 11); });
+    g_may_write = true;
+    ck(o.result == REDIRECT_REFUSED && file_text("/refused") == "<none>", "a refused redirect writes nothing");
+
+    // A full filesystem fails the line and leaves the filesystem working.
+    std::string keep = file_text("/raw");
+    int filled = 0;
+    for (; filled < 200; filled++) {
+        char p[32]; snprintf(p, sizeof(p), "/fill%03d", filled);
+        if (!write_file(p, pattern(4000, (uint32_t)filled))) break;
+    }
+    storage_remove("/fill000");
+    storage_remove("/fill001");
+    o = redirect_run("/toobig", false, CAP, [] { print_lines(3000, 12); });
+    ck(o.result == REDIRECT_FAILED, "on a full filesystem the redirect fails");
+    ck(cmdline_redirect_status(0, o.truncated, o.result == REDIRECT_OK) == 1, "and so does the line");
+    ck(remount() && file_text("/raw") == keep, "the filesystem mounts and the other files are as they were");
+    ck(storage_remove("/toobig") && write_file("/after", "ok") && file_text("/after") == "ok",
+       "and takes a write once there is room");
+
+    // Cut anywhere: the file is the old one or the whole new one.
+    printf("  power cuts during a spilled redirect\n");
+    ck(fresh_fs(), "a fresh filesystem");
+    std::string old = pattern(5000, 13);
+    ck(write_file("/r", old), "the file a redirect replaces");
+    Run r;
+    run_begin(r);
+    State e = r.now;
+    e["/r"] = lines_text(300, 14);
+    step(r, "cmd > f over a file, 10 buffers", [&] {
+        return redirect_run("/r", false, CAP, [] { print_lines(300, 14); }).result == REDIRECT_OK;
+    }, e);
+    e["/r"] += lines_text(200, 15);
+    step(r, "cmd >> f, 7 buffers", [&] {
+        return redirect_run("/r", true, CAP, [] { print_lines(200, 15); }).result == REDIRECT_OK;
+    }, e);
+    e["/n"] = lines_text(250, 16);
+    step(r, "cmd > a new file", [&] {
+        return redirect_run("/n", false, CAP, [] { print_lines(250, 16); }).result == REDIRECT_OK;
+    }, e, "/n");
+    run_end();
+    uint32_t bad_mount = 0, bad_state = 0;
+    uint32_t cuts = for_each_cut(r, [&](int k, int done, size_t n, uint32_t torn) {
+        if (!remount()) { if (bad_mount++ < 3) printf("    no mount after op %zu (torn at %u)\n", n, torn); return; }
+        State g = read_state();
+        bool ok = k >= 0 ? in_allowed(g, r.steps[k].allowed)
+                         : g == (done >= 0 ? r.steps[done].after : r.steps[0].allowed[0]);
+        if (!ok && bad_state++ < 3) printf("    cut at op %zu (torn at %u): %s\n", n, torn, describe(g).c_str());
+    });
+    printf("  %zu erases and programs, %u cut points\n", g_ops.size(), cuts);
+    ck(bad_mount == 0, "the filesystem mounts after every cut");
+    ck(bad_state == 0, "the file is the old one or all of the new one, never part");
+}
+
 int main(void) {
     printf("powercut_test - a power cut at every erase and program\n");
     test_files();
@@ -574,6 +821,7 @@ int main(void) {
     test_big_registry();
     test_staging(false);
     test_staging(true);
+    test_redirect();
     printf("powercut_test: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }
