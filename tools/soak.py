@@ -586,24 +586,41 @@ class Soak:
         b.ser.reset_input_buffer()
         saved = True
         if app == "edit":
+            # The note gains a line an edit; started over well before the editor's
+            # 400-line limit, where a newline is refused and the run would test
+            # only a full file.
+            self.edits = getattr(self, "edits", 0) + 1
+            if self.edits % 150 == 1:
+                self.cmd("rm /soak/note.txt", 15)
+            mark = "soak line {}".format(int(time.time()))
             b.type("edit /soak/note.txt\r")
             time.sleep(2)
-            b.type("soak line {}\r".format(int(time.time())), gap=0.02)
+            b.type(mark + "\r", gap=0.02)
             b.ser.reset_input_buffer()
             b.keys(b"\x13", 1.5)           # Ctrl+S
             shown = devsmoke.ANSI.sub(b"", b.ser.read(65536)).decode("utf-8", "replace")
-            if "saved" not in shown:
-                self.log.block("FAIL  edit: Ctrl+S did not say it saved; the screen said:", shown[-300:])
-                saved = False
             b.keys(b"\x18", 1.0)           # Ctrl+X
             b.keys(b"\x18", 1.0)           # again, should a failed save have left it unsaved
+            # Whether it saved is read from the file, not the screen: the screen
+            # is sent as a diff, so "saved 399 lines" over "saved 398 lines"
+            # arrives as "9" and the word is never on the wire.
+            if not self.back_to_prompt(app):
+                return False
+            # The OS's grep prints a match as "<line>: <text>"; the command echoed
+            # back has the mark too, but no line number in front of it.
+            found = self.cmd("grep '{}' /soak/note.txt".format(mark), 15)
+            if not re.search(r"\d+:\s*" + re.escape(mark), found):
+                self.log.block("FAIL  edit: the line typed is not in the file after Ctrl+S; "
+                               "the screen said, then grep:", shown[-300:] + "\n" + found[-200:])
+                saved = False
         else:
             b.type(app + "\r")
             time.sleep(random.uniform(3, 8))
             b.keys(b"q" if app == "htop" else CTRL_C, 1.0)
+            return self.back_to_prompt(app)
         # An edit that did not save is a failed step, not only a logged one: the
         # summary said "fullscreen 31/31" over a run where every edit failed.
-        return self.back_to_prompt(app) and saved
+        return saved
 
     def act_tabs(self):
         b = self.board
