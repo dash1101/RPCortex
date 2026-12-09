@@ -29,8 +29,9 @@
 //     running firmware are never touched; on an RP2350 with A/B partitions, the
 //     partition being written can only be started by the boot ROM (it holds a
 //     block start marker in its first sector) once all of it is there.
-//     Leaving a partition (rollback): the boot ROM would start the whole old
-//     firmware or nothing at all.
+//     Leaving a partition (rollback) and the final copy over the firmware on
+//     a board without partitions: at every cut the boot ROM would start the
+//     whole old firmware, the whole new one, or nothing at all.
 //   * A redirect, `cmd > f` and `cmd >> f`, whose output is many times its
 //     capture buffer (core/redirect.cpp): the file holds all of it, and cut
 //     anywhere it is the old file or the whole new one.
@@ -48,6 +49,7 @@
 #include "cmdline.h"
 #include "lock.h"
 #include "ableave.h"
+#include "fwcopy.h"
 
 #include <sys/mman.h>
 #include <unistd.h>
@@ -661,6 +663,127 @@ static void test_leave(void) {
     ck(bad == 0, "a cut anywhere leaves partition A without a marker, or exactly as it was");
 }
 
+// --- 3c. the final copy over the firmware (RP2040; RP2350 before A/B) ---------------
+//
+// No second image to start, so the question at each cut is narrower: if the boot
+// ROM would start what is at offset 0, is it the whole old firmware or the whole
+// new one? (If it would not, the RP2040 ROM goes to USB boot by itself, as a
+// blank board does.) The RP2040's ROM starts flash only when boot2, the first
+// 256 bytes, ends in its CRC-32 (CRC-32/MPEG-2 over 252 bytes, as the SDK's
+// pad_checksum makes it); the RP2350's when its first 4 KB holds a block marker.
+static uint32_t boot2_crc(const uint8_t *d) {
+    uint32_t c = 0xffffffffu;
+    for (uint32_t i = 0; i < 252; i++) {
+        c ^= (uint32_t)d[i] << 24;
+        for (int b = 0; b < 8; b++) c = (c & 0x80000000u) ? (c << 1) ^ 0x04c11db7u : c << 1;
+    }
+    return c;
+}
+static bool boot2_ok(const uint8_t *d) {
+    uint32_t want; memcpy(&want, d + 252, 4);
+    return boot2_crc(d) == want;
+}
+static std::vector<uint8_t> rp2040_image(uint32_t n, uint32_t seed) {
+    std::vector<uint8_t> v(n);
+    for (uint32_t i = 0; i < n; i++) v[i] = (uint8_t)(i * 29 + seed * 7 + i / 512);
+    uint32_t c = boot2_crc(v.data());
+    memcpy(&v[252], &c, 4);
+    return v;
+}
+
+static void test_fwcopy(bool rp2040, bool table) {
+    printf("the final copy of an update over the firmware (%s)\n",
+           rp2040 ? "RP2040" : table ? "RP2350 moving onto A/B" : "RP2350 before A/B, at boot");
+    map_flash(0);
+    const uint32_t STAGE = 40 * 1024;
+    std::vector<uint8_t> o, nw;
+    if (rp2040) { o = rp2040_image(14 * 1024 + 77, 1); nw = rp2040_image(17 * 1024 + 5, 2); }
+    else {
+        o = image(14 * 1024 + 77);
+        if (table) {
+            // The partition table at 0 (its block marker in the first page), a
+            // blank slot 1, then the image at 8 KB with its own marker.
+            nw.assign(8192 + 12 * 1024, 0xff);
+            const uint8_t mk[4] = {0xd3, 0xde, 0xff, 0xff};
+            for (uint32_t i = 0; i < 200; i++) nw[i] = (uint8_t)(i * 3 + 1);
+            memcpy(&nw[0], mk, 4);
+            std::vector<uint8_t> img = image(12 * 1024);
+            memcpy(&nw[8192], img.data(), img.size());
+        } else {
+            nw = image(17 * 1024 + 5);
+            nw[100] ^= 0x33;
+        }
+    }
+    memset(RAW, 0xff, STAGE + 32 * 1024);
+    memcpy(RAW, o.data(), o.size());
+    memcpy(RAW + STAGE, nw.data(), nw.size());
+    std::vector<uint8_t> before = snapshot();
+    std::vector<uint8_t> buf(4096);
+    g_ops.clear();
+    g_record = true;
+    fwcopy_apply(RAW + STAGE, (uint32_t)nw.size(), RAW, buf.data(), rp2040);
+    g_record = false;
+    ck(memcmp(RAW, nw.data(), nw.size()) == 0, "the new firmware is there, whole");
+    ck(memcmp(RAW + STAGE, nw.data(), nw.size()) == 0, "the staged copy is not touched");
+
+    auto startable = [&](const uint8_t *f) {
+        if (rp2040) return boot2_ok(f);
+        for (uint32_t i = 0; i + 4 <= 4096; i++)
+            if (f[i] == 0xd3 && f[i + 1] == 0xde && f[i + 2] == 0xff && f[i + 3] == 0xff) return true;
+        return false;
+    };
+    ck(startable(before.data()) && startable(RAW), "the ROM starts the old firmware before and the new one after");
+    // "The old firmware, whole" allows what step 1 changes in it (the bytes it
+    // programs to zero), since those are exactly what keeps the ROM away.
+    // On the RP2350 a cut half way through the program of the page holding the
+    // marker can land after the marker and before the rest of that page: the
+    // same window, a fraction of a millisecond, as staging into a partition
+    // (test_staging). Counted apart, and allowed there only.
+    uint32_t cuts = 0, bad = 0, usb = 0, inpage = 0;
+    uint32_t torn_at = 0;
+    auto check = [&](const std::vector<uint8_t> &st, const char *how, size_t n) {
+        cuts++;
+        if (!startable(st.data())) { usb++; return; }
+        bool old_ok = memcmp(st.data(), before.data(), o.size()) == 0;
+        bool new_ok = memcmp(st.data(), nw.data(), nw.size()) == 0;
+        if (old_ok || new_ok) return;
+        if (!strcmp(how, "torn") && torn_at % 256 && n + 1 == g_ops.size()) { inpage++; return; }
+        if (bad++ < 3) printf("    cut at op %zu (%s): the ROM would start a firmware that is neither\n", n, how);
+    };
+    std::vector<uint8_t> img = before;
+    for (size_t n = 0; n <= g_ops.size(); n++) {
+        check(img, "before it", n);
+        if (n == g_ops.size()) break;
+        const Op &op = g_ops[n];
+        for (uint32_t t : tears(op)) { std::vector<uint8_t> x = img; apply(x, op, t); torn_at = t; check(x, "torn", n); }
+        if (op.erase) {
+            // Any part of the region may be left as it was.
+            for (uint32_t sct = 0; sct < op.len; sct += 4096) {
+                std::vector<uint8_t> keep = img, only = img;
+                memset(&keep[op.addr], 0xff, op.len);
+                memcpy(&keep[op.addr + sct], &img[op.addr + sct], 4096);
+                memset(&only[op.addr + sct], 0xff, 4096);
+                check(keep, "erase left one sector", n);
+                check(only, "erase did one sector", n);
+            }
+            for (uint32_t p = 0; p < 4096; p += 256) {
+                std::vector<uint8_t> keep = img, only = img;
+                memset(&keep[op.addr], 0xff, op.len);
+                memcpy(&keep[op.addr + p], &img[op.addr + p], 256);
+                memset(&only[op.addr + p], 0xff, 256);
+                check(keep, "erase left one page", n);
+                check(only, "erase did one page", n);
+            }
+        }
+        apply(img, op, op.len);
+    }
+    printf("  %zu erases and programs, %u cut points, %u of them leave nothing the ROM starts\n",
+           g_ops.size(), cuts, usb);
+    ck(bad == 0, "at every cut the ROM starts the whole old firmware, the whole new one, or nothing (USB boot)");
+    if (rp2040) ck(inpage == 0, "not even half way through a page");
+    else        ck(inpage <= 1, "but for half way through the marker's own page, written last");
+}
+
 // --- 4. a redirect that does not fit its buffer -----------------------------------
 //
 // `cmd > f` captures into a buffer of a sixteenth of the largest free block (2 to
@@ -909,6 +1032,9 @@ int main(void) {
     test_staging(false);
     test_staging(true);
     test_leave();
+    test_fwcopy(true, false);
+    test_fwcopy(false, false);
+    test_fwcopy(false, true);
     test_redirect();
     printf("powercut_test: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;

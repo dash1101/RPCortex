@@ -56,6 +56,7 @@ int update_system_run(const char *ver, const char *const *names, int n, bool sta
 #include "imagecheck.h"
 #include "imagefeatures.h"
 #include "ableave.h"
+#include "fwcopy.h"
 
 extern "C" const char rpc_image_id[];   // main.cpp: this image's board marker
 
@@ -102,8 +103,8 @@ extern "C" const unsigned int  ab_pt_len;
 // a 370 KB heap is not possible and never was. That was the previous version's
 // mistake.
 //
-// The window in which this device cannot boot runs from the first erase to the
-// last program. Nothing that can fail happens inside it: no allocation, no
+// The window in which this device cannot boot runs from the first program to
+// the last. Nothing that can fail happens inside it: no allocation, no
 // filesystem, no formatting, no decisions.
 // __no_inline_not_in_flash_func, and the "no_inline" half is not optional.
 //
@@ -116,8 +117,6 @@ extern "C" const unsigned int  ab_pt_len;
 // Verified with nm rather than assumed: this symbol must resolve to 0x2xxxxxxx.
 static void __no_inline_not_in_flash_func(apply_staged)(uint32_t stage_off, uint32_t len,
                                                         uint8_t *buf) {
-    uint32_t total = (len + FLASH_SECTOR_SIZE - 1) & ~(FLASH_SECTOR_SIZE - 1);
-
     // Interrupts stay off for the WHOLE copy, not per operation.
     //
     // This is the difference between working and a dead device. The vector
@@ -134,21 +133,21 @@ static void __no_inline_not_in_flash_func(apply_staged)(uint32_t stage_off, uint
     // expected and harmless: the reboot below brings it back.
     uint32_t ints = save_and_disable_interrupts();
 
-    flash_range_erase(0, total);
-
-    uint32_t done = 0;
-    while (done < total) {
-        // Reading the staging slot still works: it is not being erased, and the
-        // SDK keeps a RAM copy of boot2 so XIP is restored after each
-        // operation. That RAM copy was populated by staging, before any of
-        // this — which is the only reason reading flash here is possible at all.
-        const uint8_t *src = (const uint8_t *)(XIP_BASE + stage_off + done);
-        for (uint32_t i = 0; i < FLASH_SECTOR_SIZE; i++)
-            buf[i] = (done + i < len) ? src[i] : 0xff;
-
-        flash_range_program(done, buf, FLASH_SECTOR_SIZE);
-        done += FLASH_SECTOR_SIZE;
-    }
+    // The order is core/fwcopy.h's: what the boot ROM checks is made to fail
+    // first and written last, so a power cut in between leaves a board that
+    // comes back as the RPI-RP2 drive by itself rather than one that needs the
+    // BOOTSEL button. Reading the staging slot still works: it is not being
+    // erased, and the SDK keeps a RAM copy of boot2 so XIP is restored after
+    // each operation. That RAM copy was populated by staging, before any of
+    // this, which is the only reason reading flash here is possible at all.
+    fwcopy_apply((const volatile uint8_t *)(XIP_BASE + stage_off), len,
+                 (const volatile uint8_t *)XIP_BASE, buf,
+#if PICO_RP2350
+                 false
+#else
+                 true
+#endif
+                 );
 
     // Reboot from HERE. This must never return.
     //
