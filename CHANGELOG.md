@@ -27,6 +27,7 @@ Summary:
 - `pkg search` marks a package with no build the board can run `[not for this board]`, rather than leaving `pkg install` to say so, and on the ESP32-S3 marks the WebAssembly runtime `[built in]`.
 - A package whose HTTPS request could not connect now hears why, as `wget` already said: the name did not resolve, the certificate was refused, the handshake ran short of memory with how much was free. It used to get "could not connect: host:443" whatever the cause.
 - `selftest` 1.6 holds 10 KB less memory while it runs: its work buffers are taken for the checks that use them and given back before the network check.
+- An HTTPS request that `wifi off` ended says "Wi-Fi went off during the request", rather than blaming memory or a certificate the board does not trust.
 
 ### Fixed
 
