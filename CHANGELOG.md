@@ -24,7 +24,7 @@ Summary:
 
 ### Improved
 
-- `pkg search` marks a package with no build the board can run `[not for this board]`, rather than leaving `pkg install` to say so.
+- `pkg search` marks a package with no build the board can run `[not for this board]`, rather than leaving `pkg install` to say so, and on the ESP32-S3 marks the WebAssembly runtime `[built in]`.
 
 ### Fixed
 
