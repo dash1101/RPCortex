@@ -150,18 +150,26 @@ Guidelines for an entry:
    release; compare the readings with the last report, since a check can pass and still be slower.
    Do not edit the source while `release.py` builds: it builds the working tree.
 4. `tools/release.py cut --publish` then:
-   - builds all four boards (image checks and the host suites run as part of each),
+   - builds each board's standard image and every variant in `VARIANTS` (image checks for each;
+     the host suites run with the first build only),
    - checks each image was built as this version and build,
    - writes `releases/latest.json` and the images it points at, which is what `update install` reads,
-   - signs `latest.json` and writes `releases/latest.json.sig` beside it (Signing, below),
+     and each board's `releases/images-<board>.json` (every image for that board, variants included),
+   - signs `latest.json` and each board's list, and writes the `.sig` beside each (Signing, below),
+   - for a release with no label, writes `releases/stable.json` and copies its images to
+     `releases/stable/` (Channels and milestones, above),
    - writes this build's system packages and their signed lists, `releases/sys/<build>/<target>.json`
      and `.app` files beside them (PACKAGES.md, "System packages"); a later release leaves them in place,
      because a board fetches the ones of the build it runs,
-   - writes versioned copies and `SHA256SUMS` for the GitHub release,
+   - writes versioned copies, the system packages in one zip, and `SHA256SUMS` for the GitHub release,
    - turns Unreleased into a dated section of `CHANGELOG.md` and adds a fresh one,
    - adds the release to `releases/releases.json`, which the websites read,
-   - commits, tags (the version as written: `v2.01-beta`, `v2.06`), pushes, and creates the GitHub release,
-   - then steps `kernel.h` to the next number and commits that (an rc becomes the next rc).
+   - commits, tags (the version as written: `v2.0.971-beta`), pushes, and creates the GitHub release,
+   - then, after a release candidate, steps `kernel.h` to the next one (`-rc` becomes `-rc2`) and
+     commits that. Otherwise nothing changes: the build number moves by itself.
+
+`tools/release.py notes` prints the release notes from Unreleased as GitHub will show them, and
+`cut --skip-build` uses the images already in `out/` (they must be for the build being cut).
 
 A tag is never moved or deleted by the tool. A mistake in a release is fixed by the next one.
 
@@ -190,7 +198,7 @@ image's SHA-256, so a signed list covers the images as well.
 
 | Place | How it updates |
 |---|---|
-| A device | `update check` reads `releases/latest.json` from `main`. It is live the moment the release commit is pushed. |
+| A device | `update check` reads `releases/latest.json` from `main` (on the stable channel, `releases/stable.json`; for a variant, its board's `images-<board>.json`). It is live the moment the release commit is pushed. |
 | The GitHub release | Created by `cut --publish`: the summary, the notes by section, an install table with each board's hardware status, the images and `SHA256SUMS`. |
 | The websites: release list, Get page, version on the home page | Read `releases/releases.json` and `releases/boards.json` from `main` in the browser. Nothing is edited on either site for an ordinary release. |
 | `CHANGELOG.md` | Rolled by the tool. |
