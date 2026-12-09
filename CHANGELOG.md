@@ -14,6 +14,9 @@ Summary:
 
 ### Improved
 
+- A package whose HTTPS request could not connect now hears why, as `wget` already said: the name did not resolve, the certificate was refused, the handshake ran short of memory with how much was free. It used to get "could not connect: host:443" whatever the cause.
+- `selftest` 1.6 holds 10 KB less memory while it runs: its work buffers are taken for the checks that use them and given back before the network check.
+
 ### Fixed
 
 - On a Pico W, an HTTPS request made from inside a package failed with "not enough memory" while that package and a link session from a computer were both loaded, over Wi-Fi and through the computer alike (`selftest`'s https check, a regression in 2.0.970). Besides the hole above the package (above), the stacks of tasks a package had started were given back only at the prompt, 20 KB in `selftest`, and a request held 4 KB of its working state through the TLS handshake, when memory is shortest. Finished tasks now give their memory back before every request and whenever something is short of memory, and a request takes that 4 KB only once it is connected. `selftest` passes on a Pico W over Wi-Fi with a full TLS handshake (about 1.9 s) and through the computer with the radio off.

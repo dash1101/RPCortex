@@ -317,7 +317,14 @@ int net_pkg_http_request(FwHttpRequest *r, const char *extra_headers) {
     bool answered = good || s.full || (res.error == FETCH_ERR_STATUS && res.status > 0);
     if (!answered || s.failed || !closed) {
         storage_remove(r->path);
+        bool transport = res.error == FETCH_ERR_RECV || res.error == FETCH_ERR_CONNECT ||
+                         res.error == FETCH_ERR_SEND;
+        char why[160] = "";
+        // The transport's own account (what `wget` prints under its error): a
+        // package only ever saw "could not connect: host:443", whatever it was.
+        if (transport) http_last_detail(why, sizeof(why));
         if (s.failed || !closed) snprintf(r->detail, sizeof(r->detail), "The filesystem refused the page (full?).");
+        else if (why[0]) snprintf(r->detail, sizeof(r->detail), "%s: %s", fetch_error_str(res.error), why);
         else if (res.detail[0]) snprintf(r->detail, sizeof(r->detail), "%s: %s", fetch_error_str(res.error), res.detail);
         else snprintf(r->detail, sizeof(r->detail), "%s", fetch_error_str(res.error));
         return -1;
