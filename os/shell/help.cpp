@@ -116,7 +116,7 @@ static const Topic kTopics[] = {
 // The last three are compiled in only with RPC_HELP_DETAIL.
 //
 // A record for a command this image does not have costs only its bytes: nothing
-// lists it. `tabs` and `iostat` have theirs before their commands land.
+// lists it.
 #define F_ "\x1f"
 #define R_ "\x1e"
 #if RPC_HELP_DETAIL

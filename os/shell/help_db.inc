@@ -6,7 +6,7 @@
 
 // files
 H("ls", "f", "folder files contents", "ls [path]", "", "", "tree du cd")
-H("cd", "f", "folder go", "cd [path]\twith no path, back to /", "", "", "pwd ls")
+H("cd", "f", "folder go home", "cd [path]\twith no path, your home folder", "", "", "pwd ls")
 H("pwd", "f", "where folder current", "", "", "", "cd")
 H("cat", "f", "show type display contents",
   "cat <file> [file...]", "", "", "head tail edit hex")
@@ -16,7 +16,7 @@ H("rm", "f", "erase unlink folder",
   "There is no undo and no bin.", "", "mv ls")
 H("mv", "f", "rename", "mv <from> <to>", "", "", "cp rename")
 H("cp", "f", "duplicate", "cp <from> <to>", "", "", "mv")
-H("rename", "f", "name move", "rename <old> <new>", "", "", "mv")
+H("rename", "f", "name move", "rename <path> <new name>\tin the same folder", "", "", "mv")
 H("touch", "f", "new", "touch <file>", "", "", "edit")
 H("tree", "f", "list folders", "tree [path]", "", "", "ls du")
 H("df", "f", "disk space free storage full flash", "", "", "", "du sd")
@@ -26,12 +26,14 @@ H("edit", "f", "editor nano vi vim write change modify",
 H("nano", "f", "editor", "nano <file>", "", "", "edit")
 H("vi", "f", "editor", "vi <file>", "", "", "edit")
 H("vim", "f", "editor", "vim <file>", "", "", "edit")
-H("grep", "f", "find text match string",
-  "grep <pattern> <file>\nls | grep <pattern>\tfrom a pipe", "", "", "find wc")
+H("grep", "f", "find text match string pattern",
+  "grep <text> <file>\nls | grep <text>\tfrom a pipe",
+  "Plain text, not a pattern: every line that contains it, with its line number.",
+  "logdump | grep error", "find wc")
 H("wc", "f", "count", "wc [-l] [-w] [-c] <file>...", "", "", "grep")
 H("head", "f", "start top", "head <file> [n]\tthe first n lines (10)", "", "", "tail cat")
 H("tail", "f", "end bottom", "tail <file> [n]\tthe last n lines (10)", "", "", "head cat")
-H("find", "f", "search locate where file", "find <name> [path]", "", "", "grep tree")
+H("find", "f", "search locate where file", "find <text> [path]\tnames that contain it", "", "", "grep tree")
 H("sort", "f", "order alphabetical", "sort <file>", "", "", "uniq")
 H("uniq", "f", "duplicate unique", "uniq <file>", "", "", "sort")
 H("hex", "f", "dump binary bytes", "hex <file> [n]\tthe first n bytes (256)", "", "", "cat")
@@ -44,7 +46,7 @@ H("put", "f", "upload send transfer",
 H("download", "f", "transfer copy storage drag drop msc",
   "download [file...]",
   "Shows the board to the computer as a USB drive. What is in /usb goes out; "
-  "what you drop on the drive comes in.", "", "put sd")
+  "what is dropped on the drive comes into /usb. A key at the prompt ends it.", "", "put sd")
 // memory
 H("meminfo", "m", "heap memory used fragmentation",
   "meminfo [-v]\t-v: the largest free blocks",
@@ -74,7 +76,7 @@ H("freeup", "m", "garbage collect reclaim free release unload",
   "using; they load again when used.", "", "meminfo apps")
 H("memfrag", "m", "fragmentation",
   "memfrag <KB>\tbreak the free heap into holes of about KB\nmemfrag off\tput it back",
-  "", "", "meminfo")
+  "A test aid: shows what the OS does when memory is free but not in one piece.", "", "meminfo")
 // system
 H("sysinfo", "s", "info status about board hardware", "", "", "", "ver fetch features")
 H("ver", "s", "release build", "", "", "", "sysinfo update features")
@@ -104,10 +106,11 @@ H("update", "s", "upgrade os release new version rollback ota",
   "update check\tis there a newer release\n"
   "update install\tfetch, verify and apply it\n"
   "update install --force\treinstall the current version\n"
-  "update install --unsigned\ttake a release list that is not signed\n"
+  "update install --unsigned\taccept an unsigned release list\n"
   "update install --variant <name>\tanother image for this board\n"
   "update from-file <path> [--yes]\tapply an image already here\n"
-  "update rollback\tgo back to the previous firmware\n"
+  "update rollback\twhat is kept to go back to\n"
+  "update rollback --now\tgo back to it\n"
   "update channel [stable|rolling|default]\tmilestones only, or every build\n"
   "update system\tthe system packages: top, fetch, settings\n"
   "update system install [name] [--unsigned]\tinstall this build's",
@@ -144,6 +147,11 @@ H("features", "s", "variant build modules add remove size",
   "sudo features add btclassic\nsudo features remove bluetooth\nsudo reboot", "update ver")
 H("tips", "s", "advice recommend suggestions todo",
   "tips\ntips dismiss <id>\ntips reset", "", "", "")
+H("iostat", "s", "io disk flash reads writes throughput busy activity",
+  "iostat\tthe last second\niostat <secs>\tagain every secs, until Ctrl+C\n"
+  "iostat -t [secs]\tand the totals since boot",
+  "How busy the flash and the SD card were over the last second, and how much was "
+  "read and written: the disk activity light. df says how full they are.", "iostat 1", "df")
 // tasks
 H("ps", "t", "processes top stalls hangs latency slow", "ps [-l]\t-l: where each was started from\nps -s [reset]\tthe longest a task held a core, and waited for one", "", "", "kill bg time")
 H("top", "t", "taskmgr task manager monitor memory usage live processes",
@@ -169,26 +177,34 @@ H("service", "t", "daemon server keep restart",
   "Long-running commands started at boot. One that stops is started again.", "", "startup bg")
 H("script", "t", "batch file commands",
   "script <file.rps>",
-  "Runs a file of shell commands, one per line. A path ending in .rps runs on its own too.",
+  "Runs a file of shell commands, one per line. A path ending in .rps runs on its own too. "
+  "Scripts also have set, if/else/end, while, capture and prompt; 'script' alone lists them.",
   "", "run startup")
 H("sleep", "t", "pause delay", "sleep <seconds>", "", "", "watch")
 H("time", "t", "benchmark measure duration slow profile", "time <command>\ntime -v <command>\tand where the time went, step by step", "", "time -v calc 1+1", "ps")
+H("tabs", "t", "multiplexer terminal screen tmux windows sessions scrollback history",
+  "tabs\tthen Ctrl+B ? lists the keys",
+  "Several shells in this terminal (the console or an SSH login), each with its own "
+  "screen, and a bar of tabs with the time, CPU, memory, free space and disk activity. "
+  "Ctrl+B c opens a tab, Ctrl+B x closes one, Alt+1..9 or Ctrl+B n and p switch, "
+  "Ctrl+B d leaves. The wheel or Ctrl+B [ scrolls back through a tab's history "
+  "(Tabs.Scrollback KB each).", "", "ps")
 // network
 H("wifi", "n", "wlan internet connect network ssid hotspot",
-  "wifi status\tconnection status\n"
+  "wifi status\tthe connection\n"
   "wifi scan\tnearby networks\n"
   "wifi connect [-s] [ssid]\tjoin one; asks for the password\n"
   "wifi autoconnect [-s]\tthe strongest saved network\n"
-  "wifi disconnect\tdrop the connection\n"
+  "wifi disconnect\n"
   "wifi list\tsaved networks\n"
   "wifi add <ssid>\tsave a network without joining\n"
   "wifi forget <ssid>\tremove a saved network\n"
   "wifi auto on|off\trejoin a saved network at boot\n"
-  "wifi on | off\tpower the radio up or down\n"
+  "wifi on | off\tthe radio\n"
   "wifi power [mode]\tpower saving: auto, off, balanced, save",
   "", "wifi scan\nwifi connect my home network", "net network radio")
 H("net", "n", "wifi ip address dhcp static gateway netmask ethernet",
-  "net status\twhat the connection looks like\n"
+  "net status\tthe connection\n"
   "net dhcp\ttake the address from the network\n"
   "net static <ip> <mask> <gw>\tset it by hand\n"
   "net dns <server> [second]\twhich resolver to use\n"
@@ -198,7 +214,8 @@ H("network", "n", "wifi offline airplane disable block",
   "network [status]\nsudo network off\tWi-Fi, Bluetooth, SSH, the USB bridge\n"
   "sudo network on\tonly at the board's USB console", "", "", "radio wifi")
 H("radio", "n", "offline rf wireless bluetooth",
-  "radio [status]\nradio off\tlock every radio, across restarts\nradio on\trelease it", "", "", "network wifi bt")
+  "radio [status]\nradio off\tlock every radio, across restarts\nradio on\trelease it",
+  "Wi-Fi and Bluetooth only. 'network off' also stops SSH and the USB bridge.", "", "network wifi bt")
 H("ping", "n", "reach test latency icmp echo connectivity", "ping <host> [count]", "", "", "nslookup net")
 H("nslookup", "n", "dns resolve lookup host", "nslookup <host>", "", "", "ping net")
 H("ntp", "n", "time internet",
@@ -222,7 +239,7 @@ H("runurl", "n", "remote install web",
 // packages
 H("pkg", "p", "package uninstall app software repo upgrade add fat build target armv8m armv6m",
   "pkg update\trefresh the package list\n"
-  "pkg search [text]\tlist or search available packages\n"
+  "pkg search [text]\twhat is available\n"
   "pkg info <name>\tdetails, and whether it verifies\n"
   "pkg install <name>\tinstall from the repository\n"
   "pkg install <path>\tinstall a file already here (.app, .wasm)\n"
@@ -239,7 +256,8 @@ H("unload", "p", "free", "unload <package>", "", "", "apps")
 H("run", "p", "execute launch start program",
   "run <app.app | script.rps> [arg]", "Loads and runs an app without installing it.", "", "pkg script")
 H("stock", "p", "builtin reinstall default", "stock list\nstock <name>", "", "", "pkg")
-H("pkgdisable", "p", "disable skip", "pkgdisable <name> | list", "", "", "pkgenable safeboot")
+H("pkgdisable", "p", "disable skip", "pkgdisable <name> | list",
+  "For a package that stops the board starting. pkgenable undoes it.", "", "pkgenable safeboot")
 H("pkgenable", "p", "enable", "pkgenable <name>", "", "", "pkgdisable")
 // users
 H("whoami", "u", "account me name login", "", "", "", "users")
@@ -291,23 +309,30 @@ H("diag", "r", "crash diagnose debug status health", "", "", "", "logdump")
 H("logdump", "r", "journal syslog errors",
   "logdump\tthe log, which survives a restart\nlogdump save <file>\nlogdump clear", "", "", "diag")
 H("mpu", "r", "sandbox fault", "mpu [reset]", "", "", "")
-H("compat", "r", "hardware capabilities support", "", "", "", "features")
+H("compat", "r", "hardware capabilities support", "compat [-q]\t-q: the quick probes", "", "", "features")
 H("inputstat", "r", "keys keyboard escape", "", "", "", "")
 H("fscheck", "r", "fsck filesystem scan bad flash",
-  "fscheck\tcheck and repair the OS layout\nfscheck --scan\tread every file, to find bad flash", "", "", "")
+  "fscheck\tcheck the OS layout\nfscheck --fix\tput back what is missing\n"
+  "fscheck --scan\tread every file, to find bad flash", "", "", "safeboot")
 H("safeboot", "r", "safe mode recovery minimal",
   "safeboot\tno services, startup commands or packages\nsudo safeboot <command>\trun it with sudo at the next start",
   "", "", "pkgdisable fscheck")
-H("regreset", "r", "reset settings defaults registry", "", "", "", "reg")
-H("factoryreset", "r", "wipe format reset everything clean", "", "", "", "regreset")
-H("failboot", "r", "bootloop", "", "", "", "safeboot")
+H("regreset", "r", "reset settings defaults registry", "sudo regreset --yes",
+  "Every setting back to its default. Accounts and files stay.", "", "reg factoryreset")
+H("factoryreset", "r", "wipe format reset everything clean", "",
+  "Removes every account, setting and package, and /home, /etc and /tmp. "
+  "The OS stays. It asks first, then for the password.", "", "regreset")
+H("failboot", "r", "bootloop ladder", "sudo failboot [n]\tas if n boots had failed (2)",
+  "Tests the recovery ladder at the next restart: 2 reaches a start with "
+  "nothing loaded, 3 puts back the saved firmware if one is kept.", "", "safeboot")
 // shell
 H("help", "h", "manual commands docs",
   "help\tthe topics\nhelp <topic>\ta topic's commands\nhelp <command>\tone command in full\n"
   "help -s <word>\tsearch; apropos <word> too\nhelp -a\tevery command",
   "", "help paging\nhelp files", "")
-H("alias", "h", "shortcut abbreviation", "alias\tlist them\nalias <name>=<command line>", "",
-  "alias ll=ls -l", "unalias")
+H("alias", "h", "shortcut abbreviation", "alias\tlist them\nalias <name>=<command line>",
+  "An alias works in every account's shell, so making one needs an admin.",
+  "alias up=update check", "unalias")
 H("unalias", "h", "shortcut", "unalias <name>", "", "", "alias")
 H("history", "h", "previous", "", "", "", "")
 H("clear", "h", "cls", "", "", "", "")
@@ -315,16 +340,3 @@ H("which", "h", "type", "which <command>", "", "", "help")
 H("echo", "h", "say text", "echo <text>", "", "", "")
 // apps
 H("fetch", "a", "screenfetch", "", "", "", "sysinfo")
-// Work in progress elsewhere, so their pages are ready when the commands land.
-H("tabs", "t", "multiplexer terminal screen tmux windows sessions scrollback history",
-  "tabs\tthen Ctrl+B ? lists the keys",
-  "Several shells in this terminal (the console or an SSH login), each with its own "
-  "screen, and a bar of tabs with the time, CPU, memory, free space and disk activity. "
-  "Ctrl+B c opens a tab, Ctrl+B x closes one, Alt+1..9 or Ctrl+B n and p switch, "
-  "Ctrl+B d leaves. The wheel or Ctrl+B [ scrolls back through a tab's history "
-  "(Tabs.Scrollback KB each).", "", "ps")
-H("iostat", "s", "io disk flash reads writes throughput busy activity",
-  "iostat\tthe last second\niostat <secs>\tagain every secs, until Ctrl+C\n"
-  "iostat -t [secs]\tand the totals since boot",
-  "How busy the flash and the SD card were over the last second, and how much was "
-  "read and written: the disk activity light. df says how full they are.", "iostat 1", "df")
