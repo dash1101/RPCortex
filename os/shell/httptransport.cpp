@@ -101,13 +101,19 @@ void http_net_set_timeout_ms(uint32_t ms) {
 
 // --- waiting ----------------------------------------------------------------
 
+// A TLS handshake's turns, taken on the waiting task's own stack (shell/tlspump.cpp;
+// not in every image, hence weak).
+extern "C" bool tls_pump_help(void) __attribute__((weak));
+
 // Yield, don't sleep. See the header comment.
-static bool wait_flag(volatile bool &flag, uint32_t ms, volatile bool *fail = nullptr) {
+static bool wait_flag(volatile bool &flag, uint32_t ms, volatile bool *fail = nullptr,
+                      bool tls = false) {
     absolute_time_t deadline = make_timeout_time_ms(ms);
     while (!flag) {
         if (fail && *fail) return false;
         if (absolute_time_diff_us(get_absolute_time(), deadline) < 0) return false;
         if (intr_check()) return false;          // Ctrl+C gets out of every wait
+        if (tls && tls_pump_help && tls_pump_help()) continue;
         // 10 ms, not 2. This waits on operations measured in SECONDS, and a
         // background task waking five hundred times a second costs the shell a
         // context switch each time — which reads as the shell being choppy for
@@ -598,8 +604,9 @@ static int lw_open_once(void *ctx, const char *host, uint16_t port, bool tls, bo
         return nomem ? HTTP_OPEN_NOMEM : -1;
     }
     bb_note_phase(tls ? "http: handshaking" : "http: connecting");
-    // The handshake happens in lwIP's callbacks; nothing is held while it does.
-    if (!wait_flag(c->connected, g_connect_ms, &c->failed) || c->gen != net_radio_gen()) {
+    // The handshake: lwIP's callbacks queue it and this task (or the 'tls' task)
+    // takes its turns (shell/tlspump.cpp); nothing is held while it does.
+    if (!wait_flag(c->connected, g_connect_ms, &c->failed, tls) || c->gen != net_radio_gen()) {
         // Distinct phases, because "still waiting" and "gave up and is tearing
         // down" are eight seconds apart and were indistinguishable: both left
         // "http: handshaking" as the last note, so a reboot during the teardown

@@ -302,15 +302,17 @@ FLAGS[blechan_test]="$SSH_FLAGS"
 TLSY_OK=0
 if [ "$MBED_OK" -eq 1 ]; then
     rm -rf "$OUT/tlsy"; mkdir -p "$OUT/tlsy/core" "$OUT/tlsy/o"
-    cp "$SDK_DIR/lib/mbedtls/library/bignum_core.c" "$OUT/tlsy/core/"
+    cp "$SDK_DIR/lib/mbedtls/library/bignum_core.c" "$SDK_DIR/lib/mbedtls/library/bignum.c" "$OUT/tlsy/core/"
     tlsy_one() {
         gcc -c -O2 -w -DRPC_HAS_SSH=1 "$MBED_CFG" -I "$SDK_DIR/lib/mbedtls/include" \
             -I "$SDK_DIR/lib/mbedtls/library" -o "$OUT/tlsy/o/$(basename "$1" .c).o" "$1"
     }
     export -f tlsy_one
     TLSY_PATCH="$PWD/../patches/mbedtls-yield.patch"
-    if (cd "$OUT/tlsy/core" && patch -s -p1 -N -t -F 0 -i "$TLSY_PATCH") >"$OUT/tlsy/gen.out" 2>&1 &&
-       { ls "$SDK_DIR"/lib/mbedtls/library/*.c | grep -v '/bignum_core\.c$'; echo "$OUT/tlsy/core/bignum_core.c"; } |
+    TLSY_DIV="$PWD/../patches/mbedtls-div-yield.patch"
+    if (cd "$OUT/tlsy/core" && patch -s -p1 -N -t -F 0 -i "$TLSY_PATCH" &&
+            patch -s -p1 -N -t -F 0 -i "$TLSY_DIV") >"$OUT/tlsy/gen.out" 2>&1 &&
+       { ls "$SDK_DIR"/lib/mbedtls/library/*.c | grep -v '/bignum\(_core\)\?\.c$'; ls "$OUT"/tlsy/core/*.c; } |
             xargs -P "$(nproc)" -I{} bash -c 'tlsy_one "$1"' _ {} 2>>"$OUT/tlsy/gen.out" &&
        ar rcs "$OUT/libmbed_plain.a" "$OUT"/tlsy/o/*.o; then
         TLSY_OK=1

@@ -18,8 +18,9 @@
 //
 // The bound is a share of the operation, since this machine is not a Pico: 3%
 // for elliptic curves, where missing the inverse's points alone puts an ECDHE at
-// 5% and missing the curve's puts it near 100%; 15% for an RSA check, whose
-// public exponent (65537) makes it 17 equal steps, and near 100% unpatched. The device figures are what count (CHANGELOG.md);
+// 5% and missing the curve's puts it near 100%; 12% for an RSA check, measured at
+// 6-7% here, 17-21% without the division's points (R^2 mod N, which every fresh
+// key pays for) and near 100% without the exponentiation's. The device figures are what count (CHANGELOG.md);
 // this is the structure that makes them possible, on any machine. Each figure
 // is the best of five runs, so that a run the host's scheduler interrupted
 // cannot fail it.
@@ -39,6 +40,7 @@
 #include "mbedtls/x509_crt.h"
 #include "mbedtls/md.h"
 #include "mbedtls/pk.h"
+#include "mbedtls/rsa.h"
 
 static int checks = 0, fails = 0;
 static void ok(bool c, const char *what) {
@@ -192,6 +194,9 @@ static void roots(void) {
         bool is_rsa = mbedtls_pk_get_type(&c->pk) == MBEDTLS_PK_RSA;
         int vr = -1;
         Run r = best5([&] {
+            // A key keeps R^2 mod N after its first check; a handshake meets every
+            // key fresh, and that division is part of the check it pays for.
+            if (is_rsa) mbedtls_mpi_free(&mbedtls_pk_rsa(c->pk)->RN);
             vr = mbedtls_pk_verify_ext(c->sig_pk, c->sig_opts, &c->pk, c->sig_md, h,
                                        mbedtls_md_get_size(md), c->sig.p, c->sig.len);
         });
@@ -203,13 +208,14 @@ static void roots(void) {
         bool seen = false;
         for (unsigned i = 0; i < nshown; i++) seen |= strcmp(shown[i], what) == 0;
         if (!seen && nshown < 16) snprintf(shown[nshown++], sizeof shown[0], "%.23s", what);
-        // RSA's public exponent is 17 bits: 17 steps of the loop, each its own piece.
-        uint64_t floor = is_rsa ? 16 : bits > 300 ? 900 : 600;
+        // RSA: one point per quotient limb of R^2 mod N (64 for RSA-2048) and one per
+        // step of the 17-bit public exponent; 19 without the division's.
+        uint64_t floor = is_rsa ? 40 : bits > 300 ? 900 : 600;
         char m[160];
         snprintf(m, sizeof m, "%s passes a yield point at least %llu times", what, (unsigned long long)floor);
         if (!seen) report(what, r);
         ok(r.points >= floor, m);
-        unsigned pct = is_rsa ? 15 : 3;
+        unsigned pct = is_rsa ? 12 : 3;
         if (!cut_fine(r, pct)) {
             report(what, r);
             snprintf(m, sizeof m, "%s never goes %u%% of its length without one", what, pct);

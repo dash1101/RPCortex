@@ -681,6 +681,11 @@ if(RPC_FEATURE_WIFI)
     rpc_swap_patched(pico_mbedtls_crypto "/library/bignum_core\\.c$"
         ${OS_ROOT}/patches/mbedtls-yield.patch ${CMAKE_BINARY_DIR}/mbedtls_core
         "an RSA signature check would hold the core in one piece")
+    # And R^2 mod N, the long division every RSA check starts with (97.6 ms in one
+    # piece for an RSA-4096 key on a Pico W).
+    rpc_swap_patched(pico_mbedtls_crypto "/library/bignum\\.c$"
+        ${OS_ROOT}/patches/mbedtls-div-yield.patch ${CMAKE_BINARY_DIR}/mbedtls_bn
+        "an RSA signature check would start with a division in one piece")
     # The yield points inside the arithmetic (shell/tlspump.cpp). Every field
     # multiplication of every curve is a call from ecp.c into bignum.c, which is
     # what makes it wrappable; os/host/tlsyield_test.cpp fails if a Mbed TLS
