@@ -584,6 +584,7 @@ class Soak:
         app = random.choice(apps)
         b = self.board
         b.ser.reset_input_buffer()
+        saved = True
         if app == "edit":
             b.type("edit /soak/note.txt\r")
             time.sleep(2)
@@ -593,13 +594,16 @@ class Soak:
             shown = devsmoke.ANSI.sub(b"", b.ser.read(65536)).decode("utf-8", "replace")
             if "saved" not in shown:
                 self.log.block("FAIL  edit: Ctrl+S did not say it saved; the screen said:", shown[-300:])
+                saved = False
             b.keys(b"\x18", 1.0)           # Ctrl+X
             b.keys(b"\x18", 1.0)           # again, should a failed save have left it unsaved
         else:
             b.type(app + "\r")
             time.sleep(random.uniform(3, 8))
             b.keys(b"q" if app == "htop" else CTRL_C, 1.0)
-        return self.back_to_prompt(app)
+        # An edit that did not save is a failed step, not only a logged one: the
+        # summary said "fullscreen 31/31" over a run where every edit failed.
+        return self.back_to_prompt(app) and saved
 
     def act_tabs(self):
         b = self.board
