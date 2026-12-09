@@ -23,7 +23,8 @@ RPCortex is an operating system for small, cheap boards: the Raspberry Pi Picos 
 the ESP32-S3. It's written in C++ and runs straight on the chip, with no Linux
 underneath. It puts a real shell, user accounts and a filesystem on a board that
 costs a few dollars, and it installs packages while it runs. On the wireless boards
-it joins Wi-Fi, speaks HTTPS and SSH, and updates itself over the air.
+it joins Wi-Fi and speaks HTTPS and SSH, and most boards update themselves over the
+air.
 
 Vela II is the second generation. It replaces
 [RPCortex v1](https://github.com/dash1101/RPCortex-OS), which ran on MicroPython.
@@ -92,7 +93,7 @@ without microSD. A board can move between them and keep its files.
 **An ESP32-S3:** download `rpcortex-v2-esp32s3.bin` from the releases page and write
 it at offset 0 with
 [RPCortex Studio](https://github.com/dash1101/rpcortex-studio)
-(`rpc flash rpcortex-v2-esp32s3.bin`, with `--port` naming the board's serial port),
+(`rpc --port <port> flash rpcortex-v2-esp32s3.bin`, naming the board's serial port),
 which saves a backup of the board's flash first. [ESP32.md](ESP32.md) covers the build and the ports.
 
 RPCortex Studio can flash a Pico too (`rpc flash`), and keeps the files on the board
@@ -120,7 +121,7 @@ A few things worth trying first:
 | `wifi scan`, then `wifi connect <name>` | Join a network; it asks for the password and remembers it. |
 | `pkg search` | What's in the package repository. |
 | `sudo pkg install greet` | Install a package; its command (`greet`) works right away. |
-| `update check` | Is there a newer release? `sudo update install` puts it on. |
+| `update check` | Is there a newer release? `sudo update install` puts it on (on a Pico W, whose filesystem is too small for an image, flash the new `.uf2` instead). |
 | `update channel` | Which releases the board follows: `stable` (finished milestones) or `rolling` (every build, betas too). `sudo update channel stable` picks one. |
 | `tabs` | Several shells in one terminal. Ctrl+B ? lists the keys. |
 
@@ -158,8 +159,10 @@ firmware if one is kept. `help recovery` lists the tools for doing it by hand.
 - **One switch for every network.** `sudo network off` stops Wi-Fi, Bluetooth, SSH
   and the computer's connection over USB, across restarts; only the board's own USB
   console can turn it back on.
-- **Updates and recovery.** `update` installs new firmware over the air, checked
-  against a signed release list, and can roll it back. A boot that keeps failing works through a recovery
+- **Updates and recovery.** `update` installs new firmware over the air (on the
+  Pico, through the computer it's plugged into), checked against a signed release
+  list, and can roll it back. The Pico W is updated by flashing a `.uf2`, and the
+  ESP32-S3 with RPCortex Studio, for now. A boot that keeps failing works through a recovery
   ladder by itself, and never deletes files that still mount.
 
 ### What each board has
@@ -173,7 +176,8 @@ firmware if one is kept. `help recovery` lists the tools for doing it by hand.
 | Wi-Fi, HTTPS and an SSH server of its own | | yes | | yes |
 | `tailnet`: on a Tailscale network | | no (too little memory) | | yes |
 | Bluetooth LE: scans, the link to RPC Studio | | yes | | yes |
-| Bluetooth Classic (`bt scan classic`) and audio (`btaudio`) | | custom image | | yes |
+| Bluetooth Classic (`bt scan classic`) | | variant image | | yes |
+| Bluetooth audio to a speaker (`btaudio`) | | custom image | | yes |
 | Add-on drivers: NFC, iButton, sub-GHz, LoRa | custom image | custom image | yes | yes |
 | `tabs` | custom image | custom image | yes | yes |
 | `driver` and `display`: one display for every program | variant image | custom image | variant image | variant image |

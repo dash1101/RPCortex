@@ -180,8 +180,9 @@ Physical presence is enough, and it is the only way.
   0x10000000; a build writes both sizes (`fw_reserve.txt`, `pkg_region.txt` in its
   build directory). The next start runs first-run setup. On an ESP32-S3 the
   filesystem is the `rpcfs` partition (os/esp32/partitions.csv: 8 MB from
-  0x800000), erased with esptool's `erase_region`. Reflashing the firmware on its
-  own keeps the files, and the accounts with them.
+  0x800000), so `esptool.py erase_region 0x800000 0x800000` is the same step there
+  (DEVICE-UNCONFIRMED: not yet run on a board). Reflashing the firmware on its own
+  keeps the files, and the accounts with them.
 
 This is deliberate. Anybody who can hold the board can reflash it with firmware of
 their own, so a password the console could not get round would protect nothing and

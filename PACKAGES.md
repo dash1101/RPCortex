@@ -720,7 +720,7 @@ on a Pico and a Pico 2 W alike; the full-screen Rust example needs about 26 KB.
   runs. At the console a Pico had room for it and 40 KB for the app.
 - **Pico 2, Pico 2 W (RP2350)**: the package runs sandboxed, and its heap is the
   arena its header asks for (`RPC_APP_HEAP_KB(72)`, below). A Pico 2 has over
-  300 KB free (`meminfo`; no app has been run on one yet). A Pico 2 W with Wi-Fi, Bluetooth, a 120 KB package in its flash slot and twenty packages ran every
+  300 KB free (`meminfo`; no app has been run on one yet). A Pico 2 W with Wi-Fi, Bluetooth, another package in its flash slot and twenty packages ran every
   example at the console, the full-screen one included, with little to spare:
   an app much bigger than those may not start there.
 - **Pico W**: not enough. Its heap is 93 KB; with nothing running, 43 KB of it was
