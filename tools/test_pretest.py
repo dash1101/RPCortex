@@ -117,6 +117,12 @@ class EspChecks(unittest.TestCase):
         self.assertFalse(self.broken("https", "[@] Saved /tmp/pretest-latest.json (2700 bytes)\n2700\n")[0], "short body")
         self.assertFalse(self.broken("https", "[!] could not connect\n")[0])
         self.assertFalse(self.broken("tls", "<html><head><title>self-signed.badssl.com</title>")[0])
+        no_net = "[!] Not connected. Use 'wifi connect <ssid>' first.\n"
+        ok, text = self.broken("tls", no_net)
+        self.assertFalse(ok)
+        self.assertNotIn("ACCEPTED", text, "no network is not an accepted certificate")
+        self.assertFalse(self.broken("dns", no_net)[0])
+        self.assertFalse(self.broken("https", no_net)[0])
         self.assertFalse(self.broken("wasm", "[!] Could not install hello\n")[0])
         self.assertFalse(self.broken("update", "[!] The release list's signature did not verify.\n")[0])
 
@@ -129,6 +135,13 @@ class EspChecks(unittest.TestCase):
         outs = dict(GOOD)
         outs["update"] = (0, "  Channel    rolling\n  Installed  v2.0.990-beta\n  Available  2.0.990\n[@] Already up to date.\n", 1.0)
         self.assertTrue(verdicts(outs)["update"][0])
+
+
+class WifiJoin(unittest.TestCase):
+    def test_a_radio_on_without_a_link_is_still_joining(self):
+        self.assertTrue(pretest.wifi_joining("  Radio  : on\n  Link   : down\n"))
+        self.assertFalse(pretest.wifi_joining("  Radio  : on\n  Link   : connected\n  Network: dash_\n"))
+        self.assertFalse(pretest.wifi_joining("  Radio  : off\n"))
 
 
 class Images(unittest.TestCase):

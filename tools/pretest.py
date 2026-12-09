@@ -246,6 +246,13 @@ def esp_checks(port, user, say):
     packages are ARM code), done with the shell's own commands. Each check's
     verdict is read from what the command printed (esp_verdicts)."""
     token = "pt{}".format(int(time.time()) % 100000)
+    # Just flashed, the board answers before it has joined its saved network: wait
+    # for the join (up to a minute) rather than fail the network checks for it.
+    for _ in range(12):
+        rc, st = rpc(port, user, "exec", "wifi status", timeout=60)
+        if not wifi_joining(st):
+            break
+        time.sleep(5)
     cmds = esp_commands(token)
     outs = {}
     for name, line in cmds:
@@ -262,6 +269,12 @@ def esp_checks(port, user, say):
         pass
     for name, ok, text in esp_verdicts(outs, token, host_len):
         say(name, ok, text)
+
+
+def wifi_joining(status):
+    """`wifi status` says the radio is on with no link yet: a saved network still
+    being joined, worth waiting for. Off, or joined, is not."""
+    return bool(re.search(r"Radio\s*:\s*on", status)) and not re.search(r"Link\s*:\s*connected", status)
 
 
 def esp_commands(token):
@@ -332,9 +345,12 @@ def esp_verdicts(outs, token, host_len=None):
         res.append(("https", False, "said: " + out.strip()[-160:]))
 
     rc, out, _ = get("tls")
-    refused = re.search(r"could not connect|certificate|refused", out, re.I) and "<html" not in out.lower()
+    # Refused for its certificate passes; a page passes nothing; anything else (no
+    # network, say) is a failure that says what it was, not "accepted".
+    accepted = "<html" in out.lower()
+    refused = not accepted and re.search(r"certificate|does not lead to a root|verif", out, re.I)
     res.append(("tls", bool(refused), "self-signed.badssl.com refused, as it must be" if refused
-                else "self-signed.badssl.com was ACCEPTED: " + out.strip()[-120:]))
+                else ("self-signed.badssl.com was ACCEPTED: " if accepted else "said: ") + out.strip()[-120:]))
 
     rc, out, _ = get("wasm")
     ok = "Hello from WebAssembly" in out
