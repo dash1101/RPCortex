@@ -125,7 +125,10 @@ for arg in "$@"; do
     if [ -f "$dir/sdkconfig" ] && [ os/esp32/sdkconfig.defaults -nt "$dir/sdkconfig" ]; then
         rm -f "$dir/sdkconfig"
     fi
-    idf build || { tail -40 "$dir/build.log" >&2; exit 1; }
+    # reconfigure: the version, build number and commit are read when CMake
+    # configures, and an existing build directory was otherwise not configured
+    # again after a commit, so the image carried the last build's version.
+    idf reconfigure build || { tail -40 "$dir/build.log" >&2; exit 1; }
     idf merge-bin -o "$PWD/out/$name.factory.bin" || { tail -20 "$dir/build.log" >&2; exit 1; }
     cp "$dir/rpcortex_v2.bin" "out/$name.bin"
     app=$(stat -c%s "out/$name.bin")
