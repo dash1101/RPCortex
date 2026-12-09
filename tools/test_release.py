@@ -454,7 +454,7 @@ class PretestRecord(unittest.TestCase):
         for p in ("tools/features.py", "tools/pkgbuild.py", "tools/fatapp.py", "build.sh", "os/CMakeLists.txt"):
             self.assertFalse(r.not_in_image(p), p)
         for p in ("tools/check.py", "tools/test_check.py", "docs/FEATURES.md", "README.md", "releases/x.bin",
-                  "check", "os/host/run_all.sh"):
+                  "check", "os/host/run_all.sh", "LICENSE", "emu/run-tests.sh", "tools/size-guard.py"):
             self.assertTrue(r.not_in_image(p), p)
 
 

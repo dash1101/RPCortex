@@ -950,25 +950,30 @@ def cmd_cut(a):
 # no build runs.
 # Anything else is taken to reach an image.
 HOST_ONLY_TOOLS = ("release.py", "pretest.py", "soak.py", "boards.py", "check.py", "worktree.sh",
-                   "devsmoke.py", "benchmark.py", "bench.py", "heaptrace.py", "putfile.py", "rpc-push.sh")
+                   "devsmoke.py", "benchmark.py", "bench.py", "heaptrace.py", "putfile.py", "rpc-push.sh",
+                   "size-guard.py", "size-report.py", "size-baseline.json")
 
 
 def not_in_image(path):
-    if path.startswith(("releases/", "docs/", ".github/", "os/host/")) or path.endswith(".md") or path == "check":
+    if path.startswith(("releases/", "docs/", ".github/", "os/host/", "emu/")) or path.endswith(".md") \
+            or path in ("check", "LICENSE"):
         return True
     d, _, f = path.rpartition("/")
     return d == "tools" and (f in HOST_ONLY_TOOLS or (f.startswith("test_") and f.endswith(".py")))
 
 
-def commit_of_build(build, head_build):
-    """The commit whose count is `build`, walking back along the first parent; None if none is."""
-    back = int(head_build) - int(build)
-    if back < 0:
-        return None
+def commit_of_build(build, head_build=None):
+    """The commit this branch was at when its count was `build`; None if there is none.
+    With merges the count is not the distance back, so the first-parent line is
+    walked, each commit's count read, until it reaches `build`."""
+    build = int(build)
     try:
-        sha = out(["git", "rev-parse", "HEAD~%d" % back])
-        if out(["git", "rev-list", "--count", sha]) == str(build):
-            return sha
+        for sha in out(["git", "rev-list", "--first-parent", "--max-count=500", "HEAD"]).split():
+            n = int(out(["git", "rev-list", "--count", sha]))
+            if n == build:
+                return sha
+            if n < build:
+                return None
     except subprocess.CalledProcessError:
         pass
     return None
