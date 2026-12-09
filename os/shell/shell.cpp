@@ -1160,11 +1160,18 @@ static int run_segment(char *seg) {
 
         if (capturing) {
             uint32_t n = out_capture_end();
-            if (out_capture_overflowed())
-                out_warn("Output truncated at %u bytes.", (unsigned)(pipe_cap - 1));
+            bool truncated = out_capture_overflowed();
             if (last && outfile) {
-                if (!redirect_write(outfile, append, sudo_stage, buf_a, n)) status = 1;
+                // The head of the output still goes to the file, but the line
+                // fails, so nothing chained after it with && runs on a file
+                // that is not what it looks like (core/cmdline.h).
+                bool wrote = redirect_write(outfile, append, sudo_stage, buf_a, n);
+                if (truncated && wrote)
+                    out_err("Output truncated at %u bytes: %s holds only that much of it.",
+                            (unsigned)n, outfile);
+                status = cmdline_redirect_status(status, truncated, wrote);
             } else {
+                if (truncated) out_warn("Output truncated at %u bytes.", (unsigned)(pipe_cap - 1));
                 // Hand this stage's output to the next as its input. The buffers
                 // swap rather than copy: the next stage captures into the other
                 // one while reading from this.

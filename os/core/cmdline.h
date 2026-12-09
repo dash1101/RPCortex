@@ -54,4 +54,11 @@ char *cmdline_split_redirect(char *seg, bool *append);
 // kept the first 2 KB. A pipeline holds two of these at once.
 uint32_t cmdline_pipe_capacity(uint32_t largest_free);
 
+// The status of `cmd > file` (or `>>`): the command's own, unless the file was
+// not written, or the output did not fit the capture and the file holds only
+// its head. Then 1, so `a > f && rm a` stops and a script or a computer running
+// the line sees a failure. It used to be the command's status with a warning,
+// and `cat a b > c && rm a b` deleted the only whole copy.
+int cmdline_redirect_status(int cmd_status, bool truncated, bool wrote);
+
 #endif  // RPC_CMDLINE_H

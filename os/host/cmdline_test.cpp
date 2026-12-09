@@ -336,7 +336,29 @@ static void t_pipe_capacity() {
         }
 }
 
+// A redirect that kept only the head of the output is a failure, so whatever is
+// chained after it with && does not run: `cat a b > c && rm a b` lost data.
+static void t_redirect_status() {
+    ck(cmdline_redirect_status(0, false, true) == 0, "a whole redirect keeps the command's status");
+    ck(cmdline_redirect_status(2, false, true) == 2, "and a failing command's");
+    ck(cmdline_redirect_status(0, true, true) != 0, "output cut at the capture's size fails the line");
+    ck(cmdline_redirect_status(0, false, false) != 0, "a file that could not be written fails it");
+    ck(cmdline_redirect_status(0, true, false) != 0, "and both");
+    // And the shell uses it: read from its own source, as perms_test does.
+    FILE *f = fopen("../shell/shell.cpp", "r");
+    ck(f != nullptr, "shell.cpp is there to read");
+    bool used = false;
+    if (f) {
+        char line[512];
+        while (fgets(line, sizeof(line), f))
+            if (strstr(line, "status = cmdline_redirect_status(status, truncated, wrote)")) used = true;
+        fclose(f);
+    }
+    ck(used, "run_segment sets a redirect's status with cmdline_redirect_status");
+}
+
 int main(void) {
+    t_redirect_status();
     t_pipe_capacity();
     t_args();
     t_connectors();
