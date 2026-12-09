@@ -364,8 +364,9 @@ honest (anything the host build needs a stub for is platform code).
      from-file`; an image built to restart before the end of its boot
      (`RPC_TEST_BOOTLOOP`) rolled back by itself; `update check` against the
      published list, which says "No release listed for this board (esp32s3)"
-     until a release lists it. DEVICE-UNCONFIRMED: an install from the
-     published list (none lists the board yet) and `update rollback --now`.
+     until a release lists it; `sudo update rollback --now`, from `ota_1` to
+     `ota_0` and its report at the next boot. DEVICE-UNCONFIRMED: an install
+     from the published list (none lists the board yet).
    - **pretest**: `tools/pretest.py --port <by-id path> [--flash]` flashes
      the factory image through esptool and, in place of the native selftest
      package, runs the same checks as shell commands over the link (memory,

@@ -175,7 +175,7 @@ firmware if one is kept. `help recovery` lists the tools for doing it by hand.
 | Shell, accounts, sudo, packages, scripts, jobs | yes | yes | yes | yes | yes (WebAssembly packages only) |
 | RPC Studio over USB, and the network bridge | yes | yes | yes | yes | RPC Studio; no bridge yet |
 | SSH to it through the computer it's plugged into (`rpc gateway`) | yes | yes | yes | yes | not tried yet |
-| microSD (`sd`), swap (`swap`), `network off` | yes | yes | yes | yes | swap |
+| microSD (`sd`), swap (`swap`), `network off` | yes | yes | yes | yes | swap, `network off` |
 | Wi-Fi, HTTPS and an SSH server of its own | | yes | | yes | yes |
 | `tailnet`: on a Tailscale network | | no (too little memory) | | yes | no (not built for it) |
 | Bluetooth LE: scans, the link to RPC Studio | | yes | | yes | not yet |
