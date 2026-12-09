@@ -34,7 +34,8 @@ HOST_BAD = """Host tests:
 class Choosing(unittest.TestCase):
     def test_everything_is_every_release_image_and_the_esp32(self):
         got = C.choose([], False, True)
-        self.assertEqual(got[:-1], release.targets())
+        self.assertEqual(sorted(got), sorted(release.targets()))      # each once: it is a release board
+        self.assertEqual(got.count(("esp32s3", "")), 1)
         self.assertEqual(got[-1], ("esp32s3", ""))
         self.assertNotIn(("esp32s3", ""), C.choose([], False, False))
 

@@ -66,7 +66,7 @@ def parse_name(name):
     for b, v in release.targets():
         if name == name_of(b, v):
             return (b, v)
-    known = [name_of(b, v) for b, v in release.targets()] + [ESP]
+    known = list(dict.fromkeys([name_of(b, v) for b, v in release.targets()] + [ESP]))
     raise SystemExit("no image called %s; these are: %s" % (name, ", ".join(known)))
 
 
@@ -82,7 +82,10 @@ def choose(boards, quick, esp32):
         return list(dict.fromkeys(out))
     if quick:
         return [(FLOOR_BOARD, "")]
-    return release.targets() + ([(ESP, "")] if esp32 else [])
+    # The ESP32-S3 is one of the release's boards (release.BOARDS), so it is in
+    # targets() already; --no-esp32 takes it out.
+    picos = [(b, v) for b, v in release.targets() if b != ESP]
+    return picos + ([(ESP, "")] if esp32 else [])
 
 
 def build_args(board, variant):
