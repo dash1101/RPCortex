@@ -1,0 +1,3 @@
+#!/bin/sh
+# Is this build good? Every image, the host suites, the room left: tools/check.py --help.
+exec python3 "$(dirname "$0")/tools/check.py" "$@"

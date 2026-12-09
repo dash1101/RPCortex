@@ -272,7 +272,9 @@ for board in "${BOARDS[@]}"; do
             -DRPC_CONSOLE_UART="$CONSOLE_UART" -DRPC_TEST_MANIFEST_URL="${RPC_TEST_MANIFEST_URL:-}" \
               ${BUILDTYPE:+-DCMAKE_BUILD_TYPE="$BUILDTYPE"} >/dev/null
     fi
-    cmake --build "$dir" -j"$(nproc)" >/dev/null
+    # RPC_BUILD_JOBS: tools/check.py builds several images at once and shares the
+    # machine out between them.
+    cmake --build "$dir" -j"${RPC_BUILD_JOBS:-$(nproc)}" >/dev/null
     cp "$dir/rpcortex_v2.uf2" "out/$name.uf2"
     size=$(stat -c%s "out/$name.uf2")
     printf '    out/%s.uf2  (%s KB)\n' "$name" "$((size / 1024))"
