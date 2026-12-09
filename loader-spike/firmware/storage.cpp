@@ -1124,7 +1124,31 @@ uint32_t storage_stage_file_ex(const char *path, const uint8_t *prefix, uint32_t
         // through a copy that takes longer than its timeout.
         if (cb) cb(ctx, done, total);
     }
-    if (ok && last_first) ok = fill(0) && put(0);
+    // The first sector, last, and inside it the page that holds a block's start
+    // marker last of all. The chip programs a page at a time, and the boot ROM
+    // starts a partition from the block in its first 4 KB (at offset 312 in this
+    // firmware, the second page): programmed in order, a cut after that page and
+    // before the rest of the sector left a partition the ROM would start with
+    // most of its first sector blank. Now the block appears only once every
+    // other byte is there. powercut_test tears the program at each page.
+    // DEVICE-UNCONFIRMED: what the boot ROM makes of a half-programmed page is
+    // the datasheet's account (RP2350 5.9.5), not something seen on a board.
+    if (ok && last_first) {
+        ok = fill(0);
+        EraseArgs ea{stage, FLASH_SECTOR_SIZE};
+        if (ok) ok = guarded_erase(&ea) == 0;
+        for (int marked = 0; marked < 2 && ok; marked++) {
+            for (uint32_t p = 0; p < FLASH_SECTOR_SIZE && ok; p += FLASH_PAGE_SIZE) {
+                bool has = false;
+                for (uint32_t i = p; i < p + FLASH_PAGE_SIZE; i += 4)
+                    if (buf[i] == 0xd3 && buf[i + 1] == 0xde && buf[i + 2] == 0xff && buf[i + 3] == 0xff)
+                        has = true;
+                if (has != (marked == 1)) continue;
+                ProgArgs pa{stage + p, buf + p, FLASH_PAGE_SIZE};
+                ok = guarded_prog(&pa) == 0;
+            }
+        }
+    }
 
     free(buf);
     lfs_file_close(&g_lfs, &f);
