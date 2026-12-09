@@ -147,8 +147,12 @@ static void px_close(void *c) {
 // filled with 0xA5, the device's stack fill, so a field read before it is set
 // shows up as garbage instead of zero.
 static uint32_t g_held, g_held_at_open, g_refuse_left, g_rooms;
+static uint32_t g_biggest, g_allocs, g_refuse_nth;   // the largest block; count; refuse the nth
 static void *cnt_alloc(size_t n) {
+    g_allocs++;
+    if (g_refuse_nth && g_allocs == g_refuse_nth) return nullptr;
     if (g_refuse_left) { g_refuse_left--; return nullptr; }
+    if (n > g_biggest) g_biggest = (uint32_t)n;
     uint32_t *p = (uint32_t *)malloc(n + 8);
     if (!p) return nullptr;
     p[0] = (uint32_t)n;
@@ -703,6 +707,34 @@ int main(void) {
         ok(!good && r.error == FETCH_ERR_CONNECT && r.status == 0,
            "memory: a failed open reports status 0");
         ok(g_held == 0, "memory: nothing held after a failed open");
+
+        // No block of 2 KB or more. The heap (core/rheap) serves those from the
+        // top in one piece and smaller ones from wherever they fit; on a Pico W
+        // with an SSH session open, the TLS connection left 28 KB in one piece
+        // and the request's 4 KB in one block was then not to be had.
+        {
+            Fake f5{}; f5.responses[0] = "HTTP/1.1 302 Found\r\nLocation: /y\r\nContent-Length: 0\r\n\r\n";
+            f5.responses[1] = R200; f5.count = 2;
+            HttpTransport t5 = fake_transport(&f5);
+            Buf b5{}; b5.refuse_after = -1;
+            g_held = 0; g_rooms = 0; g_biggest = 0; g_allocs = 0;
+            good = http_fetch(&t5, "http://example.com/x", sink, &b5, nullptr, &r);
+            ok(good && b5.n == 11 && r.redirects == 1, "memory: a redirect through the counting allocator works");
+            ok(g_biggest > 0 && g_biggest < 2048, "memory: every block a fetch takes is under 2 KB");
+            ok(g_held == 0, "memory: everything is given back after a redirect");
+        }
+        // Each piece refused in turn, room or none: a memory error, status 0
+        // (the parser never started), nothing held.
+        for (uint32_t nth = 2; nth <= 3; nth++) {
+            Fake f6{}; f6.responses[0] = R200; f6.count = 1;
+            HttpTransport t6 = fake_transport(&f6);
+            Buf b6{}; b6.refuse_after = -1;
+            g_held = 0; g_rooms = 5; g_allocs = 0; g_refuse_nth = nth;
+            good = http_fetch(&t6, "http://example.com/x", sink, &b6, nullptr, &r);
+            ok(!good && r.error == FETCH_ERR_MEMORY && r.status == 0 && g_held == 0,
+               "memory: a piece of the request refused after the open is a memory error, status 0, nothing held");
+            g_refuse_nth = 0;
+        }
 
         http_fetch_set_memory(nullptr, nullptr, nullptr);
     }
