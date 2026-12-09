@@ -5,6 +5,9 @@
     tools/release.py notes                the release notes as GitHub will show them
     tools/release.py cut                  dry run: every step is printed, nothing changes
     tools/release.py cut --publish        build, write, commit, tag, push, create the release
+    tools/release.py criteria             RELEASING.md's v2.0 stable list, with what can be
+                                          checked by a program checked (out/check.json from
+                                          ./check, releases/boards.json, the notes)
     tools/release.py label beta|rc|final  how finished the next release is: v2.0.640-beta, v2.0.702-rc, v2.0.731
     tools/release.py bump minor           v2.0 -> v2.1     (edits os/kernel/kernel.h)
     tools/release.py bump major "Name"    v2.1 -> v3.0     (new codename)
@@ -591,18 +594,31 @@ def cmd_cut(a):
     if any(r["display"] == display(v, build) for r in hist0["releases"]):
         raise SystemExit("%s is already in releases.json; commit something first" % display(v, build))
 
-    # 1. images
+    # 0. every board ran this build's pretest (releases/boards.json, tools/boards.py
+    # pretest --all --record). A dry run says what is missing; --publish stops on it.
+    missing = pretest_record(build)
+    if missing:
+        if not dry:
+            raise SystemExit("not ready: the pretest record does not match build %s:\n  %s\n"
+                             "Flash and pretest every board (tools/boards.py pretest --all --flash --record), "
+                             "commit releases/boards.json, then cut." % (build, "\n  ".join(missing)))
+        print("  would REFUSE --publish: the pretest record does not match build %s:\n    %s" %
+              (build, "\n    ".join(missing)))
+    else:
+        plan("pretest record: every board passed on build %s, or on a build whose source the images share" % build, dry)
+
+    # 1. images, through the same code as ./check: every image a release publishes,
+    # several at once, then the host suites once (they prove the source, which is
+    # the same for every image).
     if a.skip_build:
         plan("use the images already in out/ (they must be for build %s)" % build, dry)
     else:
-        # The host suites prove the source, which is the same for every image: they
-        # run with the first build only. Each run is about four minutes; once per
-        # image they were most of a release's build time.
-        for i, (b, var) in enumerate(targets()):
-            cmd = ["./build.sh", b] + (VARIANTS[b][var] if var else [])
-            plan("%s   (image checks%s)" % (" ".join(cmd), " and the host suites" if i == 0 else ""), dry)
-            if not dry:
-                sh(cmd, env=dict(os.environ, **({} if i == 0 else {"RPC_SKIP_HOST_SUITES": "1"})))
+        plan("tools/check.py --no-esp32: the %d images (%s), the host suites, the room table" % (
+            len(targets()), ", ".join(image_stem(b, v)[len("rpcortex-v2-"):] for b, v in targets())), dry)
+        if not dry:
+            import check
+            if not check.check(targets(), host=True, jobs=a.jobs):
+                raise SystemExit("the check failed (above); nothing was published")
 
     # 2. the images must be this version and build
     want = comparable(v, build).encode()
@@ -819,6 +835,141 @@ def cmd_cut(a):
         print("kernel.h is now %s" % display(nxt))
 
 
+# --- the pretest record and the stable criteria ---------------------------------
+
+# What may change between the build the boards were pretested on and the build that
+# is cut without the images being different: releases/ (the record itself, and the
+# files an earlier cut wrote), documents, CI, and the host tools no build runs.
+# Anything else is taken to reach an image.
+HOST_ONLY_TOOLS = ("release.py", "pretest.py", "soak.py", "boards.py", "check.py", "worktree.sh",
+                   "devsmoke.py", "benchmark.py", "bench.py", "heaptrace.py", "putfile.py", "rpc-push.sh")
+
+
+def not_in_image(path):
+    if path.startswith(("releases/", "docs/", ".github/")) or path.endswith(".md"):
+        return True
+    d, _, f = path.rpartition("/")
+    return d == "tools" and (f in HOST_ONLY_TOOLS or (f.startswith("test_") and f.endswith(".py")))
+
+
+def commit_of_build(build, head_build):
+    """The commit whose count is `build`, walking back along the first parent; None if none is."""
+    back = int(head_build) - int(build)
+    if back < 0:
+        return None
+    try:
+        sha = out(["git", "rev-parse", "HEAD~%d" % back])
+        if out(["git", "rev-list", "--count", sha]) == str(build):
+            return sha
+    except subprocess.CalledProcessError:
+        pass
+    return None
+
+
+def pretest_record(build, boards=None, changed=None):
+    """Why releases/boards.json does not show every board passing pretest on `build`:
+    [] when it does. A board verified on an earlier build counts when everything
+    changed since then is outside the images (the record's own commit, notes, docs).
+    `changed(vbuild)` gives the paths changed since a build (git, by default)."""
+    boards = boards if boards is not None else load_json(os.path.join(RELEASES, "boards.json"), {"boards": []})
+    if changed is None:
+        def changed(vb):
+            sha = commit_of_build(vb, build)
+            if not sha:
+                return None
+            return [p for p in out(["git", "diff", "--name-only", sha, "HEAD"]).splitlines() if p]
+    by_id = {b["id"]: b for b in boards.get("boards", [])}
+    problems = []
+    for name in BOARDS:
+        b = by_id.get(name)
+        vb = (b or {}).get("verified_build")
+        if not b or b.get("status") != "verified" or not vb:
+            problems.append("%s: not verified in releases/boards.json" % name)
+            continue
+        if int(vb) == int(build):
+            continue
+        if int(vb) > int(build):
+            problems.append("%s: verified on build %s, later than this one (%s)" % (name, vb, build))
+            continue
+        paths = changed(int(vb))
+        if paths is None:
+            problems.append("%s: verified on build %s, and that build's commit is not on this branch" % (name, vb))
+            continue
+        inside = [p for p in paths if not not_in_image(p)]
+        if inside:
+            problems.append("%s: verified on build %s; since then %s changed" % (
+                name, vb, ", ".join(inside[:3]) + (" and %d more" % (len(inside) - 3) if len(inside) > 3 else "")))
+    return problems
+
+
+RELEASING = os.path.join(ROOT, "RELEASING.md")
+
+
+def criteria_rows(text):
+    """The rows of RELEASING.md's "Before v2.0 goes stable" table: (number, what, how, status)."""
+    m = re.search(r"^## Before v2\.0 goes stable\s*\n(.*?)(?=^## )", text, re.S | re.M)
+    if not m:
+        raise SystemExit("RELEASING.md has no 'Before v2.0 goes stable' section")
+    rows = []
+    for line in m.group(1).splitlines():
+        cells = line.split("|")
+        if len(cells) >= 6 and cells[1].strip().isdigit():
+            rows.append((int(cells[1].strip()), cells[2].strip(), cells[3].strip(), "|".join(cells[4:-1]).strip()))
+    return rows
+
+
+def machine_checks(build, record, notes, boards=None, changed=None):
+    """{criterion number: (passed, what was seen)} for the ones a program can check."""
+    res = {}
+    commit = out(["git", "rev-parse", "HEAD"]) if record is not None else None
+    fresh = record and record.get("commit") == commit and not record.get("dirty")
+    why_stale = ("no ./check record" if not record else
+                 "the ./check record is for %s, not this commit" % record.get("commit", "?")[:8]
+                 if record.get("commit") != commit else "the ./check record is from a tree with changes")
+    h = (record or {}).get("host") if fresh else None
+    if not h:
+        res[1] = (False, why_stale if not fresh else "no host-suite run recorded for this commit (./check)")
+    else:
+        res[1] = (bool(h.get("ok")), "%d passed, %d failed, %d skipped%s on this commit (one run; the item asks "
+                  "for three)" % (h.get("passed", 0), h.get("failed", 0), h.get("skipped", 0),
+                                 ", not run: " + " ".join(h["not_run"]) if h.get("not_run") else ""))
+    if not fresh:
+        res[2] = (False, why_stale)
+    else:
+        imgs = record.get("images", {})
+        want = [image_stem(b, v)[len("rpcortex-v2-"):] for b, v in targets()]
+        missing = [n for n in want if n not in imgs]
+        bad = [n for n in want if n in imgs and not imgs[n].get("ok")]
+        room = ", ".join("%s %s KB" % (n, imgs[n]["left_kb"]) for n in want if "left_kb" in imgs.get(n, {}))
+        if missing:
+            res[2] = (False, "not built on this commit: %s (./check)" % ", ".join(missing))
+        else:
+            res[2] = (not bad, ("FAILED: %s; " % ", ".join(bad) if bad else "") + "left: " + room)
+    missing = pretest_record(build, boards, changed)
+    res[3] = (not missing, "every board on build %s" % build if not missing else "; ".join(missing))
+    res[10] = (bool(notes.get("issues")), "%d Known issues lines under Unreleased" % len(notes.get("issues", []))
+               if notes.get("issues") else "Unreleased has no Known issues lines")
+    return res
+
+
+def cmd_criteria(_a):
+    import check
+    build = build_number()
+    rows = criteria_rows(open(RELEASING).read())
+    got = machine_checks(build, check.load_record(), parse_unreleased(open(CHANGELOG).read()))
+    print("RELEASING.md, Before v2.0 goes stable: build %s\n" % build)
+    for n, what, how, status in rows:
+        what = re.sub(r"\s+", " ", what)
+        if n in got:
+            ok, seen = got[n]
+            print("  [%s] %2d  %s\n          %s" % ("x" if ok else "!", n, what, seen))
+        else:
+            print("  [ ] %2d  %s\n          by hand: %s" % (n, what, how))
+    passed = all(ok for ok, _ in got.values())
+    print("\n[x] checked and holds   [!] checked and does not   [ ] by hand (RELEASING.md says how)")
+    return 0 if passed else 1
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0],
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -828,7 +979,10 @@ def main():
     c = sub.add_parser("cut")
     c.add_argument("--publish", action="store_true", help="really do it (default: a dry run)")
     c.add_argument("--skip-build", action="store_true", help="use the images already in out/")
+    c.add_argument("--jobs", type=int, default=3, help="images built at once (default 3)")
     c.set_defaults(fn=cmd_cut)
+    sub.add_parser("criteria", help="RELEASING.md's stable criteria, with the checkable ones checked"
+                   ).set_defaults(fn=cmd_criteria)
     b = sub.add_parser("bump")
     b.add_argument("what", choices=("minor", "major"))
     b.add_argument("name", nargs="?", help="the codename, for a new major")
@@ -838,7 +992,7 @@ def main():
     lb.add_argument("what", choices=("beta", "rc", "final"))
     lb.set_defaults(fn=cmd_label)
     a = ap.parse_args()
-    a.fn(a)
+    sys.exit(a.fn(a) or 0)
 
 
 if __name__ == "__main__":

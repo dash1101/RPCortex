@@ -361,5 +361,55 @@ class ReleaseAssets(unittest.TestCase):
             z = zipfile.ZipFile(os.path.join(d, "rpcortex-v9-system-packages.zip"))
             self.assertEqual(sorted(z.namelist()), ["x-fetch.app", "x-top.app"])
 
+
+def _boards(**builds):
+    return {"boards": [{"id": b, "status": "verified", "verified_build": n} for b, n in builds.items()]}
+
+
+class PretestRecord(unittest.TestCase):
+    ALL = dict(pico2_w=975, pico_w=975, pico2=975, pico=975)
+
+    def test_every_board_on_this_build_passes(self):
+        self.assertEqual(r.pretest_record(975, _boards(**self.ALL), lambda vb: self.fail("no diff needed")), [])
+
+    def test_a_missing_or_unverified_board_is_named(self):
+        b = dict(self.ALL)
+        del b["pico"]
+        got = r.pretest_record(975, _boards(**b), lambda vb: [])
+        self.assertEqual(len(got), 1)
+        self.assertIn("pico:", got[0])
+
+    def test_an_earlier_build_counts_when_only_notes_and_the_record_changed(self):
+        b = dict(self.ALL, pico=973)
+        self.assertEqual(r.pretest_record(975, _boards(**b), lambda vb: [
+            "releases/boards.json", "CHANGELOG.md", "releases/latest.json", "tools/release.py",
+            "tools/test_boards.py", ".github/workflows/ci.yml"]), [])
+
+    def test_an_earlier_build_does_not_count_when_the_source_changed(self):
+        b = dict(self.ALL, pico=973)
+        got = r.pretest_record(975, _boards(**b), lambda vb: ["releases/boards.json", "os/shell/net.cpp",
+                                                               "tools/features.py"])
+        self.assertEqual(len(got), 1)
+        self.assertIn("os/shell/net.cpp, tools/features.py", got[0])
+
+    def test_a_build_not_on_this_branch_or_a_later_one_does_not_count(self):
+        self.assertTrue(r.pretest_record(975, _boards(**dict(self.ALL, pico=970)), lambda vb: None))
+        self.assertTrue(r.pretest_record(975, _boards(**dict(self.ALL, pico=976)), lambda vb: []))
+
+    def test_the_tools_a_build_runs_are_inside_the_image(self):
+        for p in ("tools/features.py", "tools/pkgbuild.py", "tools/fatapp.py", "build.sh", "os/CMakeLists.txt"):
+            self.assertFalse(r.not_in_image(p), p)
+        for p in ("tools/check.py", "tools/test_check.py", "docs/FEATURES.md", "README.md", "releases/x.bin"):
+            self.assertTrue(r.not_in_image(p), p)
+
+
+class Criteria(unittest.TestCase):
+    def test_the_stable_table_is_read_from_releasing_md(self):
+        rows = r.criteria_rows(open(r.RELEASING).read())
+        self.assertEqual([n for n, *_ in rows], list(range(1, len(rows) + 1)))
+        self.assertGreaterEqual(len(rows), 10)
+        self.assertIn("host suites", rows[0][1])
+
+
 if __name__ == "__main__":
     unittest.main()
