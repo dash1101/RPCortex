@@ -9,6 +9,14 @@
     tools/pretest.py --flash              first put this build's image on each board:
                                           out/rpcortex-v2-<board>.uf2, picked by what
                                           the board says it is (./build.sh first)
+    tools/pretest.py --wifi-off           on a Pico W, turn the radio off for the checks,
+                                          so HTTPS goes through the bridge (selftest and
+                                          a TLS session do not fit its heap together),
+                                          and bring it back afterwards
+    tools/pretest.py --json r.json        also write the results as JSON
+
+tools/boards.py pretest --all runs this on every attached board with the right
+account, password and options for each (TESTING.md).
 
 For each board it:
 
@@ -108,8 +116,9 @@ def flash(port, user):
     return None
 
 
-def one_board(port, user, out_dir):
+def one_board(port, user, out_dir, wifi_off=False, results=None):
     lines, failed = [], 0
+    checks = []
 
     def say(name, ok, text):
         nonlocal failed
@@ -118,6 +127,7 @@ def one_board(port, user, out_dir):
             failed += 1
         line = "  {:<10} {}  {}".format(name, word, text)
         lines.append(line)
+        checks.append({"name": name, "result": word, "text": text})
         print(line)
 
     rc, info = rpc(port, user, "exec", "sysinfo ; update rollback")
@@ -131,7 +141,41 @@ def one_board(port, user, out_dir):
     head = "{} on {} ({}{})".format(version, board, port, ", " + part.group(1) if part else "")
     print(head)
     lines.append(head)
+    if results is not None:
+        results.update(version=version, board=board, port=port, checks=checks)
 
+    # A Pico W's radio off, so the HTTPS checks go through the bridge. Only ever
+    # on a board that SAYS it is a Pico W: on another W board this would take it
+    # off its network, and whoever was reaching it over Wi-Fi with it.
+    radio_was_on = False
+    if wifi_off and board == "pico_w":
+        rc, st = rpc(port, user, "exec", "wifi status", timeout=60)
+        radio_was_on = bool(re.search(r"Radio\s*:\s*on", st))
+        if radio_was_on:
+            rc, out = rpc(port, user, "exec", "wifi off", timeout=60)
+            print("  (radio off for the checks: {})".format("done" if rc == 0 else out.strip()[-80:]))
+    elif wifi_off:
+        print("  (--wifi-off is for a Pico W; this is a {}, left as it is)".format(board))
+    try:
+        _checks(port, user, board, say)
+    finally:
+        if radio_was_on:
+            rc, out = rpc(port, user, "exec", "wifi autoconnect", timeout=120)
+            print("  (radio back on: {})".format("rejoined" if rc == 0 else out.strip()[-80:]))
+    failed = sum(1 for c in checks if c["result"] == "FAIL")
+
+    if out_dir:
+        os.makedirs(out_dir, exist_ok=True)
+        name = os.path.join(out_dir, "{}-{}.md".format(version, board))
+        with open(name, "w") as f:
+            f.write("# pretest {}\n\n{}\n\n```\n{}\n```\n".format(
+                datetime.datetime.now().strftime("%Y-%m-%d %H:%M"), head, "\n".join(lines[1:])))
+        print("  written to " + name)
+    return failed, lines
+
+
+def _checks(port, user, board, say):
+    """selftest and the link, each reported through say()."""
     # selftest: this build's, else the repository's.
     app = os.path.join(ROOT, "os", "build_" + board, "apps", "selftest.app")
     if os.path.exists(app):
@@ -174,15 +218,6 @@ def one_board(port, user, out_dir):
             kb / t_put if t_put else 0, kb / t_get if t_get else 0,
             "identical both ways" if same else "DIFFERED"))
 
-    if out_dir:
-        os.makedirs(out_dir, exist_ok=True)
-        name = os.path.join(out_dir, "{}-{}.md".format(version, board))
-        with open(name, "w") as f:
-            f.write("# pretest {}\n\n{}\n\n```\n{}\n```\n".format(
-                datetime.datetime.now().strftime("%Y-%m-%d %H:%M"), head, "\n".join(lines[1:])))
-        print("  written to " + name)
-    return failed, lines
-
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
@@ -191,6 +226,9 @@ def main():
     ap.add_argument("--out", help="folder to write a report per board into")
     ap.add_argument("--flash", action="store_true",
                     help="put this build's image on each board first (out/rpcortex-v2-<board>.uf2)")
+    ap.add_argument("--wifi-off", action="store_true",
+                    help="on a Pico W, the radio off for the checks (HTTPS through the bridge)")
+    ap.add_argument("--json", help="write the results here as JSON")
     a = ap.parse_args()
     ports = boards(a.port)
     if not ports:
@@ -204,10 +242,18 @@ def main():
         ports = flashed
         print()
     total = 0
+    report = []
     for p in ports:
-        failed, _ = one_board(p, a.user, a.out)
+        res = {"port": p}
+        failed, _ = one_board(p, a.user, a.out, a.wifi_off, res)
+        res["failed"] = failed if res.get("checks") is not None else None
+        report.append(res)
         total += failed
         print()
+    if a.json:
+        import json
+        with open(a.json, "w") as f:
+            json.dump(report, f, indent=2)
     print("pretest: {} board(s), {}".format(len(ports), "all passed" if not total else "{} FAILED".format(total)))
     return 1 if total else 0
 
