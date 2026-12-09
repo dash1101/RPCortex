@@ -1,0 +1,94 @@
+name: Bug report
+description: Something in the OS, a command or a built-in package does not work as it should.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting it. The board, the output of `ver` and the steps that lead to it are what make a bug fixable.
+
+        - A security problem goes to support@novalabs.app instead of an issue (SECURITY.md).
+        - Problems with `rpc`, the desktop app, the browser tool or the Android app belong in [RPCortex Studio](https://github.com/dash1101/rpcortex-studio/issues).
+        - A package that will not download or is missing from `pkg search` belongs in [RPCortex-repo](https://github.com/dash1101/RPCortex-repo/issues).
+        - Questions are quicker on [Discord](https://discord.gg/hcEWwSNDBa).
+  - type: dropdown
+    id: board
+    attributes:
+      label: Board
+      options:
+        - Pico 2 W
+        - Pico 2
+        - Pico W
+        - Pico
+        - ESP32-S3
+        - More than one board
+        - Not board-specific (building, docs, host tools)
+    validations:
+      required: true
+  - type: textarea
+    id: ver
+    attributes:
+      label: Output of `ver`
+      description: Paste all four lines. They name the build, the commit and the features in the image, which is how a custom image is told apart from a release.
+      placeholder: |
+        RPCortex v2.0.971-beta  (Vela II)
+        Commit: 1a2b3c4  (dev)  [C++ native]
+        GCC 14.2.1   Platform: pico2_w (RP2350)
+        Features: wifi bluetooth ssh sd ...
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: image
+    attributes:
+      label: Image file
+      description: The `.uf2` that was flashed, or how it got there (`update install`, `features add`, a build of one's own).
+      placeholder: rpcortex-v2.0.971-beta-pico2_w.uf2
+  - type: dropdown
+    id: session
+    attributes:
+      label: Where it happened
+      multiple: true
+      options:
+        - USB serial console
+        - SSH
+        - RPC Studio (rpc, the desktop app or the browser tool)
+        - Bluetooth link
+        - At boot, before a prompt
+        - Not sure
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The commands typed, in order, from a fresh login if possible.
+      placeholder: |
+        1. sudo wifi connect home
+        2. pkg install htop
+        3. htop
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What was expected
+    validations:
+      required: true
+  - type: textarea
+    id: observed
+    attributes:
+      label: What happened instead
+      description: The exact output, copied from the terminal. A restart, a hang or a frozen prompt is worth saying outright.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: logdump
+    attributes:
+      label: Output of `logdump`
+      description: Optional, but very useful after a restart, a hang or a failed network request. Run it as soon as the board is back. Remove anything private, such as network names.
+      render: text
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else
+      description: What is attached to the board (microSD, a display, sensors), how often it happens, and whether an earlier build behaved.

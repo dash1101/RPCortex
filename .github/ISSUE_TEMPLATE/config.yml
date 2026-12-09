@@ -1,0 +1,17 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions and help
+    url: https://discord.gg/hcEWwSNDBa
+    about: Setting up a board, how a command works, or whether something is a bug. Ask on Discord.
+  - name: Documentation
+    url: https://rpc.novalabs.app/docs
+    about: Getting started, the commands, packages and the link protocol.
+  - name: Security problems
+    url: https://github.com/dash1101/RPCortex/blob/main/SECURITY.md
+    about: Report these privately by email, not as an issue. SECURITY.md says how.
+  - name: RPCortex Studio (rpc, desktop app, browser tool, Android)
+    url: https://github.com/dash1101/rpcortex-studio/issues
+    about: Problems with the computer-side tools go to their own repository.
+  - name: Package index and the v1 packages
+    url: https://github.com/dash1101/RPCortex-repo/issues
+    about: A package missing from the index, a download that fails its checksum, or a v1 (MicroPython) package.

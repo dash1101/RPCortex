@@ -1,0 +1,49 @@
+name: Feature request
+description: An idea for the OS, a command, a board or the package API.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Ideas are welcome. The [roadmap](https://rpc.novalabs.app/roadmap) shows what is already planned, and an open issue may already cover it.
+
+        Flash and RAM are tight on every board, so the most useful requests say what the feature is for. A feature can often be a package instead of part of the firmware (PACKAGES.md), and a package can be written and shared without waiting on a release.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What it is for
+      description: The problem or the thing to be done, in a sentence or two.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: The idea
+      description: How it could work. Commands, output or a sketch of the API are all fine.
+    validations:
+      required: true
+  - type: dropdown
+    id: boards
+    attributes:
+      label: Boards it matters on
+      multiple: true
+      options:
+        - Pico 2 W
+        - Pico 2
+        - Pico W
+        - Pico
+        - ESP32-S3
+        - All of them
+  - type: dropdown
+    id: form
+    attributes:
+      label: Could it be a package?
+      options:
+        - "Yes, it could be a package"
+        - "No, it needs the firmware"
+        - "Not sure"
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else
+      description: Other projects that do it well, hardware involved, links.
