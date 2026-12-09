@@ -549,6 +549,18 @@ else
     fail=$((fail+1))
 fi
 
+# The workflow tools: check.py (what is built, the room table, a failing build's
+# own error on the screen), boards.py (the config, finding boards, claims) and
+# soak.py --all (reading a soak log). No board, no pyserial.
+printf '  %-16s ' "workflow_py"
+if (cd ../../tools && python3 -m unittest test_check test_boards test_soak) > "$OUT/workflow_py.out" 2>&1; then
+    echo "ok  $(grep -o 'Ran [0-9]* tests' "$OUT/workflow_py.out")"
+    pass=$((pass+1))
+else
+    echo "FAILED"; sed 's/^/      /' "$OUT/workflow_py.out" | tail -12
+    fail=$((fail+1))
+fi
+
 # The package checker (tools/pkgcheck.py), against packages compiled to do one
 # forbidden thing each, and the float constants and array loops that must pass.
 printf '  %-16s ' "wasmcheck_py"
