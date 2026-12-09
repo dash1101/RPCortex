@@ -35,6 +35,26 @@ static HttpFacts tls_open(uint32_t free_kb) {
 int main(void) {
     printf("  httpdetail\n");
 
+    // --- the radio went down under the request ---------------------------------
+    //
+    // wifi off during a handshake: nothing came back, no network error was kept,
+    // and on a Pico W with an SSH session open the heap is below the TLS figure.
+    // That read as low memory, or as a certificate the board does not trust
+    // ('pkg certs'); it was neither.
+    {
+        HttpFacts f = tls_open(38);
+        f.radio_lost = true;
+        const char *t = text(f);
+        ok(strstr(t, "Wi-Fi went off") != nullptr, "a request the radio went down under says so");
+        ok(strstr(t, "memory") == nullptr, "and does not blame memory");
+        ok(strstr(t, "certificate") == nullptr, "or a certificate");
+        f = tls_open(60);
+        f.radio_lost = true;
+        f.last_err = HTTP_ERR_DNS;
+        f.dns_why = HTTP_DNS_TIMEOUT;
+        ok(strstr(text(f), "Wi-Fi went off") != nullptr, "even when the name was being looked up");
+    }
+
     // --- a name that did not resolve ----------------------------------------
     //
     // What the transport records when net_resolve fails: nothing was sent, no

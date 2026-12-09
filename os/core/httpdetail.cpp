@@ -24,6 +24,17 @@ void http_detail_text(const HttpFacts *f, char *out, unsigned cap) {
     if (!out || !cap) return;
     out[0] = 0;
 
+    // First of all: the radio went down under the request (wifi off). Whatever
+    // else was recorded followed from that, and the heap and certificate guesses
+    // below would send the reader the wrong way.
+    if (f->radio_lost) {
+        snprintf(out, cap, "Wi-Fi went off during the request; %s, sent %lu, received %lu",
+                 f->handshook ? (f->tls ? "after the handshake" : "after it connected")
+                              : (f->tls ? "before the handshake finished" : "before it connected"),
+                 (unsigned long)f->sent, (unsigned long)f->got);
+        return;
+    }
+
     // Before anything about TLS: no connection was attempted, so nothing about
     // handshakes, certificates or the heap applies.
     if (f->last_err == HTTP_ERR_DNS) {

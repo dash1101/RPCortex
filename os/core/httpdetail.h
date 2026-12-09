@@ -46,6 +46,7 @@ struct HttpFacts {
     uint32_t free_at_open;   // heap free when the connection was opened, bytes
     uint32_t free_now;       // heap free now, bytes
     uint32_t sent, got;      // request bytes handed over, payload bytes received
+    bool     radio_lost;     // the radio went down while it was under way (wifi off)
 };
 
 // How much free heap a TLS handshake wants: below this a handshake that did not

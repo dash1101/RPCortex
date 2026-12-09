@@ -894,6 +894,9 @@ void http_net_last_detail(char *out, unsigned cap) {
     f.free_now     = heap_free();
     f.sent         = g_conn.sent;
     f.got          = g_conn.got;
+    // The radio this connection was opened on is not the one there now, or
+    // there is none: wifi off (or a restart of the radio) ended it.
+    f.radio_lost   = g_conn.gen != net_radio_gen() || !net_radio_is_up();
     http_detail_text(&f, out, cap);
 }
 
