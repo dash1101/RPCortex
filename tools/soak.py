@@ -6,6 +6,23 @@
     tools/soak.py --interval 120 --check-every 1800
     tools/soak.py --port P --hours 4 --load --user dash --ssid mynet \\
                   --ssh dash@10.1.1.17 --ssh-key key --ssh-known-hosts kh
+    tools/soak.py --all --hours 8 --load   # every board in the board config at once
+    tools/soak.py --all --hours 8 --load --exclude BFBD45F87576C0AD
+
+EVERY BOARD AT ONCE (--all)
+---------------------------
+Reads the board config tools/boards.py uses (accounts, passwords, the network to
+join) and runs one soak per attached board, each in its own process with its own
+log in --log-dir (soak-logs/<board>-<serial>.log). A board is left out when the
+config says soak = false or v2 = false, when --exclude names it (a serial or a
+type, repeatable), or when somebody else has claimed it or has its port open.
+Each board is claimed for the run (--owner, or $RPC_CLAIM_OWNER) and given back
+at the end. Every --summary-every seconds one line per board says how it is
+doing; at the end (or on Ctrl+C, which every child is passed so each writes its
+END line) a table gives each board's END: resets, the free-memory ranges and
+every STUCK, FAIL, NO HTTPS, SLOW and RESET counted from its log. The options
+after --hours (--load, --interval, --pause, ...) are passed to every board; --ssid
+comes from each board's config entry, and is given to Wi-Fi boards only.
 
 One line per sample, flushed as it is written, so the log survives whatever
 happens to the host. A sample is `uptime`, `meminfo`, `df`, `ps` and the tail of
@@ -78,7 +95,7 @@ import devsmoke  # noqa: E402  (Board, PROMPT, ANSI)
 try:
     import serial
 except ImportError:
-    sys.exit("soak needs pyserial: pip install pyserial")
+    serial = None        # a soak on a board needs it (main() says so); --all and the tests do not
 
 
 # What the board asks when it wants a name or a password: the login prompt and
@@ -709,8 +726,189 @@ class Soak:
         return 0
 
 
+# --- every board at once ----------------------------------------------------
+
+PROBLEMS = ("RESET", "STUCK", "FAIL", "NO HTTPS", "SLOW", "NO WIFI", "LOGIN", "PORT", "SOAK ERROR", "SSH FAIL",
+            "JOIN+HTTPS FAIL")
+
+
+def read_log(path):
+    """What a soak log says so far: the last sample, problem counts, the END line."""
+    res = {"last": None, "counts": {}, "end": None, "start": None, "https_ok": 0}
+    try:
+        f = open(path, errors="replace")
+    except OSError:
+        return res
+    with f:
+        for line in f:
+            if line.startswith("    ") or len(line) < 21:
+                continue
+            body = line[21:].rstrip("\n")
+            ts = line[:19]
+            if body.startswith("START"):
+                res["start"] = ts
+            elif body.startswith("up="):
+                res["last"] = body
+            elif body.startswith("END"):
+                res["end"] = body[3:].strip()
+            elif body.startswith("HTTPS ok") or body.startswith("JOIN+HTTPS ok"):
+                res["https_ok"] += 1
+            else:
+                for p in PROBLEMS:
+                    if body.startswith(p):
+                        key = "FAIL" if p in ("JOIN+HTTPS FAIL", "SSH FAIL") else p
+                        res["counts"][key] = res["counts"].get(key, 0) + 1
+                        break
+    return res
+
+
+def field(sample, name):
+    m = re.search(r"\b%s=(\S+)" % re.escape(name), sample or "")
+    return m.group(1) if m else "-"
+
+
+def status_rows(runs):
+    rows = []
+    for r in runs:
+        info = read_log(r["log"])
+        alive = r["proc"].poll() is None
+        probs = " ".join("%s %d" % (k, v) for k, v in sorted(info["counts"].items())) or "none"
+        rows.append((r["board"], r["serial"], "running" if alive else "exit %s" % r["proc"].returncode,
+                     field(info["last"], "up"), field(info["last"], "heap_free"), field(info["last"], "largest"),
+                     info["https_ok"], probs))
+    return rows
+
+
+def end_rows(runs):
+    rows = []
+    for r in runs:
+        info = read_log(r["log"])
+        end = info["end"] or "no END line (exit %s)" % r["proc"].returncode
+        why = end.split(";")[0]
+        resets = re.search(r"resets (\d+)", end)
+        heap = re.search(r"heap_free_kb ([\d.]+\.\.[\d.]+)", end)
+        big = re.search(r"largest_kb ([\d.]+\.\.[\d.]+)", end)
+        probs = " ".join("%s %d" % (k, v) for k, v in sorted(info["counts"].items())) or "none"
+        rows.append((r["board"], r["serial"], why, resets.group(1) if resets else "-",
+                     heap.group(1) if heap else "-", big.group(1) if big else "-", info["https_ok"], probs))
+    return rows
+
+
+def run_all(a):
+    """--all: one soak per attached board, a running summary, an END table."""
+    import boards as B
+    cfg = B.load_config(B.config_path(a.config))
+    owner = B.owner_of(a.owner)
+    B.ensure_pyserial(cfg)
+    names = B.by_id_names()
+    d = B.lock_dir(cfg)
+    secrets_ = B.passwords(cfg)
+    os.makedirs(a.log_dir, exist_ok=True)
+    runs, left_out = [], []
+    minutes = int(a.hours * 60) + 30
+    for b in cfg["board"]:
+        port = B.console_for(b["serial"], names)
+        why = None
+        if b["serial"] in a.exclude or b["board"] in a.exclude:
+            why = "--exclude"
+        elif b.get("soak") is False:
+            why = "soak = false in the config"
+        elif b.get("v2") is False:
+            why = "not running v2"
+        elif not port:
+            why = "not attached"
+        else:
+            why = B.busy(d, b, port, owner)
+        if not why:
+            ok, got = B.claim(d, b["serial"], owner, minutes)
+            why = None if ok else "claimed by " + B.describe_claim(got)
+        if why:
+            left_out.append((b["board"], b["serial"], why))
+            continue
+        log = os.path.join(a.log_dir, "%s-%s.log" % (b["board"], b["serial"].replace(":", "")))
+        cmd = [sys.executable, os.path.abspath(__file__), "--port", port, "--log", log,
+               "--hours", str(a.hours), "--interval", str(a.interval), "--check-every", str(a.check_every),
+               "--pause", str(a.pause), "--hold-alarm", str(a.hold_alarm)]
+        if a.load:
+            cmd.append("--load")
+        if b.get("user"):
+            cmd += ["--user", b["user"]]
+        if b.get("ssid") and b["board"] in ("pico_w", "pico2_w"):
+            cmd += ["--ssid", b["ssid"]]
+        env = dict(os.environ)
+        env.pop("RPC_PASSWORD", None)
+        if b.get("password"):
+            env["RPC_PASSWORD"] = b["password"]
+        # The child's own output (a crash, a usage error) to a file beside its log: a
+        # pipe nobody reads for days would fill and stop it.
+        out = open(log + ".out", "w")
+        proc = subprocess.Popen(cmd, env=env, stdout=out, stderr=subprocess.STDOUT)
+        out.close()
+        runs.append({"board": b["board"], "serial": b["serial"], "log": log, "proc": proc})
+        print("soak  %-8s %s  %s  log %s" % (b["board"], b["serial"], port, log))
+    for board, serial_, why in left_out:
+        print("left  %-8s %s  %s" % (board, serial_, why))
+    if not runs:
+        print("soak --all: no board to run on")
+        return 1
+
+    def drain():
+        # A child's own output (a crash, a usage error) is short; passed through, passwords blanked.
+        for r in runs:
+            if r["proc"].poll() is not None and not r.get("drained"):
+                r["drained"] = True
+                try:
+                    text = open(r["log"] + ".out", errors="replace").read().strip()
+                except OSError:
+                    text = ""
+                if text:
+                    print("[%s] %s" % (r["board"], B.redact(text, secrets_)[-2000:]))
+    stopping = []
+
+    def stop(signum, _frame):
+        stopping.append(signum)
+        for r in runs:
+            if r["proc"].poll() is None:
+                r["proc"].send_signal(signal.SIGTERM)
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+    heads = ("board", "serial", "state", "up", "heap", "largest", "https ok", "problems")
+    next_summary = time.time() + a.summary_every
+    try:
+        while any(r["proc"].poll() is None for r in runs):
+            time.sleep(2)
+            drain()
+            if time.time() >= next_summary and not stopping:
+                next_summary = time.time() + a.summary_every
+                print("\n" + stamp())
+                print("\n".join(B.table(status_rows(runs), heads)))
+                sys.stdout.flush()
+        drain()
+    finally:
+        for r in runs:
+            if r["proc"].poll() is None:
+                r["proc"].send_signal(signal.SIGTERM)
+                try:
+                    r["proc"].wait(30)
+                except subprocess.TimeoutExpired:
+                    r["proc"].kill()
+            B.release(d, r["serial"], owner)
+    print("\nEND  " + stamp())
+    print("\n".join(B.table(end_rows(runs), ("board", "serial", "end", "resets", "heap KB", "largest KB",
+                                              "https ok", "problems"))))
+    bad = any(info["counts"].get("RESET") for info in (read_log(r["log"]) for r in runs))
+    return 1 if bad or any(r["proc"].returncode not in (0, None) for r in runs) else 0
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--all", action="store_true", help="every board in the board config, each in its own process")
+    ap.add_argument("--exclude", action="append", default=[], help="with --all: a serial or type to leave out")
+    ap.add_argument("--log-dir", default="soak-logs", help="with --all: where each board's log goes")
+    ap.add_argument("--config", help="with --all: the board config (tools/boards.py)")
+    ap.add_argument("--owner", help="with --all: who claims the boards (default $RPC_CLAIM_OWNER)")
+    ap.add_argument("--summary-every", type=float, default=600.0,
+                    help="with --all: seconds between the running summaries")
     ap.add_argument("--port", default="/dev/ttyACM0")
     ap.add_argument("--log", default="soak.log")
     ap.add_argument("--hours", type=float, default=72.0)
@@ -731,6 +929,10 @@ def main():
     ap.add_argument("--ssh-known-hosts", help="known_hosts file for --ssh (a new key is accepted)")
     ap.add_argument("--ssh-every", type=float, default=90.0, help="seconds between SSH sessions")
     args = ap.parse_args()
+    if args.all:
+        return run_all(args)
+    if serial is None:
+        sys.exit("soak needs pyserial: pip install pyserial")
     return Soak(args).run()
 
 

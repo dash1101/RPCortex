@@ -71,7 +71,9 @@ import time
 try:
     import serial
 except ImportError:
-    sys.exit("devsmoke needs pyserial: pip install pyserial")
+    # Talking to a board needs it (main() says so); importing this for its
+    # helpers does not, which is how soak.py --all and the tests use it.
+    serial = None
 
 
 # The shell's prompt, e.g. "root@vela:/>". The line editor redraws the whole
@@ -386,6 +388,8 @@ def check_mpu(b, r):
 
 
 def main():
+    if serial is None:
+        sys.exit("devsmoke needs pyserial: pip install pyserial")
     ap = argparse.ArgumentParser(
         description="Smoke-test an RPCortex v2 board over its serial console.")
     ap.add_argument("--port", default="/dev/ttyACM0",
