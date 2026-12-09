@@ -34,8 +34,8 @@ whichever panel is fitted. The other classes get their hubs with their first dri
 |---|---|---|---|
 | display | `fw_display_*` (API 1.36) | `oled`: SSD1306, SSD1309, SH1106 over I2C | 128x64 mono; colour panels (ST7789) need frames handed over rather than copied: v2.1 |
 | sensor | readings by name and unit, polled | `bme280` | |
-| input | one event shape for keys, encoders and touch | Nova D1's encoder | |
-| radio | sub-GHz and LoRa packets | the `peripherals` code, moved out | Nova D1 calls `fw_nfc_*` today |
+| input | one event shape for keys, encoders and touch | a rotary encoder (Nova D1's, in v2.1) | |
+| radio | sub-GHz and LoRa packets | the `peripherals` code, moved out | packages call `fw_nfc_*` directly today |
 | storage | block devices under a mount | the microSD driver | needs the mount to become a hub |
 
 **The contract.** A driver registers a command with its own name that takes
@@ -61,18 +61,16 @@ driver scan i2c <sda> <scl> [--id]     what is attached (section 2)
   and words that can only be `key=value`, never from the registry text as it stands, so
   a value written by hand cannot become a command.
 - **Available from the repository** means an index entry with `"kind": "driver"` and a
-  `"class"`. Such entries are added to the package repository only once a firmware with
-  API 1.36 is released: a package built for 1.36 is refused by older firmware.
-- **Publishing a driver** to the package repository takes two changes there, made only
-  once firmware with API 1.36 is released: the entry's `meta.json` gets
-  `"kind": "driver", "class": "display"`, and `make_index.py` copies `class` into the
-  index as it already copies `kind`. `oled` and `pnp` go up then.
+  `"class"`: the entry's `meta.json` carries both, and `make_index.py` copies them into
+  the index. API 1.36 shipped in v2.0.971-beta; `oled` is in the repository as a driver,
+  and `pnp` (the scan) as a package.
 - **The drivers feature.** The hub, `display`, `driver` and the scan's front end are a
-  build feature, `drivers`, in no standard image yet: nothing published uses the hub
-  until Nova D1 moves onto it, and its 8 KB did not fit the Pico 2 W beside the
-  multiarch and autoswap work. A release publishes `pico2_w-nobta-drv` (in place of the Bluetooth audio player) and `pico2-noperiph-drv` (in place of the add-on drivers)
-  (`sudo features add drivers` switches to them) and `pico-nosd-drv` (docs/FEATURES.md). Without it the commands say so and
-  the `fw_display_*` calls answer "no display".
+  build feature, `drivers`, in no standard image: its 8 KB did not fit the Pico 2 W
+  beside everything else. The release publishes three variant images with it, each
+  in place of something else: `pico2_w-nobta-drv` (without the Bluetooth audio
+  player), `pico2-noperiph-drv` (without the add-on drivers) and `pico-nosd-drv`
+  (without microSD); docs/FEATURES.md, "The variant matrix". Without the feature the
+  commands say so and the `fw_display_*` calls answer "no display".
 
 ---
 
@@ -158,10 +156,10 @@ I2C has no presence signal and most modules have no interrupt line, so true hot-
 would mean polling the bus, which is traffic on a bus a driver may be using, forever.
 The plan instead:
 
-- **At boot, opt-in** (`Driver.Scan=on`): one presence-only scan of `Board.I2C` before
+- **At boot, opt-in** (not built; it would be a `Driver.Scan` setting): one presence-only scan of `Board.I2C` before
   the drivers start, and a line at the console when something answers that no installed
   driver claims.
-- **On demand**: `driver scan`, and Nova D1's module screen.
+- **On demand**: `driver scan`, and a package's own screen for it (Nova D1's, in v2.1).
 - **Hot-plug where the hardware says so**: a card-detect switch for microSD, an
   interrupt or presence pin a board profile names. An edge on it runs the scan for that
   slot.
