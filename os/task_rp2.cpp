@@ -787,3 +787,16 @@ void task_start_core1(void) {
     g_core1_up = true;
     multicore_launch_core1(core1_main);
 }
+
+// core/ed25519.cpp calls this between steps of a verify (about 150 a verify,
+// 2 s of arithmetic on a Pico W). It gives the core up once the task has had it
+// 10 ms, and only where that is plainly safe: in a task, in thread mode, holding
+// no lock and no critical section. A held RpcLock counts as one (lock.cpp), and
+// so does the radio's operation lock, which is what keeps a yield away from
+// cyw43's core-keyed lock.
+extern "C" void ed25519_yield_hook(void) {
+    if (__get_current_exception() != 0) return;
+    if (task_slice_us() < 10000u) return;          // 0 outside a task
+    if (task_crit_active()) return;
+    task_yield();
+}

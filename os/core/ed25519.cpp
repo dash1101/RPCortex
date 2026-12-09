@@ -23,6 +23,8 @@
 //     "c<<16" in car25519 and "carry << 8" in modL. Shifting a negative number
 //     left is undefined in C and in C++17, and UBSan stops the host tests on
 //     it; the multiplication is the same arithmetic.
+//   - YIELD() lines in scalarmult (every fourth bit), inv25519 and pow2523
+//     (every 32nd step), which call ed25519_yield_hook. See YIELD below.
 //
 // Not taken: TweetNaCl's SHA-512 (mbedTLS's is in the firmware already),
 // signing, and crypto_sign_open. ed25519_verify, after the second rule, keeps
@@ -69,6 +71,15 @@
 static void scalarbase(int64_t p[4][16], const uint8_t *s) __attribute__((noinline));
 static void pack(uint8_t *r, int64_t p[4][16]) __attribute__((noinline));
 static void reduce(uint8_t *r) __attribute__((noinline));
+
+// A verify is about 2 s on a Pico W, and a release check or an SSH key login
+// runs one in a task: without a pause that task holds its core the whole time,
+// and on core 0 the console and the radio's work with it. The firmware's hook
+// (task_rp2.cpp) gives the core up when the task has had it 10 ms and holds no
+// lock; between two calls is about 1/130 of a verify. Weak, so the host suites
+// and the ESP32-S3 build link without one, and then nothing is called.
+extern "C" void ed25519_yield_hook(void) __attribute__((weak));
+#define YIELD() do { if (ed25519_yield_hook) ed25519_yield_hook(); } while (0)
 
 // ---- TweetNaCl 20140427 -----------------------------------------------------------
 
@@ -217,6 +228,7 @@ sv inv25519(gf o,const gf i)
   for(a=253;a>=0;a--) {
     S(c,c);
     if(a!=2&&a!=4) M(c,c,i);
+    if((a&31)==0) YIELD();
   }
   FOR(a,16) o[a]=c[a];
 }
@@ -229,6 +241,7 @@ sv pow2523(gf o,const gf i)
   for(a=250;a>=0;a--) {
     S(c,c);
     if(a!=1) M(c,c,i);
+    if((a&31)==0) YIELD();
   }
   FOR(a,16) o[a]=c[a];
 }
@@ -288,6 +301,7 @@ sv scalarmult(gf p[4],gf q[4],const u8 *s)
     add(q,p);
     add(p,p);
     cswap(p,q,b);
+    if((i&3)==0) YIELD();
   }
 }
 
