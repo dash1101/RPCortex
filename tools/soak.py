@@ -797,6 +797,7 @@ def end_rows(runs):
 def run_all(a):
     """--all: one soak per attached board, a running summary, an END table."""
     import boards as B
+    sys.stdout.reconfigure(line_buffering=True)     # a summary is read as it comes, often from a file
     cfg = B.load_config(B.config_path(a.config))
     owner = B.owner_of(a.owner)
     B.ensure_pyserial(cfg)

@@ -572,6 +572,7 @@ def main(argv=None):
     p.add_argument("--minutes", type=int, default=30, help="how long each claim lasts (default 30)")
     p.set_defaults(fn=cmd_pretest)
     a = ap.parse_args(argv)
+    sys.stdout.reconfigure(line_buffering=True)
     cfg = load_config(config_path(a.config))
     return a.fn(a, cfg)
 

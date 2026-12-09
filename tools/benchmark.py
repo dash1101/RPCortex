@@ -444,8 +444,11 @@ def main():
     r.add_argument("--password-file",
                    help="a file holding the signed-in account's password, for the sudo that "
                         "removing and installing packages needs (without it those steps are skipped)")
-    r.add_argument("--repo-package", default="novad1",
-                   help="a package to time installing from the repository (download included)")
+    # calc: published for every board's processor and small enough for the RP2040
+    # heaps. novad1 was the default until it moved to v2.1 and the Pico 2 W only.
+    r.add_argument("--repo-package", default="calc",
+                   help="a package to time installing from the repository (download included; "
+                        "default calc, which every board can install)")
     r.add_argument("--out", required=True)
     c = sub.add_parser("compare")
     c.add_argument("before")

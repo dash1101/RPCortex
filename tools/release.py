@@ -42,9 +42,11 @@ WHAT IT WRITES
 
 A version is vMAJOR.MINOR.BUILD with its label: v2.0.640-beta. BUILD is the commit count, so
 every release has a number no other release has, and the tag, the title and the device's comparison
-all carry it. MINOR moves for a step in what the generation runs on (v2.1 is the ESP32 port) and
-MAJOR for a new generation; `bump` does both. After a release candidate is cut, kernel.h counts the
-label on (-rc, -rc2, ...) and that is committed; otherwise nothing changes after a release. A tag is
+all carry it. MINOR moves for a step in what the generation runs on or can do (v2.0 already
+covers the four Picos and the ESP32-S3; Nova D1 comes with v2.1) and MAJOR for a new
+generation; `bump` does both. After a release candidate is cut, kernel.h counts the label on
+(-rc, -rc2, ...), and after a milestone it goes back to -beta; that is committed. After a
+beta nothing changes. A tag is
 never moved or deleted by this tool. Releases v2.01-beta to v2.05-beta used the older vMAJOR.ITER
 form and keep their tags.
 
@@ -236,6 +238,28 @@ def release_assets(outdir, tag):
                 zf.write(os.path.join(outdir, f), f)
         files.append(z)
     return files
+
+
+def published_files():
+    """The image files a release keeps in releases/: every target's .bin, and the .uf2
+    of those latest.json lists."""
+    names = set()
+    for b, v in targets():
+        names.add(image_stem(b, v) + ".bin")
+        if in_latest(b, v):
+            names.add(image_stem(b, v) + ".uf2")
+    return names
+
+
+def stale_images(directory):
+    """Images in `directory` that no current target produces: a variant renamed or
+    dropped (pico_w-btc became pico_w-btc-nosd) would otherwise sit there for ever,
+    looking published."""
+    if not os.path.isdir(directory):
+        return []
+    keep = published_files()
+    return sorted(os.path.join(directory, f) for f in os.listdir(directory)
+                  if re.match(r"^rpcortex-v2-.*\.(bin|uf2)$", f) and f not in keep)
 
 
 def image_stem(board, variant):
@@ -440,9 +464,10 @@ def render_notes(entry, boards):
     status = {b["id"]: b for b in boards.get("boards", [])}
     uf2s = [a for a in entry["assets"] if a["kind"] == "uf2"]
     lines += ["### Which file", "",
-              "One image per board. The `.uf2` is for a board held in BOOTSEL: hold the button, plug "
-              "it in, and copy the file onto the drive that appears. The `.bin` of the same name is for "
-              "`update` and `rpc flash`.", "",
+              "One image per board. The `.uf2` is what goes on from a computer: hold BOOTSEL, plug the "
+              "board in and copy the file onto the drive that appears, or `rpc flash` it with RPCortex "
+              "Studio, which keeps the board's files. The `.bin` of the same name is what `update` "
+              "installs over the air, and what `update from-file` takes.", "",
               "| Board | Image | Size | Run on hardware |", "|---|---|---|---|"]
     for a in uf2s:
         if a.get("variant"):
@@ -468,7 +493,9 @@ def render_notes(entry, boards):
                   "| Board | Image (.uf2 and .bin) | Compared with the standard image |", "|---|---|---|"] + vrows + \
                  ["", "The parts of a name: " + "; ".join("`%s` %s" % s for s in SUFFIXES) + ".", "", "</details>"]
     lines += ["", "### Upgrading", "",
-              "- From a beta or release candidate: `update install`, or flash the `.uf2`.",
+              "- From a beta or release candidate: `sudo update install` on a Pico 2 W, a Pico 2 or a Pico "
+              "(the Pico through the computer it is plugged into). A Pico W's filesystem is too small to "
+              "hold an image, so it takes the `.uf2`, by BOOTSEL or `rpc flash`.",
               "- From v2.00-beta to v2.05-beta: `sudo update online --force` once (those builds number "
               "themselves differently and see this one as older); after that, updates are offered as usual.",
               "- To get milestones only: `sudo update channel stable`. `update channel` shows which list a "
@@ -782,6 +809,9 @@ def cmd_cut(a):
     if milestone:
         plan("a milestone: also releases/stable.json, signed, and its images in releases/stable/", dry)
     plan("write out/release-%s/ with versioned names and SHA256SUMS" % tag, dry)
+    stale = stale_images(RELEASES) + stale_images(os.path.join(RELEASES, "stable"))
+    if stale:
+        plan("remove images no target produces any more: %s" % ", ".join(os.path.relpath(p, ROOT) for p in stale), dry)
 
     entry = {"tag": tag, "display": display(v, build), "version": "%s.%s" % (v["major"], v["minor"]),
              "build": int(build), "commit": commit, "codename": v["codename"], "date": date,
@@ -841,6 +871,8 @@ def cmd_cut(a):
             src = os.path.join(ROOT, "out", "%s.%s" % (image_stem(b, var), kind))
             if os.path.exists(src):
                 open(os.path.join(RELEASES, "%s.%s" % (image_stem(b, var), kind)), "wb").write(open(src, "rb").read())
+    for p in stale:
+        os.remove(p)
     latest = os.path.join(RELEASES, "latest.json")
     open(latest, "w").write(manifest_text({"name": "RPCortex releases", "format": 2,
                                            "maintainer": "dash1101", "packages": latest_ota}))

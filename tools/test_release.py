@@ -150,7 +150,8 @@ class ReleasePage(unittest.TestCase):
         self.assertIn("no microSD driver", folded)
         self.assertEqual(folded.count("btc-nosd`"), 1)        # once, not once per .uf2 and .bin
         self.assertIn("BOOTSEL", b)
-        self.assertIn("`update` and `rpc flash`", b)
+        self.assertIn("`rpc flash`", b)
+        self.assertIn("A Pico W's filesystem is too small", b)    # it is not updated over the air
 
     def test_known_issues_are_folded_and_upgrading_and_checking_are_there(self):
         b = self.body()
@@ -455,6 +456,18 @@ class PretestRecord(unittest.TestCase):
         for p in ("tools/check.py", "tools/test_check.py", "docs/FEATURES.md", "README.md", "releases/x.bin",
                   "check", "os/host/run_all.sh"):
             self.assertTrue(r.not_in_image(p), p)
+
+
+class StaleImages(unittest.TestCase):
+    def test_an_image_no_target_produces_is_found_and_the_rest_are_kept(self):
+        with tempfile.TemporaryDirectory() as d:
+            keep = sorted(r.published_files())
+            for f in keep + ["rpcortex-v2-pico_w-btc.bin", "rpcortex-v2-pico_w-btc.uf2", "latest.json"]:
+                open(os.path.join(d, f), "w").close()
+            self.assertEqual([os.path.basename(p) for p in r.stale_images(d)],
+                             ["rpcortex-v2-pico_w-btc.bin", "rpcortex-v2-pico_w-btc.uf2"])
+        self.assertIn("rpcortex-v2-pico_w-btc-nosd.bin", r.published_files())
+        self.assertNotIn("rpcortex-v2-pico2_w-nobt.uf2", r.published_files())    # only in its own list
 
 
 class Criteria(unittest.TestCase):

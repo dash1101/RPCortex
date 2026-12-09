@@ -260,6 +260,9 @@ FLAGS[tailnet_crypto_test]="-DTN_SOFT_MUL"
 # SSH suites say SKIPPED rather than failing to build.
 SDK_DIR="${PICO_SDK_PATH:-$PWD/../../sdk}"
 MBED_OK=0
+# Set even without an SDK: SSH_FLAGS below names it, and under set -u an unset one
+# stopped the whole run instead of letting the SSH suites say SKIPPED.
+MBED_CFG=""
 if [ -d "$SDK_DIR/lib/mbedtls/library" ]; then
     mkdir -p "$OUT/mbed"
     MBED_CFG="-DMBEDTLS_CONFIG_FILE=\"$PWD/../mbedtls_config.h\""

@@ -369,6 +369,7 @@ def main(argv=None):
     ap.add_argument("--idf", help="the ESP-IDF checkout")
     ap.add_argument("--setup", action="store_true", help="make this worktree build-ready, then stop")
     a = ap.parse_args(argv)
+    sys.stdout.reconfigure(line_buffering=True)     # read as it comes, through tee in CI
     if a.setup:
         return subprocess.call([os.path.join(HERE, "worktree.sh"), "--setup", ROOT])
     if a.quick and len(a.board) > 1:

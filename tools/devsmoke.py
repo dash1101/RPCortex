@@ -5,10 +5,12 @@
     tools/devsmoke.py --port /dev/ttyACM1
     tools/devsmoke.py --no-reboot        # start from the shell that is there
     tools/devsmoke.py --password-file F  # the account's password, for sudo
+    tools/devsmoke.py --novad1           # also Nova D1: its service and a screen shot
 
-It reboots the board, checks the version, installs and runs a package,
-brings the Nova D1 screen up, takes a picture of it, and reads the memory
-and memory-protection reports back. Anything that does not hold prints a
+It reboots the board, checks the version, installs and runs a package, and
+reads the memory and memory-protection reports back; with --novad1 it also
+brings the Nova D1 screen up and takes a picture of it (Nova D1 is a v2.1
+package, installed on a Pico 2 W by hand, so that is not the default). Anything that does not hold prints a
 line beginning FAIL and the exit status is 1.
 
 WHY IT EXISTS
@@ -401,6 +403,8 @@ def main():
     ap.add_argument("--password-file", default=None,
                     help="a file holding the signed-in account's password, for "
                          "the sudo that installing needs")
+    ap.add_argument("--novad1", action="store_true",
+                    help="also check the Nova D1 service and take a screen shot (it must be installed)")
     ap.add_argument("--greet", default="/greet.app",
                     help="a package file on the DEVICE to install (default: "
                          "/greet.app)")
@@ -427,8 +431,9 @@ def main():
         with open(args.password_file) as f:
             password = f.read().rstrip("\r\n")
     check_install_and_run(b, r, args.greet, "greet", "hello from the greet package", password)
-    check_novad1_service(b, r)
-    check_shot(b, r)
+    if args.novad1:
+        check_novad1_service(b, r)
+        check_shot(b, r)
     check_meminfo(b, r)
     check_mpu(b, r)
 
