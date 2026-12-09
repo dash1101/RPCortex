@@ -401,6 +401,21 @@ fi
 SRC[wasmrt_test]="../apps/wasm/imports.cpp ../apps/wasm/wasmrt.cpp ../apps/wasm/wamr_platform.cpp $CORE/wasmcheck.cpp $OUT/libwamr.a"
 FLAGS[wasmrt_test]="-DRPCW_HOST_TEST -fno-sanitize=alignment $WAMR_INC"
 
+# Power cuts (powercut_test): the real storage layer and littlefs over a pretend
+# flash chip, rebuilt at every erase and program a scenario made. littlefs is C
+# and is compiled as C, like uzlib above. Its own messages are left out: a mount
+# after a cut is expected to find a half-written commit, and says so.
+LFS_DIR=../../littlefs
+mkdir -p "$OUT/lfs"
+LFS_CC="gcc -c -std=c99 -g -fsanitize=address,undefined -DLFS_NO_DEBUG -DLFS_NO_WARN -DLFS_NO_ERROR -I$LFS_DIR"
+LFS_OK=1
+if want powercut_test; then
+    { $LFS_CC $LFS_DIR/lfs.c -o "$OUT/lfs/lfs.o" && $LFS_CC $LFS_DIR/lfs_util.c -o "$OUT/lfs/lfs_util.o"; } \
+        > "$OUT/lfs/gen.out" 2>&1 || LFS_OK=2
+fi
+SRC[powercut_test]="$CORE/persist.cpp $CORE/registry.cpp $CORE/users.cpp $CORE/sha256.cpp $CORE/lock.cpp $CORE/task.cpp $CORE/latency.cpp $CORE/blackbox.cpp $CORE/iostat.cpp host_task_stub.cpp $OUT/lfs/lfs.o $OUT/lfs/lfs_util.o"
+FLAGS[powercut_test]="-Ipcshim -I$LFS_DIR -Wno-type-limits"
+
 # Tests worth running a SECOND time with no sanitizer.
 #
 # AddressSanitizer replaces malloc with its own allocator, and that allocator
@@ -430,6 +445,10 @@ for t in "${!SRC[@]}"; do
             fail=$((fail+1))
         fi
         continue
+    fi
+    if [ "$t" = powercut_test ] && [ "$LFS_OK" -ne 1 ]; then
+        echo "FAILED (compiling littlefs)"; sed 's/^/      /' "$OUT/lfs/gen.out" | tail -8
+        fail=$((fail+1)); continue
     fi
     if [ "$t" = wasmrt_test ] && [ "$WAMR_OK" -ne 1 ]; then
         echo "FAILED (compiling WAMR)"; sed 's/^/      /' "$OUT/wamr/gen.out" | tail -8

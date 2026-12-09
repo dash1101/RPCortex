@@ -1,0 +1,4 @@
+Stand-ins for the Pico SDK headers loader-spike/firmware/storage.cpp includes, so
+powercut_test can compile the real storage layer on the host over a pretend flash
+chip (os/host/powercut_test.cpp maps it where the hardware maps the real one).
+Only what storage.cpp uses is here.
