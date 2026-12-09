@@ -1,9 +1,9 @@
-# The ESP32 port (v2.1)
+# The ESP32-S3 port
 
-Vela II runs on the RP2040 and RP2350. The ESP32 family is the next platform, and
-it is a MINOR version on its own (v2.1) because it is a different processor, SDK and
-radio. This is what the port involves, in what order, and how working on it fits the
-same commands used for the Picos.
+Vela II runs on the RP2040 and RP2350, and on the ESP32-S3, which is a v2.0 board: a
+different processor, SDK and radio under the same shell, files, accounts and network.
+This is what the port involves, what works on it so far, in what order the rest comes,
+and how working on it fits the same commands used for the Picos.
 
 ## The first board: ESP32-S3 N16R8
 
