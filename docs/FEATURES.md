@@ -167,7 +167,7 @@ On RP2040 an image of any build is written over the running one. With
 `Update.Keep_Rollback` set, the running firmware is saved first and the ladder can
 restore it.
 
-**The RP2040 boards change images from a computer.** Their slots cannot spare the
+**The RP2040 boards and the ESP32-S3 change images from a computer.** Their slots cannot spare the
 5 KB the switching takes (reading `images-<board>.json`, the pick, staging for the
 reboot), so it is compiled out there (`RPC_FEATURE_SWITCH=0`, plain `if`s on the
 define). `features` on a Pico or Pico W lists what the image has and what each feature
@@ -184,9 +184,10 @@ variant stays on it.
 (`RPC_OTA_IMAGES=0`, about 3 KB of its slot), and `update install` there says to
 `rpc flash` the `.uf2`.
 
-**ESP32-S3.** The port cannot update over the air yet (ESP32.md), so `features add`
-answers that, and `features` still lists what its image has, with the sizes measured
-for it.
+**ESP32-S3.** It updates over the air but does not switch images itself
+(`RPC_FEATURE_SWITCH=0`): as on the RP2040 boards, `features add|remove` says how to
+build the image on a computer, and `features` lists what its image has, with the sizes
+measured for it.
 
 ---
 
@@ -197,7 +198,7 @@ A board can have every combination of its features that keeps their requirements
 | Board | Possible sets | Fit the slot (estimate) |
 |---|---|---|
 | pico2_w | 544 | most |
-| pico_w | 544 | few: 11 KB of slot left, and Classic, tabs, the add-on drivers and the drivers hub each need more |
+| pico_w | 544 | few: 9 KB of slot left (build 1088), and Classic, tabs, the add-on drivers and the drivers hub each need more |
 | pico2 | 32 | all |
 | pico | 32 | a handful |
 | esp32s3 | 10 | all (a 3.9 MB partition) |
@@ -246,7 +247,7 @@ has to fit when it is built at release time; `release.py` checks):
 | Board | Variant | What it is for | Cost |
 |---|---|---|---|
 | pico_w | `btc-nosd` | Bluetooth Classic scans beside SSH | Classic +15 KB, microSD -14 KB |
-| pico_w | `nobt` | 14 KB more heap on a 96 KB-heap board, for packages and TLS | -87 KB flash |
+| pico_w | `nobt` | 14 KB more heap on a 98 KB-heap board, for packages and TLS | -87 KB flash |
 | pico2_w | `nobt` | a Wi-Fi-only board with 19 KB more RAM | -138 KB flash |
 | pico | `nosd-drv` | the display hub and drivers on a Pico | drivers +8 KB, microSD -14 KB |
 | pico2_w | `nobta-drv` | the display hub and drivers, in no standard image yet | +8 KB, Bluetooth audio -34 KB |
@@ -255,8 +256,8 @@ has to fit when it is built at release time; `release.py` checks):
 Each is a few seconds of `features add` for a person, and a few megabytes and about
 30 seconds for a release. Measured in a dry run of `release.py cut`: the images committed
 per release go from 11.0 MB to 13.0 MB (the three new variants' `.bin` files only), and the
-GitHub release carries 17.1 MB (every image as `.bin` and `.uf2`). `latest.json` has seven
-entries (the four standard images and the three above); `images-pico_w.json` has three
+GitHub release carries 17.1 MB (every image as `.bin` and `.uf2`). `latest.json` has eight
+entries (the five standard images and the three above); `images-pico_w.json` has three
 images, `images-pico.json` two.
 
 What this work costs in each standard image's slot, measured with the multiarch and
@@ -273,10 +274,9 @@ it):
 The `drivers` feature (the display hub, `display`, `driver`, 8 KB) is in no standard
 image: with it the Pico 2 W image was 4.5 KB over its partition. A release publishes it as `pico2_w-nobta-drv` and `pico2-noperiph-drv`: beside everything else it is over the Pico 2 W's partition and leaves the Pico 2 under 1 KB.
 
-The 8 KB the RP2040 boards should keep free is not reachable by this work alone: without it
-the Pico has 6.1 KB and the Pico W 4.5 KB. Getting there takes moving something of about
-3 KB out of both RP2040 images (`top` is about 2 KB there, for one), or making the next
-feature an RP2350-only one, as the image switching is here.
+Both RP2040 boards now keep more than the 8 KB they should (build 1088: Pico 11 KB,
+Pico W 9 KB), after the cold code went to `-Os` and the patched TLS sources kept that
+setting.
 
 ---
 

@@ -262,7 +262,8 @@ Sent by the device unprompted on entering, and again on request.
 
 On entry the `HELLO` frame comes on its own, with no `OK` after it, because there
 was no request. `exec_max` is the most output one `EXEC` can return; with little
-memory free the device keeps less (8 KB on a Pico W), so a host relies on
+memory free the device keeps less (over the console a sixteenth of free memory,
+2 KB on a Pico W; over SSH and Bluetooth a quarter), so a host relies on
 `truncated=` rather than on this number. `bridge=1` (protocol
 3) says the image can use the host's network (see "The network bridge"). Images
 without Wi-Fi use it for every web request; images with Wi-Fi (from the release after
@@ -302,7 +303,8 @@ command finishes.
 - `OUT` frames carry the output in base64, in order.
 - `rc` is 0 when the command succeeded and 1 when it reported an error.
 - `truncated=1` means the output passed `exec_max` and the rest was dropped.
-- Output arrives when the command has finished, not as it runs.
+- Over the USB console the `OUT` frames arrive as the command prints; over SSH and
+  Bluetooth they come when it has finished.
 - While a command runs, the host must not send anything except a single `0x03`
   byte, which interrupts it the way Ctrl+C does at the prompt, and (protocol 3,
   once the host has offered the bridge) the lines that answer a `FETCH` frame.
@@ -658,7 +660,7 @@ Firmware without link mode answers `'link' is not a command`. A host can still:
   appended, and searching the output (anywhere, not only at a line start, since
   the output may not end in a newline) for `MK <token>0` or `MK <token>1`. Quoting
   the halves keeps the echo of the typed line from matching. The prompt takes at
-  most 127 characters, and the line editor repaints the line as it is typed.
+  most 255 characters, and the line editor repaints the line as it is typed.
 
 Both are what the tools did before this protocol existed. Neither returns an exit
 status or works for files coming the other way.

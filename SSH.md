@@ -78,7 +78,7 @@ A login logged in by key still needs its account's password for sudo.
 
 Put the public key from the computer (`~/.ssh/id_ed25519.pub`, `~/.ssh/id_ecdsa.pub`
 or `~/.ssh/id_rsa.pub`) on its own line in `/home/<user>/.ssh/authorized_keys` on
-the device. A key line is longer than the console's 127-character line, so it is
+the device. A key line is longer than the console's 255-character line, so it is
 easier to copy the file than to type it (`rpc put` from RPCortex Studio, or the
 `download` drive on a Pico), then
 

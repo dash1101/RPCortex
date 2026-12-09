@@ -58,8 +58,9 @@ The shell and commands will feel familiar, and `.rps` scripts carry over unchang
   tightest of all: HTTPS alone needs about 45 KB of its RAM.
 - **The ESP32-S3** (16 MB flash, 8 MB PSRAM) runs the shell, files, accounts,
   Wi-Fi, HTTPS, SSH, WebAssembly apps, tabs and swap, and updates itself over the air
-  with a rollback. Bluetooth, the microSD card, native packages and the network bridge
-  aren't there yet, and their commands say so. [ESP32.md](ESP32.md) has the details.
+  with a rollback. Bluetooth, the microSD card, native packages, the USB drive and
+  keyboard, `pulse`, `power` and the network bridge aren't there yet, and their
+  commands say so. [ESP32.md](ESP32.md) has the details.
 
 ## Put it on the board
 
@@ -71,7 +72,7 @@ the right file for the board, or the [browser flasher](https://rpc.novalabs.app/
 
 1. Download the `.uf2` for the board from the
    [releases page](https://github.com/dash1101/RPCortex/releases)
-   (`rpcortex-v2-pico2_w.uf2` for a Pico 2 W, and so on).
+   (`rpcortex-<version>-pico2_w.uf2` for a Pico 2 W, and so on).
 2. Hold the BOOTSEL button while plugging the board in. It shows up as a USB drive.
 3. Copy the `.uf2` onto that drive. The board restarts into RPCortex.
 
@@ -87,7 +88,7 @@ are variants, named for how they differ:
 | `noperiph` | without the add-on drivers (NFC, iButton, sub-GHz, LoRa) |
 | `drv` | with drivers and the display (`driver`, `display`) |
 
-So `rpcortex-v2-pico_w-btc-nosd.uf2` is a Pico W image with Bluetooth Classic and
+So `rpcortex-<version>-pico_w-btc-nosd.uf2` is a Pico W image with Bluetooth Classic and
 without microSD. A board can move between them and keep its files.
 
 **An ESP32-S3:** download `rpcortex-<version>-esp32s3.factory.bin` from the releases
@@ -148,7 +149,8 @@ firmware if one is kept. `help recovery` lists the tools for doing it by hand.
   sandbox, so one that crashes takes down its own command and nothing else.
   WebAssembly apps run on every board but the Pico W.
 - **Both cores.** Background jobs (`bg`), services, timed tasks, `ps`, `top` and
-  `kill`. A task that hogs a core is preempted after 250 ms.
+  `kill`. A task that stops yielding is asked to stop after 3 seconds and ended
+  after 6, so a stuck command costs that command and not the board.
 - **Tabs.** `tabs` puts several shells in one terminal (the USB console or an SSH
   login), with a bar showing the time, CPU, memory, free space and disk activity.
 - **Networking on the wireless boards.** Wi-Fi, HTTPS with verified certificates,
@@ -159,7 +161,9 @@ firmware if one is kept. `help recovery` lists the tools for doing it by hand.
   network; `ssh` on the device reaches other machines. Off until turned on.
   [SSH.md](SSH.md) has the details.
 - **Files.** littlefs on the onboard flash, a USB drive mode (`download`) for moving
-  files by drag and drop, and a microSD card on SPI (`sd`).
+  files by drag and drop, and a microSD card on SPI (`sd`). On a Pico 2 or Pico 2 W
+  `download` asks before it uses the partition that holds the rollback copy; `-y`
+  skips the question.
 - **One switch for every network.** `sudo network off` stops Wi-Fi, Bluetooth, SSH
   and the computer's connection over USB, across restarts; only the board's own USB
   console can turn it back on.

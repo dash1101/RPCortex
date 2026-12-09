@@ -46,7 +46,7 @@ of how it got here.
   the shell, files, accounts, link mode, Wi-Fi, HTTPS with every root and SSH run
   unchanged on ESP-IDF. Its OS tasks take turns on one core with no preemption and
   no memory protection yet, and it runs WebAssembly apps but no native packages.
-- **Proof comes in three layers:** about 135 host suites (`os/host/run_all.sh`), the
+- **Proof comes in three layers:** about 140 host suites (`os/host/run_all.sh`), the
   `selftest` package and `tools/pretest.py` on every attached board before a
   release, and the soak (`tools/soak.py`) for what only shows over days.
 
@@ -74,7 +74,9 @@ foundations, and both should land *before* anything that builds on them.
 ### 1. Preemption
 
 **Landed** — `core/preempt.{h,cpp}`, with the policy separated from the ARM
-mechanism so the arithmetic is host-tested. The slice is 250 ms. What follows is
+mechanism so the arithmetic is host-tested. The policy's slice is 250 ms, but
+`os/task_rp2.cpp` sets it to the stall-kill threshold: a task is asked to stop
+after 3 s and ended after 6, and nothing that yields is ever time-sliced. What follows is
 the reasoning it was built from; the one case still outside it is a task holding
 a lock or writing flash, where the decision is `PREEMPT_DEFER`.
 
@@ -162,8 +164,9 @@ There is no call to take back either: `sandbox_abandon_call` works by aiming an
 exception return at the shim that stood the firmware's stack back up, and with a
 direct veneer no shim ran. Unwinding the shell's own C stack instead was
 considered and rejected on two counts — the kill threshold is 6 s while the
-watchdog is 16 s precisely because a TLS handshake can hold the scheduler for
-seconds, so a 6-second unwind would abort working HTTPS fetches; and a package
+watchdog is 16 s, a margin that dates from when a TLS handshake ran in the
+radio's interrupt and held the scheduler for seconds (it runs in a task that yields
+now, `shell/tlspump.cpp`, but the interrupt still decrypts records); and a package
 wedged inside a flash write has core 1 parked by `flash_safe_execute`, which
 unwinding would leave parked for good.
 
@@ -586,7 +589,7 @@ in the layer being fixed.
 
 1. ~~Finish the current reliability pass~~ — the loader fix landed; `bench` runs
 2. ~~The package fetcher~~ — done, verified by SHA-256 against the index
-3. ~~Preemption~~ — `core/preempt.cpp`, a 250 ms slice, cooperative by default
+3. ~~Preemption~~ — `core/preempt.cpp`, a stuck task ended after 6 s, cooperative by default
 4. ~~MPU isolation for packages~~ — on ARMv8-M. ARMv6-M cannot have it
 5. ~~The six commands that need nothing but writing~~ — `diag`, `compat`,
    `inputstat`, `regreset`, `pkgdisable`, `pkgenable`, all in `shell/diag.cpp`
@@ -599,10 +602,11 @@ in the layer being fixed.
 10. **The ESP32-S3 port**, a v2.0 board — `core/` moves unchanged; the context
     switch, storage and network layers do not. ESP32.md has the board, the
     layer-by-layer plan and the order of work. Running: the shell, files, accounts,
-    Wi-Fi, TLS, SSH and WebAssembly apps (`os/esp32/`); tasks are FreeRTOS tasks
+    Wi-Fi, TLS, SSH, WebAssembly apps and updates over the air with a rollback
+    (`os/esp32/`); tasks are FreeRTOS tasks
     passing one turn between them, and the network layer runs unchanged on
-    ESP-IDF's radio and lwIP. Still to come: native packages, Bluetooth, updates
-    over the air, preemption and protection
+    ESP-IDF's radio and lwIP. Still to come: native packages, Bluetooth, preemption
+    and protection
 
 Preemption sat directly behind the fetcher rather than after it in spirit only:
 a runaway package was a reboot, and that stops being a rare annoyance the moment
@@ -814,8 +818,8 @@ All of the above except the sleep re-architecture, which is deliberately held
 back for its own reflash.
 
 `host/smp_test.cpp` is the harness: two POSIX threads, a real mutex behind
-`lock_hw_enter`, six `AFFINITY_ANY` tasks, three seconds of yielding and
-sleeping. It counts how many cores believe they are running each task and fails
+`lock_hw_enter`, six `AFFINITY_ANY` tasks, yielding and sleeping for at least
+three seconds and then until 10,000 rounds or 30 s. It counts how many cores believe they are running each task and fails
 if that is ever more than one. Measured, with the `live` check commented out of
 `runnable_on` and nothing else changed:
 

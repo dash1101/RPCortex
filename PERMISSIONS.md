@@ -47,6 +47,9 @@ device ask every time, and the everyday ones (reading, Wi-Fi, a restart) do not.
 | `features` | the list, `available` | | `add`, `remove` (another firmware image, at the next reboot; or a module's package), `cancel` |
 | `driver` | `list`, `info` | `scan` (it drives the pins it is given) | `install`, `remove`, `use` (started at every boot) |
 | `ssh` | the client, `keygen`, `pubkey`, `server status`, `server fingerprint` | | `server on`, `off`, `port`, `rekey` |
+| `date` | reading the clock | `set` | |
+| `ntp` | `show`, `server` (which one) | `ntp`, `sync`, `server <host>` | |
+| `alias`, `unalias` | the list | | defining or removing one (it runs in everyone's shell) |
 | `autonomy` | | `status` | `on`, `off` |
 | `network` | | `status` | `off`; `on`, and only at the board's own USB console |
 | `bt` | | `status`, `scan`, `advertise`, `link` (status), `link list`, `link revoke` | `link on`, `link off` |
@@ -62,8 +65,8 @@ device ask every time, and the everyday ones (reading, Wi-Fi, a restart) do not.
 | `reg` | | reading; setting anything else | `set` of `System.Autonomous`, `System.Setup`, `System.Active_User`, `System.SafeBoot*`, `System.NetworkLock`, `SSH.*`, `BT.Link`, `Alias.*`, `Pkg.Repos`, `Driver.*`, `Board.*`, `Update.Pending` |
 | Files in `/os` and `/etc` | reading (but not the account file, the registry, the device key, `/os/btlink.cfg`, `/os/ssh`, `/os/tailnet` or `/os/page`) | reading, but not the account file, the device key, `/os/btlink.cfg`, `/os/ssh`, `/os/tailnet` or `/os/page` | changing anything: `rm`, `mv`, `cp`, `touch`, `mkdir`, `rename`, `edit`, a redirect, `put`, link's `PUT`, a package's file calls; reading the account file, the device key, the Bluetooth link's credentials, the SSH host key, the tailnet keys and swapped-out memory |
 
-Everything else is as it was. `reboot`, `wifi`, `radio`, `date`, `pulse`,
-`settings`, `unload`, `pkgdisable`, `pkgenable`, `fscheck`, `alias` and the rest of
+Everything else is as it was. `reboot`, `wifi`, `radio`, `pulse`,
+`settings`, `unload`, `pkgdisable`, `pkgenable`, `fscheck` and the rest of
 the admin commands need an admin and no sudo; `ls`, `cat`, `ps` and the rest need
 nobody in particular.
 

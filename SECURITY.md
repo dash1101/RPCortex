@@ -20,7 +20,7 @@ unless they would rather not be.
 | Version | Fixes |
 |---|---|
 | The latest v2 release (v2.0 "Vela II") | Yes |
-| Earlier v2 builds | Fixed by updating: `update install`, or the new `.uf2` |
+| Earlier v2 builds | Fixed by updating: `sudo update install`, or the new `.uf2` |
 | v1 "Vela" (MicroPython, [RPCortex-OS](https://github.com/dash1101/RPCortex-OS)) | Reports are read; fixes are not promised |
 
 ## What counts

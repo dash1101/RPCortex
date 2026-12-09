@@ -9,7 +9,7 @@
 // started.
 #if defined(RPC_WASM_BUILTIN) && RPC_WASM_BUILTIN
 // Built into a firmware with PSRAM (the ESP32-S3 N16R8: 8 MB): up to 4 MB,
-// leaving the OS 512 KB. malloc keeps a block under 16 KB in the chip's own RAM
+// leaving the OS 512 KB. malloc keeps a block under 4 KB in the chip's own RAM
 // and puts a larger one (an app's linear memory, once it is that big) in the
 // PSRAM (sdkconfig.defaults). The 32 KB limit on an installed app's module
 // stays: that is what lets the same .wasm install on every board.

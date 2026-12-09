@@ -12,9 +12,10 @@ release's checksum, saves the board's flash and writes the image at offset 0. By
 it is `esptool --chip esp32s3 --after watchdog-reset write-flash 0 <file>`. Then open
 the console on either USB port at 115200: first-run setup, login and the shell, as on
 a Pico. From then on `update check` and `sudo update install` keep it current over
-Wi-Fi, and `update rollback --now` goes back. It has the shell, files, accounts and
+Wi-Fi, and `sudo update rollback --now` goes back. It has the shell, files, accounts and
 sudo, Wi-Fi, HTTPS, SSH, WebAssembly apps, `top`, `fetch`, `settings`, tabs and swap;
-native packages and Bluetooth are not on it yet.
+native packages, Bluetooth, the microSD card, the USB drive and keyboard, `pulse`
+and `power` are not on it yet.
 
 ## The first board: ESP32-S3 N16R8
 
@@ -229,7 +230,7 @@ honest (anything the host build needs a stub for is platform code).
      into every image as well, and the two share hundreds of names, so the ESP32
      sources are compiled with `os/esp32/mbedtls_rename.h` first (`rpc3_` names,
      written by `tools_mbedtls_rename.py`; run it again if the SDK's Mbed TLS
-     changes). Two copies of Mbed TLS are a large part of the 1278 KB.
+     changes). Two copies of Mbed TLS are a large part of the 1483 KB app.
    - **SSH**: `sudo ssh server on`, then from a computer `ssh dash@<board>` and
      `ssh root@<board>`: exec, an interactive login with a pty, and `link` over
      an exec channel, which answers `HELLO` first (`arch=xtensa`). The server
@@ -306,7 +307,7 @@ honest (anything the host build needs a stub for is platform code).
      `os/esp32/api_gpio_esp32.cpp`'s. `pkg` treats the runtime as installed, so
      `sudo pkg install hello` fetches the app and nothing else, and `pkg install
      wasm` says it is built in. An app may use up to 4 MB (module, memory and
-     stack; malloc puts a block over 16 KB in the PSRAM), against 64 KB on a
+     stack; malloc puts a block of 4 KB or more in the PSRAM), against 64 KB on a
      Pico; an installed app's module is still at most 32 KB, so it installs on
      every board. Seen: `sudo pkg install hello` and `hello-rs` from the
      repository, both run; `wasm run -v` of a local file; `pkg remove` takes the

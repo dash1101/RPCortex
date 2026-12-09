@@ -153,8 +153,8 @@ Checks run on every build and fail it early rather than on a device:
   error naming the symbol.
 - **It reaches the hardware only through the ABI** (`tools/pkgcheck.py`; "Checked
   when it is built", below).
-- **No two files of one package may share a file-scope name** (`tools_checkuniq.py`,
-  in this tree, or with `pkgbuild.py --checkuniq`). Separate units make that legal
+- **No two files of one package may share a file-scope name** (`os/tools_checkuniq.py`,
+  which the build runs for each package). Separate units make that legal
   on the device, but the host tests compile a package into one unit, where it is a
   redefinition.
 
@@ -667,7 +667,7 @@ which cannot load a package, the runtime is built into the firmware instead and
 there is nothing to install. It registers at most 16 apps, and each takes one of the 32 entries the OS
 keeps for commands of on-demand packages (a Pico 2 W with twenty packages and
 six apps used 28). When that table is full the runtime stays loaded, holding
-its 75 KB, and the log says so. Installing an app from a repository by name,
+its 72 KB, and the log says so. Installing an app from a repository by name,
 `wasm info` and `wasm list` have been run on an ESP32-S3 (2026-12-06), not yet
 on a Pico; `pkg upgrade` of an app has not been run on a board
 (DEVICE-UNCONFIRMED).
@@ -706,25 +706,25 @@ interpreter's 6 KB stack come from one budget: what the board has free less
 on a Pico and a Pico 2 W alike; the full-screen Rust example needs about 26 KB.
 `wasm run -v` prints the peak.
 
-- **Pico (RP2040)**: the package's 75 KB of code is copied into RAM while an app
+- **Pico (RP2040)**: the package's 72 KB of code is copied into RAM while an app
   runs. At the console a Pico had room for it and 40 KB for the app.
 - **Pico 2, Pico 2 W (RP2350)**: the package runs sandboxed, and its heap is the
   arena its header asks for (`RPC_APP_HEAP_KB(72)`, below). A Pico 2 has over
   300 KB free (`meminfo`; no app has been run on one yet). A Pico 2 W with Wi-Fi, Bluetooth, another package in its flash slot and twenty packages ran every
   example at the console, the full-screen one included, with little to spare:
   an app much bigger than those may not start there.
-- **Pico W**: not enough. Its heap is 93 KB; with nothing running, 43 KB of it was
+- **Pico W**: not enough. Its heap is 98 KB; with nothing running, 43 KB of it was
   free and 38 KB the largest piece (through `rpc exec`), and the runtime's code
-  alone is 75 KB.
+  alone is 72 KB.
 - **ESP32-S3** (runtime built into the firmware): up to 4 MB, from the 8 MB of
   PSRAM, of which 4 MB is the cap and 512 KB is left to the OS; malloc puts a
-  block over 16 KB in the PSRAM and keeps smaller ones in the chip's own RAM. An
+  block of 4 KB or more in the PSRAM and keeps smaller ones in the chip's own RAM. An
   installed app's module is still at most 32 KB, so that it installs on every
   board; `wasm run` of a file is limited only by the budget (half of it for the
   module).
 - **Through `rpc exec`** (and so `rpc install`'s check) neither Pico has the
-  room: EXEC holds a quarter of the free heap for its output while the command
-  runs. Run apps at the console (over SSH should do too, DEVICE-UNCONFIRMED).
+  room: EXEC holds part of the free heap for its output while the command runs
+  (a sixteenth over the console, a quarter over SSH or Bluetooth). Run apps at the console (over SSH should do too, DEVICE-UNCONFIRMED).
 
 **`RPC_APP_HEAP_KB(kb)`** (firmware after v2.0.789) is how any sandboxed package asks
 for more than the 12 KB arena: put it beside the other flags in

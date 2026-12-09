@@ -113,7 +113,7 @@ uint32_t task_now_ms(void) {
 //         does, because intr_check folds it in — will exit here and the shell
 //         carries on as if nothing happened.
 //   6 s   it ignored the request. Say so, and let the hardware take it.
-//   8 s   the hardware watchdog reboots.
+//  16 s   the hardware watchdog reboots (WATCHDOG_MS, below).
 //
 // The point is that a wedged COMMAND should cost you that command, not the
 // device. Only a wedged kernel should cost a reboot.

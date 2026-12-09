@@ -44,7 +44,7 @@ Boards (`./build.sh <board>`):
 | `pico2` | RP2350 | 520 KB | 512 KB | No radio. |
 | `pico_w` | RP2040 | 264 KB | 832 KB | Wi-Fi + BT. **Very little slot headroom**; check `build.sh` output. |
 | `pico` | RP2040 | 264 KB | 384 KB | No radio. The emulator image is this board (`--emu`). |
-| `esp32s3` | ESP32-S3 | 512 KB + 8 MB PSRAM | 4032 KB | Wi-Fi, SSH, WebAssembly apps. Built only by name; no native packages, Bluetooth or OTA yet. ESP32.md. |
+| `esp32s3` | ESP32-S3 | 512 KB + 8 MB PSRAM | 4032 KB | Wi-Fi, SSH, WebAssembly apps. Built only by name; no native packages or Bluetooth yet; updates over the air with a rollback. ESP32.md. |
 
 RP2040 differences that matter: no sandbox (packages run privileged), no flash
 slot for packages, the stack guard is a 32-byte MPU subregion (ARMv6-M's smallest
@@ -448,7 +448,7 @@ D1's workers do this, on either core), and `link`'s `EXEC`. So:
   else to run.
 - **Status reads must never enter the radio driver.** A battery icon that did
   froze the GUI and hung one cold boot in three.
-- **The Pico W (RP2040) has a 96 KB heap**, not the RP2350's 300+. Its lwIP receive
+- **The Pico W (RP2040) has a 98 KB heap**, not the RP2350's 300+. Its lwIP receive
   pool is 18 buffers (lwipopts.h; 32 elsewhere), the Bluetooth link's send ring and
   task stack are 4 KB there, and the SSH server and the Bluetooth link waiting for
   connections cost about 20 KB between them. `meminfo` through the link counts
@@ -665,7 +665,7 @@ D1's workers do this, on either core), and `link`'s `EXEC`. So:
 
 There are four Picos, and each image is for one: `pico` (RP2040), `pico_w`
 (RP2040 and the radio), `pico2` (RP2350) and `pico2_w`. The ESP32-S3 is flashed
-and reached differently (a `.bin` through esptool, a UART console): ESP32.md. An image for another board
+and reached differently (`rpc flash` writes its `.factory.bin`; the console is on either USB port): ESP32.md. An image for another board
 is refused by `rpc flash` and `update` (the image names its board); `--force`
 overrides, for a board whose type is not yet known. A fresh board starts in BOOTSEL
 with nothing on it, so `picotool info` cannot tell a Pico from a Pico W: put the
