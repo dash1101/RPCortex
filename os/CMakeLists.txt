@@ -668,6 +668,13 @@ if(RPC_FEATURE_WIFI)
         # Copied on only when it changed, so a configure does not rebuild it.
         configure_file(${dir}/work/${_name} ${dir}/${_name} COPYONLY)
         set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${patch})
+        # The copy is built as the file it replaces was: the cold-code list above
+        # names SDK paths, so without this a patched copy drops from -Os to -O3
+        # (9 KB of a pico2_w slot for the three TLS files, measured on build 1080).
+        get_source_file_property(_opts ${_sdk} COMPILE_OPTIONS)
+        if(_opts)
+            set_source_files_properties(${dir}/${_name} PROPERTIES COMPILE_OPTIONS "${_opts}")
+        endif()
         list(REMOVE_AT _srcs ${_at})
         list(INSERT _srcs ${_at} ${dir}/${_name})
         set_property(TARGET ${target} PROPERTY INTERFACE_SOURCES ${_srcs})
