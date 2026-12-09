@@ -3,10 +3,18 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/dash1101/RPCortex/releases"><img src="https://img.shields.io/github/v/release/dash1101/RPCortex?include_prereleases&label=Latest%20Release&color=2dd4be"></a>
+  <a href="https://github.com/dash1101/RPCortex/releases/latest"><img src="https://img.shields.io/github/v/release/dash1101/RPCortex?label=Stable&color=2dd4be"></a>
+  <a href="https://github.com/dash1101/RPCortex/releases"><img src="https://img.shields.io/github/v/release/dash1101/RPCortex?include_prereleases&label=Latest%20build&color=64748b"></a>
   <a href="https://github.com/dash1101/RPCortex/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-RPCortex-fb923c"></a>
   <a href="https://rpc.novalabs.app"><img src="https://img.shields.io/badge/docs-rpc.novalabs.app-2dd4be"></a>
   <a href="https://discord.gg/hcEWwSNDBa"><img src="https://img.shields.io/badge/chat-Discord-5865F2"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/dash1101/RPCortex">RPCortex</a> ·
+  <a href="https://github.com/dash1101/rpcortex-studio">RPCortex Studio</a> ·
+  <a href="https://github.com/dash1101/RPCortex-repo">RPCortex-repo</a> ·
+  <a href="https://rpc.novalabs.app">rpc.novalabs.app</a>
 </p>
 
 # RPCortex Vela II
@@ -24,7 +32,8 @@ The shell and commands will feel familiar, and `.rps` scripts carry over unchang
 **Contents:** [Pick a board](#pick-a-board) ·
 [Put it on the board](#put-it-on-the-board) · [First steps](#first-steps) ·
 [What it does](#what-it-does) · [Tools for the computer](#tools-for-the-computer) ·
-[Building from source](#building-from-source) · [Where to read more](#where-to-read-more)
+[Building from source](#building-from-source) · [Where to read more](#where-to-read-more) ·
+[Reporting problems](#reporting-problems)
 
 ## Pick a board
 
@@ -36,7 +45,7 @@ The shell and commands will feel familiar, and `.rps` scripts carry over unchang
 | Pico | RP2040 | 264 KB | 2 MB | 1280 KB | none |
 | ESP32-S3 (N16R8) | ESP32-S3 | 512 KB + 8 MB PSRAM | 16 MB | 8 MB | Wi-Fi |
 
-<!-- ESP32-S3 row and notes: from ESP32.md as of 2026-12-09. -->
+<!-- ESP32-S3 row, notes and install steps: from ESP32.md as of 2026-12-09. -->
 
 - **The Pico 2 W** is the main target and has had the most testing. It has the most
   memory of the Picos, the radio, and the RP2350's memory protection, which runs
@@ -53,6 +62,10 @@ The shell and commands will feel familiar, and `.rps` scripts carry over unchang
 
 ## Put it on the board
 
+The easiest way is [rpc.novalabs.app/get](https://rpc.novalabs.app/get), which picks
+the right file for the board, or the [browser flasher](https://rpc.novalabs.app/flash)
+(Chrome, Edge or Opera), which puts it on over USB from the page. By hand:
+
 **A Pico:**
 
 1. Download the `.uf2` for the board from the
@@ -61,7 +74,23 @@ The shell and commands will feel familiar, and `.rps` scripts carry over unchang
 2. Hold the BOOTSEL button while plugging the board in. It shows up as a USB drive.
 3. Copy the `.uf2` onto that drive. The board restarts into RPCortex.
 
-**An ESP32-S3:** write the `.bin` image at offset 0 with
+The plain file for each board is the standard image, and the one to pick. The others
+are variants, named for how they differ:
+
+| In the name | Means |
+|---|---|
+| `nobt` | without Bluetooth, for more free RAM |
+| `btc` | with Bluetooth Classic (`bt scan classic`) |
+| `nobta` | without the Bluetooth audio player (`btaudio`) |
+| `nosd` | without the microSD driver |
+| `noperiph` | without the add-on drivers (NFC, iButton, sub-GHz, LoRa) |
+| `drv` | with drivers and the display (`driver`, `display`) |
+
+So `rpcortex-v2-pico_w-btc-nosd.uf2` is a Pico W image with Bluetooth Classic and
+without microSD. A board can move between them and keep its files.
+
+**An ESP32-S3:** download `rpcortex-v2-esp32s3.bin` from the releases page and write
+it at offset 0 with
 [RPCortex Studio](https://github.com/dash1101/rpcortex-studio)
 (`rpc flash rpcortex-v2-esp32s3.bin`, with `--port` naming the board's serial port),
 which saves a backup of the board's flash first. [ESP32.md](ESP32.md) covers the build and the ports.
@@ -92,6 +121,7 @@ A few things worth trying first:
 | `pkg search` | What's in the package repository. |
 | `sudo pkg install greet` | Install a package; its command (`greet`) works right away. |
 | `update check` | Is there a newer release? `sudo update install` puts it on. |
+| `update channel` | Which releases the board follows: `stable` (finished milestones) or `rolling` (every build, betas too). `sudo update channel stable` picks one. |
 | `tabs` | Several shells in one terminal. Ctrl+B ? lists the keys. |
 
 Anything that changes the system (packages, accounts, firmware, what starts at boot)
@@ -149,7 +179,7 @@ firmware if one is kept. `help recovery` lists the tools for doing it by hand.
 | `driver` and `display`: one display for every program | variant image | custom image | variant image | variant image |
 | Packages sandboxed by the memory protection unit | | | yes | yes |
 | Large packages run from flash | | | yes | yes |
-| A/B firmware slots: try an update before keeping it | | | yes | yes |
+| A/B firmware slots: an update is tried before it is kept | | | yes | yes |
 
 The last three rows are hardware the RP2040 doesn't have. On the RP2040 boards the
 firmware slot is too small for everything at once, so some features need a custom
@@ -243,6 +273,14 @@ working example.
 | the emulator, and what it can't model | [emu/README.md](emu/README.md) |
 
 On the device itself, `help` covers every command.
+
+## Reporting problems
+
+Something wrong, or an idea? [Open an issue](https://github.com/dash1101/RPCortex/issues/new/choose):
+the forms ask for the board, the version (`ver`) and what `logdump` says. A security
+problem goes privately, as [SECURITY.md](SECURITY.md) explains. Changes are welcome;
+[CONTRIBUTING.md](CONTRIBUTING.md) has how. For questions and chat, there's the
+[Discord](https://discord.gg/hcEWwSNDBa).
 
 ## License
 
