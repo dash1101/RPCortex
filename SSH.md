@@ -1,8 +1,8 @@
 # SSH
 
-The Pico 2 W and the Pico W can be logged in to over the network with any SSH
-client, and can log in to other machines themselves (the Pico W makes room for it
-by leaving Bluetooth Classic out). A Pico or Pico 2 has no network of its own; it
+The Pico 2 W, the Pico W and the ESP32-S3 can be logged in to over the network with
+any SSH client, and can log in to other machines themselves (the Pico W makes room
+for it by leaving Bluetooth Classic out). A Pico or Pico 2 has no network of its own; it
 can be reached over SSH through the computer it is plugged into, whose own SSH
 server hands the login to the board: `rpc gateway` in RPCortex Studio, whose README
 ("SSH to a wired board") shows the one line to add to `authorized_keys`.
@@ -78,8 +78,9 @@ A login logged in by key still needs its account's password for sudo.
 
 Put the public key from the computer (`~/.ssh/id_ed25519.pub`, `~/.ssh/id_ecdsa.pub`
 or `~/.ssh/id_rsa.pub`) on its own line in `/home/<user>/.ssh/authorized_keys` on
-the device. A key line is longer than the console's 128-character line, so it is
-easier to copy the file than to type it: put it on the `download` drive, then
+the device. A key line is longer than the console's 127-character line, so it is
+easier to copy the file than to type it (`rpc put` from RPCortex Studio, or the
+`download` drive on a Pico), then
 
 ```
 mkdir /home/root/.ssh
@@ -158,8 +159,8 @@ keys (its host key and the key `ssh keygen` makes are ECDSA).
   logged in, so new connections are limited to 6 per 30 seconds from one address and
   12 from everyone, refused before any cryptography (`ssh server status` counts them).
   A client that has not finished the key exchange 15 seconds after connecting is
-  dropped. sudo's pause after a wrong password grows with each one in a row, to 30
-  seconds.
+  dropped. A wrong password at sudo's prompt costs a second; through link mode's
+  `AUTH` the pause grows with every three in a row, to 30 seconds.
 - **Files that decide who gets in, or what runs as root, are protected.** The host
   key lives in `/os/ssh`, which only an admin can read. An ordinary account cannot
   change anything in `/os` or `/etc` (startup items, services, installed packages,
@@ -187,9 +188,9 @@ keys (its host key and the key `ssh keygen` makes are ECDSA).
 - Remote sessions share the device's aliases and settings with the console;
   per-user `User.` settings are the console user's, so a remote session reads
   those and (as an admin) writes them. `Apps.*`, which an ordinary account's
-  packages may write, includes package settings such as Nova D1's pin map.
-- There is no command history (up-arrow) in a remote session yet, and re-keying
-  happens by data volume, not by time.
+  packages may write, includes a package's own settings, such as a pin map.
+- Each remote session has its own command history. Re-keying happens by data
+  volume, not by time.
 
 ## Testing
 
