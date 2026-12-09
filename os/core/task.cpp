@@ -967,6 +967,11 @@ bool task_crit_active(void) {
     return t ? t->crit != 0 : g_pre_init_crit != 0;
 }
 
+uint32_t task_crit_depth(void) {
+    Task *t = cur();
+    return t ? (uint32_t)t->crit : (uint32_t)g_pre_init_crit;
+}
+
 void task_alive(void) {
     if (!g_up) return;
     if (task_this_core() != 0) return;      // core 0 owns the watchdog

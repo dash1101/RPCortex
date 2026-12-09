@@ -46,12 +46,30 @@ char *cmdline_trim(char *s);
 // *append is set for '>>'.
 char *cmdline_split_redirect(char *seg, bool *append);
 
-// How much of one stage's output a pipe or a redirect keeps, from the largest
-// free block: a sixteenth of it, at least 2 KB and at most 16 KB, in whole 256s
-// (a sixteenth leaves a Pico W fetching through a pipe the room TLS needs).
-// It was a fixed 2 KB, and since a capture keeps the head, `logdump | tail`
-// showed the ring's OLDEST lines (its 48 lines are about 5 KB) and `logdump > f`
-// kept the first 2 KB. A pipeline holds two of these at once.
+// How much of one stage's output a pipe keeps, from the largest free block: a
+// sixteenth of it, at least 2 KB and at most 16 KB, in whole 256s (a sixteenth
+// leaves a Pico W fetching through a pipe the room TLS needs). It was a fixed
+// 2 KB, and since a capture keeps the head, `logdump | tail` showed the ring's
+// OLDEST lines (its 48 lines are about 5 KB). A pipeline holds two of these at
+// once.
+//
+// A redirect captures into a buffer of the same size but is not limited by it:
+// the buffer goes on into the file each time it fills (core/redirect.h). A
+// pipe cannot do the same. Its stages run one after another on one task, so
+// nothing is reading the far end while the first stage prints, and every
+// command that reads a pipe (cat, grep, wc, head, tail, sort, uniq) takes its
+// whole input as one block in memory, which sort, uniq and tail need anyway.
+// Spooling a long pipe to a file would only move the limit to the reader's
+// malloc. Streaming would mean running the stages as tasks of their own and
+// rewriting those commands to read line by line.
 uint32_t cmdline_pipe_capacity(uint32_t largest_free);
+
+// The status of `cmd > file` (or `>>`): the command's own, unless the file was
+// not written, or not all of the output reached it (core/out.h: only output
+// printed where the file cannot be written from, with the buffer full, is
+// lost). Then 1, so `a > f && rm a` stops and a script or a computer running
+// the line sees a failure. It used to be the command's status with a warning,
+// and `cat a b > c && rm a b` deleted the only whole copy.
+int cmdline_redirect_status(int cmd_status, bool truncated, bool wrote);
 
 #endif  // RPC_CMDLINE_H

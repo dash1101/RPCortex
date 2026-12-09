@@ -26,6 +26,7 @@
 #include "fsguard.h"
 #include "rpc_app.h"
 #include "netport.h"
+#include "apps.h"
 
 #include <string.h>
 #include <strings.h>
@@ -46,6 +47,11 @@ static int cmd_wget(int argc, char **argv);
 static volatile uint8_t g_last_via;
 
 HttpVia http_route(HttpTransport *t) {
+    // Every request starts here, so the stacks of tasks that have finished go
+    // back first: they are given back at a prompt's idle wait, which a package
+    // command never reaches. On a Pico W, `selftest`'s two finished helper tasks
+    // held 20 KB through its HTTPS check. Nothing is lost; their status stays.
+    task_release_finished();
     HttpVia via = HTTP_VIA_NONE;
     // Wi-Fi when the board has it and is joined; then the network port, which
     // any task may use; then the console's bridge, for a command typed there.
@@ -311,7 +317,14 @@ int net_pkg_http_request(FwHttpRequest *r, const char *extra_headers) {
     bool answered = good || s.full || (res.error == FETCH_ERR_STATUS && res.status > 0);
     if (!answered || s.failed || !closed) {
         storage_remove(r->path);
+        bool transport = res.error == FETCH_ERR_RECV || res.error == FETCH_ERR_CONNECT ||
+                         res.error == FETCH_ERR_SEND;
+        char why[160] = "";
+        // The transport's own account (what `wget` prints under its error): a
+        // package only ever saw "could not connect: host:443", whatever it was.
+        if (transport) http_last_detail(why, sizeof(why));
         if (s.failed || !closed) snprintf(r->detail, sizeof(r->detail), "The filesystem refused the page (full?).");
+        else if (why[0]) snprintf(r->detail, sizeof(r->detail), "%s: %s", fetch_error_str(res.error), why);
         else if (res.detail[0]) snprintf(r->detail, sizeof(r->detail), "%s: %s", fetch_error_str(res.error), res.detail);
         else snprintf(r->detail, sizeof(r->detail), "%s", fetch_error_str(res.error));
         return -1;
@@ -655,6 +668,8 @@ static int cmd_curl(int argc, char **argv) {
 }
 
 void http_register(void) {
+    // A request's working state makes room before it gives up (core/httpfetch.h).
+    http_fetch_set_memory(apps_make_room_step, nullptr, nullptr);
     static const Command cr{"runurl", "fetch a script and run it", cmd_runurl, nullptr,
                             LEVEL_ADMIN};
     cmd_register(&cr);

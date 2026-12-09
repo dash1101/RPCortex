@@ -7,6 +7,7 @@
 #define RPC_KERNEL_H
 
 #include <stdint.h>
+#include <stddef.h>
 
 // Single source of truth for version + codename, as v1 kept them in
 // RPCortex.py. The banner and `ver` both read these.
@@ -105,6 +106,17 @@ uint32_t heap_total(void);
 // predict whether the next allocation works; this does. Exact on the RP2 heap
 // (heap_rp2.cpp); found by probing where the platform's allocator cannot say.
 uint32_t heap_largest(void);
+
+// A block from the BOTTOM of the heap whatever its size, for something large
+// that lives only for one operation and must not be left as a hole above what
+// that operation allocates for keeps (the package loader's workspace; loader.h
+// says why). Falls back to an ordinary allocation; give it back with free().
+// Where the platform's allocator has no sides, it is malloc.
+void *heap_alloc_low(size_t n);
+// And from the TOP whatever its size: what a package load keeps (its code, data
+// and veneers), so a small piece of it does not land above the workspace and
+// turn the workspace into a hole when it goes. Same fallback.
+void *heap_alloc_high(size_t n);
 
 // The heap's own account of itself (heap_rp2.cpp; core/rheap.h). False where the
 // platform's allocator is not that one.

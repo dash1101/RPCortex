@@ -156,22 +156,12 @@ so `update rollback` and the recovery ladder can go back to it. An image of the 
 build (the usual case for `features add` on an up-to-date board) has the same
 IMAGE_DEF version, so the boot ROM would not prefer it on a normal restart; it is
 started with a flash-update boot, and the boot ROM erases the first sector of the
-partition it left. The old firmware is then gone and nothing can fall back to it
-automatically.
-
-Two ways to close that gap, neither in this step:
-
-- **Keep the sector.** The flash-update boot erases only the first 4 KB of the other
-  partition (RP2350 datasheet 5.1.16). Saving that sector to `/os` before the restart
-  makes the old image recoverable: write the sector back, check the whole partition
-  against the recorded SHA-256, and restart into it. That is what `update rollback`
-  and the ladder's second rung would do for a same-build switch. It changes the brick
-  path and must be proven on a board first.
-- **Try before you buy proper.** Build images with the TBYB flag and call
-  `rom_explicit_buy()` once the shell is up. The boot ROM then falls back by itself if
-  the new image never buys. But a TBYB image loses to a non-TBYB one on a normal boot,
-  so every update would move to flash-update boots, and buying erases the other
-  partition, which takes away the rollback copy normal updates keep today.
+partition it left (RP2350 datasheet 5.1.16). That sector is saved to
+`/os/ab_sector.bin` before the restart, beside the usual record of the running
+firmware's length and SHA-256. `update rollback` and the ladder's second rung write it
+back, check the whole partition against the record, and only then restart into it
+(core/abkeep.h). A partition written over since, or a first sector that is no longer
+blank, is refused as before.
 
 On RP2040 an image of any build is written over the running one. With
 `Update.Keep_Rollback` set, the running firmware is saved first and the ladder can

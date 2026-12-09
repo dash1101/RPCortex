@@ -223,6 +223,10 @@ uint32_t task_stack_left(void);
 void task_crit_enter(void);
 void task_crit_leave(void);
 bool task_crit_active(void);
+// How deep: every lock this task holds counts once per acquisition, and every
+// crit_enter once. A caller compares it with the locks it knows it holds to ask
+// "am I holding anything else" (storage_write_safe_here).
+uint32_t task_crit_depth(void);
 const TaskInfo *task_current(void);
 
 // --- introspection, for the task manager ------------------------------------

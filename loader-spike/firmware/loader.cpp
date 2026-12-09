@@ -48,6 +48,24 @@ void loader_set_allocator(LoaderAlloc a, LoaderFree f) {
     g_free  = f ? f : free;
 }
 
+// The workspace's own (loader.h, loader_set_work_allocator).
+static LoaderAlloc g_walloc = malloc;
+static LoaderFree  g_wfree  = free;
+
+void loader_set_work_allocator(LoaderAlloc a, LoaderFree f) {
+    g_walloc = a ? a : malloc;
+    g_wfree  = f ? f : free;
+}
+
+// Everything a load allocates and gives back before it returns (the section
+// names, the symbol bitmap, the lookup memo) comes from there too: one of them
+// taken from the top before the image would leave the same hole.
+static void *wcalloc(size_t n) {
+    void *p = g_walloc(n);
+    if (p) memset(p, 0, n);
+    return p;
+}
+
 static LoaderLockFn g_lock_take, g_lock_give;
 void loader_set_lock(LoaderLockFn take, LoaderLockFn give) { g_lock_take = take; g_lock_give = give; }
 
@@ -486,22 +504,22 @@ struct WorkGuard {
         // workspace for its own, and both relocated through the same buffers.
         if (g_lock_take) g_lock_take();
         if (g_work) return;                       // nested: the caller's
-        w.relbuf   = (Elf32_Rel *)malloc(sizeof(Elf32_Rel) * REL_CHUNK);
-        w.symwin   = (Elf32_Sym *)malloc(sizeof(Elf32_Sym) * REL_CHUNK);
-        w.shdr     = (Elf32_Shdr *)malloc(sizeof(Elf32_Shdr) * LOADER_MAX_SECTIONS);
-        w.map      = (SectionMap *)malloc(sizeof(SectionMap) * LOADER_MAX_SECTIONS);
-        w.blob_off = (uint32_t *)malloc(sizeof(uint32_t) * LOADER_MAX_SECTIONS);
-        w.ram_off  = (uint32_t *)malloc(sizeof(uint32_t) * LOADER_MAX_SECTIONS);
-        w.placed   = (bool *)malloc(sizeof(bool) * LOADER_MAX_SECTIONS);
-        w.page     = (uint8_t *)malloc(PIC_PAGE);
+        w.relbuf   = (Elf32_Rel *)g_walloc(sizeof(Elf32_Rel) * REL_CHUNK);
+        w.symwin   = (Elf32_Sym *)g_walloc(sizeof(Elf32_Sym) * REL_CHUNK);
+        w.shdr     = (Elf32_Shdr *)g_walloc(sizeof(Elf32_Shdr) * LOADER_MAX_SECTIONS);
+        w.map      = (SectionMap *)g_walloc(sizeof(SectionMap) * LOADER_MAX_SECTIONS);
+        w.blob_off = (uint32_t *)g_walloc(sizeof(uint32_t) * LOADER_MAX_SECTIONS);
+        w.ram_off  = (uint32_t *)g_walloc(sizeof(uint32_t) * LOADER_MAX_SECTIONS);
+        w.placed   = (bool *)g_walloc(sizeof(bool) * LOADER_MAX_SECTIONS);
+        w.page     = (uint8_t *)g_walloc(PIC_PAGE);
         ok = w.relbuf && w.symwin && w.shdr && w.map && w.blob_off && w.ram_off && w.placed && w.page;
         if (!ok) { release(); return; }
         g_work = &w;
         mine = true;
     }
     void release() {
-        free(w.relbuf); free(w.symwin); free(w.shdr); free(w.map);
-        free(w.blob_off); free(w.ram_off); free(w.placed); free(w.page);
+        g_wfree(w.relbuf); g_wfree(w.symwin); g_wfree(w.shdr); g_wfree(w.map);
+        g_wfree(w.blob_off); g_wfree(w.ram_off); g_wfree(w.placed); g_wfree(w.page);
         w = LoaderWork{};
     }
     ~WorkGuard() {
@@ -540,21 +558,21 @@ LoadResult app_peek(const AppSource &src, RpcAppHeader *out) {
 
     if (!names_ok(src, eh, sh)) return LOAD_ERR_NOT_ELF;
     const Elf32_Shdr &shstr = sh[eh.e_shstrndx];
-    char *names = (char *)malloc((size_t)shstr.sh_size + 1);
+    char *names = (char *)g_walloc((size_t)shstr.sh_size + 1);
     if (!names) return LOAD_ERR_OOM;
     names[shstr.sh_size] = 0;
     if (!read_exact(src, shstr.sh_offset, names, shstr.sh_size)) {
-        free(names);
+        g_wfree(names);
         return LOAD_ERR_READ;
     }
 
     int hdr_idx = -1;
     for (int i = 0; i < eh.e_shnum; i++)
         if (strcmp(section_name(names, shstr.sh_size, sh[i].sh_name), ".rpc_app_header") == 0) { hdr_idx = i; break; }
-    if (hdr_idx < 0) { free(names); return LOAD_ERR_NO_HEADER; }
+    if (hdr_idx < 0) { g_wfree(names); return LOAD_ERR_NO_HEADER; }
 
     bool ok = read_exact(src, sh[hdr_idx].sh_offset, out, sizeof(RpcAppHeader));
-    free(names);
+    g_wfree(names);
     if (!ok) return LOAD_ERR_READ;
     return header_check(*out);
 }
@@ -592,11 +610,11 @@ LoadResult app_load(const AppSource &src, LoadedApp *out) {
     // Section-name strings, needed to find .rpc_app_header.
     if (!names_ok(src, eh, sh)) return LOAD_ERR_NOT_ELF;
     const Elf32_Shdr &shstr = sh[eh.e_shstrndx];
-    char *names = (char *)malloc((size_t)shstr.sh_size + 1);
+    char *names = (char *)g_walloc((size_t)shstr.sh_size + 1);
     if (!names) return LOAD_ERR_OOM;
     names[shstr.sh_size] = 0;
     if (!read_exact(src, shstr.sh_offset, names, shstr.sh_size)) {
-        free(names);
+        g_wfree(names);
         return LOAD_ERR_READ;
     }
 
@@ -607,13 +625,13 @@ LoadResult app_load(const AppSource &src, LoadedApp *out) {
     for (int i = 0; i < eh.e_shnum; i++) {
         if (strcmp(section_name(names, shstr.sh_size, sh[i].sh_name), ".rpc_app_header") == 0) { hdr_idx = i; break; }
     }
-    if (hdr_idx < 0) { free(names); return LOAD_ERR_NO_HEADER; }
+    if (hdr_idx < 0) { g_wfree(names); return LOAD_ERR_NO_HEADER; }
     if (!read_exact(src, sh[hdr_idx].sh_offset, &out->header,
                     sizeof(RpcAppHeader))) {
-        free(names);
+        g_wfree(names);
         return LOAD_ERR_READ;
     }
-    if (LoadResult hrc = header_check(out->header)) { free(names); return hrc; }
+    if (LoadResult hrc = header_check(out->header)) { g_wfree(names); return hrc; }
 
     // Streamed the same way in the pre-scan below and the relocation pass proper,
     // so it is declared once here. Static rather than on the stack for the reason
@@ -660,8 +678,8 @@ LoadResult app_load(const AppSource &src, LoadedApp *out) {
             }
         }
         if (nsyms) {
-            uint8_t *seen = (uint8_t *)calloc((nsyms + 7) / 8, 1);
-            if (!seen) { free(names); return LOAD_ERR_OOM; }
+            uint8_t *seen = (uint8_t *)wcalloc((nsyms + 7) / 8);
+            if (!seen) { g_wfree(names); return LOAD_ERR_OOM; }
             uint32_t got_slots = 0;
             for (int i = 0; i < eh.e_shnum; i++) {
                 if (sh[i].sh_type != SHT_REL) continue;
@@ -673,7 +691,7 @@ LoadResult app_load(const AppSource &src, LoadedApp *out) {
                         have  = n - r < REL_CHUNK ? n - r : REL_CHUNK;
                         if (!read_exact(src, sh[i].sh_offset + first * sizeof(Elf32_Rel),
                                         g_relbuf, have * sizeof(Elf32_Rel))) {
-                            free(seen); free(names); return LOAD_ERR_READ;
+                            g_wfree(seen); g_wfree(names); return LOAD_ERR_READ;
                         }
                     }
                     const Elf32_Rel *rels = g_relbuf - first;
@@ -686,7 +704,7 @@ LoadResult app_load(const AppSource &src, LoadedApp *out) {
                     }
                 }
             }
-            free(seen);
+            g_wfree(seen);
             got_bytes = (got_slots * 4u + 3u) & ~3u;
         }
     }
@@ -730,7 +748,7 @@ LoadResult app_load(const AppSource &src, LoadedApp *out) {
             // offset for now; rebased below
             if (!layout_add(&total, sh[i].sh_size, sh[i].sh_addralign, &map[i].addr)) {
                 set_detail(out, "section size or alignment");
-                free(names);
+                g_wfree(names);
                 return LOAD_ERR_BAD_SECTION;
             }
             map[i].size = sh[i].sh_size;
@@ -746,7 +764,7 @@ LoadResult app_load(const AppSource &src, LoadedApp *out) {
             // is exactly where it was.
             if ((uint64_t)total + got_bytes > LOADER_MAX_IMAGE) {
                 set_detail(out, "global offset table");
-                free(names);
+                g_wfree(names);
                 return LOAD_ERR_BAD_SECTION;
             }
             total += got_bytes;
@@ -817,7 +835,7 @@ LoadResult app_load(const AppSource &src, LoadedApp *out) {
                 snprintf(out->detail, sizeof(out->detail), "%u bytes for the data half",
                          (unsigned)data_bytes);
                 if (image_raw) g_free(image_raw);
-                free(names);
+                g_wfree(names);
                 return LOAD_ERR_OOM;
             }
         } else {
@@ -826,7 +844,7 @@ LoadResult app_load(const AppSource &src, LoadedApp *out) {
                 snprintf(out->detail, sizeof(out->detail), "%u bytes for the code half",
                          (unsigned)text_bytes);
                 if (data_raw) g_free(data_raw);
-                free(names);
+                g_wfree(names);
                 return LOAD_ERR_OOM;
             }
         }
@@ -838,7 +856,7 @@ LoadResult app_load(const AppSource &src, LoadedApp *out) {
                  (unsigned)veneer_bytes);
         g_free(image_raw);
         if (data_raw) g_free(data_raw);
-        free(names);
+        g_wfree(names);
         return LOAD_ERR_OOM;
     }
 
@@ -891,7 +909,7 @@ LoadResult app_load(const AppSource &src, LoadedApp *out) {
             memset((void *)(uintptr_t)map[i].addr, 0, sh[i].sh_size);   // .bss
         } else if (!read_exact(src, sh[i].sh_offset,
                                (void *)(uintptr_t)map[i].addr, sh[i].sh_size)) {
-            free(names);
+            g_wfree(names);
             app_unload(out);
             return LOAD_ERR_READ;
         }
@@ -902,7 +920,7 @@ LoadResult app_load(const AppSource &src, LoadedApp *out) {
     int symtab_idx = -1;
     for (int i = 0; i < eh.e_shnum; i++)
         if (sh[i].sh_type == SHT_SYMTAB) { symtab_idx = i; break; }
-    if (symtab_idx < 0) { free(names); app_unload(out); return LOAD_ERR_NO_ENTRY; }
+    if (symtab_idx < 0) { g_wfree(names); app_unload(out); return LOAD_ERR_NO_ENTRY; }
 
     uint32_t nsyms = sh[symtab_idx].sh_size / sizeof(Elf32_Sym);
 
@@ -946,7 +964,7 @@ LoadResult app_load(const AppSource &src, LoadedApp *out) {
 
     uint32_t strtab_idx = sh[symtab_idx].sh_link;
     if (strtab_idx >= eh.e_shnum) {
-        free(names); app_unload(out); return LOAD_ERR_READ;
+        g_wfree(names); app_unload(out); return LOAD_ERR_READ;
     }
     // THE STRING TABLE IS NOT READ INTO RAM.
     //
@@ -1035,8 +1053,8 @@ LoadResult app_load(const AppSource &src, LoadedApp *out) {
     // deterministic: the same symbol, the same address, and veneer_emit dedups by
     // ABI index, so a hit never skips an allocation that was needed.
     struct LoadMemo { uint32_t idx, addr; uint8_t func, valid; };
-    struct MemoFree { LoadMemo *p; ~MemoFree() { free(p); } };
-    MemoFree memo{(LoadMemo *)calloc(256, sizeof(LoadMemo))};
+    struct MemoFree { LoadMemo *p; ~MemoFree() { g_wfree(p); } };
+    MemoFree memo{(LoadMemo *)wcalloc(256 * sizeof(LoadMemo))};
     auto resolve_memo = [&](uint32_t idx, uint32_t *addr, bool *is_func) -> LoadResult {
         LoadMemo *m = memo.p ? &memo.p[idx & 255u] : nullptr;
         if (m && m->valid && m->idx == idx) { *addr = m->addr; *is_func = m->func != 0; return LOAD_OK; }
@@ -1295,7 +1313,7 @@ LoadResult app_load(const AppSource &src, LoadedApp *out) {
         }
     }
 
-    free(names);
+    g_wfree(names);
     if (rc != LOAD_OK) app_unload(out);
     return rc;
 }

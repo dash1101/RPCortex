@@ -2849,6 +2849,172 @@ static LoadResult peek_file(const char *path, RpcAppHeader *h) {
     return app_peek(src, h);
 }
 
+// --- the loader's workspace leaves no hole above the image ------------------------
+//
+// On the device the heap is core/rheap: 2 KB and over from the top. The loader's
+// workspace (about 17 KB, four of its blocks over 2 KB) used to be taken first,
+// from the top, and the image under it; when the load finished it left a hole
+// of about 15 KB above a package running from RAM, cut out of the free middle.
+// On a Pico W that hole was why selftest's HTTPS check found no 17 KB block with
+// 35 KB free. The firmware takes the workspace from the bottom now
+// (heap_alloc_low); this loads each package through a real rheap that way and
+// asks that the free space after the load be one block. With the workspace
+// taken the old way (`RPC_WORK_TOP=1`: everything placed by size) it fails.
+#include "rheap.h"
+static RHeap g_rh;
+static void *rh_alloc(size_t n) { return rheap_alloc(&g_rh, (uint32_t)n); }
+static void *rh_high(size_t n)  { return rheap_alloc_side(&g_rh, (uint32_t)n, RHEAP_HIGH); }
+static void *rh_low(size_t n)   { return rheap_alloc_side(&g_rh, (uint32_t)n, RHEAP_LOW); }
+static void  rh_free(void *p)   { rheap_free(&g_rh, p); }
+
+static int check_no_hole(const char *path) {
+    // A Pico 2 W's heap, and room for Nova D1. Low memory of its own, as alloc32's.
+    const uint32_t kArena = 320u * 1024u;
+    static uint8_t *arena;
+    if (!arena) {
+        void *p = mmap(nullptr, kArena, PROT_READ | PROT_WRITE | PROT_EXEC,
+                       MAP_PRIVATE | MAP_ANONYMOUS | MAP_32BIT, -1, 0);
+        arena = p == MAP_FAILED ? nullptr : (uint8_t *)p;
+    }
+    if (!arena) { printf("  FAIL no arena for the heap-shape check\n"); return 1; }
+    FILE *f = fopen(path, "rb");
+    if (!f) return missing_artifact(path);
+    fseek(f, 0, SEEK_END); uint32_t sz = (uint32_t)ftell(f);
+    g_f = f;
+    rheap_init(&g_rh, arena, kArena, RHEAP_LARGE_MIN_DEFAULT);
+    // A few small blocks that live on, as the OS's own do.
+    void *keep[4];
+    for (int i = 0; i < 4; i++) keep[i] = rheap_alloc(&g_rh, 96 + 64 * i);
+    bool top = getenv("RPC_WORK_TOP") != nullptr;
+    // As the firmware sets them (apps_register): kept from the top, given back
+    // from the bottom. RPC_WORK_TOP=1 is how it was: both by size.
+    loader_set_allocator(top ? rh_alloc : rh_high, rh_free);
+    loader_set_work_allocator(top ? rh_alloc : rh_low, rh_free);
+    AppSource src{}; src.read = file_read; src.ctx = nullptr; src.size = sz;
+    LoadedApp app;
+    LoadResult rc = app_load(src, &app);
+    RheapStats st{};
+    rheap_stats(&g_rh, &st);
+    const char *name = strrchr(path, '/');
+    name = name ? name + 1 : path;
+    int bad = 0;
+    if (rc != LOAD_OK) {
+        printf("  FAIL %-12s heap shape: did not load (%s)\n", name, load_result_str(rc));
+        bad = 1;
+    } else {
+        // One block, give or take the small blocks' rounding: nothing above the
+        // image, and nothing more than a few hundred bytes below the middle.
+        bool one = st.high_holes == 0 && st.low_holes < 512 && st.largest + 1024 >= st.free;
+        if (!one) {
+            printf("  FAIL %-12s heap shape after the load: %u free, largest %u, "
+                   "holes %u below and %u above the middle\n", name, (unsigned)st.free,
+                   (unsigned)st.largest, (unsigned)st.low_holes, (unsigned)st.high_holes);
+            bad = 1;
+        }
+        app_unload(&app);
+    }
+    for (int i = 0; i < 4; i++) rheap_free(&g_rh, keep[i]);
+    const char *chk = rheap_check(&g_rh);
+    if (chk) { printf("  FAIL %-12s heap after the load: %s\n", name, chk); bad = 1; }
+    loader_set_allocator(alloc32, free32);
+    loader_set_work_allocator(nullptr, nullptr);
+    fclose(f);
+    g_f = nullptr;
+    return bad;
+}
+
+// `run x.app` OF A FAT PACKAGE (apps_fat_slice): the slice for this board is
+// read in place, behind the other builds in the file, its hash checked first.
+// A real package is wrapped as the armv8m build after a WebAssembly one, so the
+// slice starts at an offset that is not zero, and the load through the slice
+// must come out as the load of the file on its own. A changed byte is refused
+// before anything is loaded.
+#include "../shell/apps.h"
+#include "sha256.h"
+static uint8_t *g_fatbuf; static uint32_t g_fatlen;
+static int fat_mem_read(void *, uint32_t off, void *dst, uint32_t len) {
+    if (off > g_fatlen) return -1;
+    uint32_t n = g_fatlen - off; if (n > len) n = len;
+    memcpy(dst, g_fatbuf + off, n);
+    return (int)n;
+}
+static int check_fat_run(const char *path) {
+    FILE *f = fopen(path, "rb");
+    if (!f) return 1;
+    fseek(f, 0, SEEK_END); uint32_t sz = (uint32_t)ftell(f); fseek(f, 0, SEEK_SET);
+    static const uint8_t wasm[] = {0, 'a', 's', 'm', 1, 0, 0, 0, 0xEE, 0xEE};
+    const uint32_t head = 8 + 2 * 52;
+    uint32_t off0 = head, off1 = (off0 + sizeof(wasm) + 3) & ~3u;
+    g_fatlen = off1 + sz;
+    g_fatbuf = (uint8_t *)calloc(1, g_fatlen);
+    memcpy(g_fatbuf, "RPCF", 4); g_fatbuf[4] = 1; g_fatbuf[6] = 2;
+    auto entry = [&](int i, const char *tgt, uint32_t off, uint32_t n) {
+        uint8_t *e = g_fatbuf + 8 + i * 52;
+        memcpy(e, tgt, strlen(tgt));
+        memcpy(e + 12, &off, 4); memcpy(e + 16, &n, 4);
+        Sha256Ctx c; sha256_init(&c); sha256_update(&c, g_fatbuf + off, n); sha256_final(&c, e + 20);
+    };
+    memcpy(g_fatbuf + off0, wasm, sizeof(wasm));
+    if (fread(g_fatbuf + off1, 1, sz, f) != sz) { fclose(f); return 1; }
+    fclose(f);
+    entry(0, "wasm", off0, sizeof(wasm));
+    entry(1, "armv8m", off1, sz);
+
+    int bad = 0;
+    AppSource whole{}; whole.read = fat_mem_read; whole.size = g_fatlen;
+    FatSliceSrc ctx; AppSource slice{}; char why[96];
+    int r = apps_fat_slice(&whole, "armv8m", &ctx, &slice, why, sizeof(why));
+    if (r != 1 || slice.size != sz) { printf("  FAIL %s: fat slice not taken (%d: %s)\n", path, r, why); bad++; }
+    else {
+        // One at a time, through a heap that takes them back (alloc32 does not).
+        static uint8_t *arena;
+        const uint32_t kArena = 320u * 1024u;
+        if (!arena) {
+            void *p = mmap(nullptr, kArena, PROT_READ | PROT_WRITE | PROT_EXEC,
+                           MAP_PRIVATE | MAP_ANONYMOUS | MAP_32BIT, -1, 0);
+            arena = p == MAP_FAILED ? nullptr : (uint8_t *)p;
+        }
+        if (!arena) { free(g_fatbuf); printf("  FAIL no arena for the fat check\n"); return 1; }
+        rheap_init(&g_rh, arena, kArena, RHEAP_LARGE_MIN_DEFAULT);
+        loader_set_allocator(rh_high, rh_free);
+        loader_set_work_allocator(rh_low, rh_free);
+        LoadedApp a{}, b{};
+        char name[sizeof(a.header.name)] = "";
+        LoadResult ra = app_load(slice, &a);
+        uint32_t ta = 0, da = 0;
+        if (ra == LOAD_OK) { snprintf(name, sizeof(name), "%s", a.header.name); ta = a.text_size; da = a.data_size; app_unload(&a); }
+        g_f = fopen(path, "rb");
+        AppSource plain{}; plain.read = file_read; plain.size = sz;
+        LoadResult rb = app_load(plain, &b);
+        fclose(g_f); g_f = nullptr;
+        if (ra != LOAD_OK || rb != LOAD_OK || strcmp(name, b.header.name) != 0 ||
+            ta != b.text_size || da != b.data_size) {
+            printf("  FAIL %s: the fat slice loaded differently (%d / %d)\n", path, ra, rb); bad++;
+        }
+        if (rb == LOAD_OK) app_unload(&b);
+        loader_set_allocator(alloc32, free32);
+        loader_set_work_allocator(nullptr, nullptr);
+    }
+    AppSource plain_mem{}; plain_mem.read = fat_mem_read; plain_mem.size = g_fatlen;
+    // Not fat: the same bytes without the magic are left alone.
+    g_fatbuf[0] = 'X';
+    if (apps_fat_slice(&plain_mem, "armv8m", &ctx, &slice, why, sizeof(why)) != 0) {
+        printf("  FAIL %s: a file that is not fat was taken for one\n", path); bad++;
+    }
+    g_fatbuf[0] = 'R';
+    g_fatbuf[off1 + sz / 2] ^= 0x40;
+    if (apps_fat_slice(&whole, "armv8m", &ctx, &slice, why, sizeof(why)) != -1 || !strstr(why, "checksum")) {
+        printf("  FAIL %s: a changed byte in the slice was not refused (%s)\n", path, why); bad++;
+    }
+    g_fatbuf[off1 + sz / 2] ^= 0x40;
+    if (apps_fat_slice(&whole, "xtensa", &ctx, &slice, why, sizeof(why)) != -1 || !strstr(why, "WebAssembly")) {
+        printf("  FAIL %s: a WebAssembly slice was not sent to pkg install (%s)\n", path, why); bad++;
+    }
+    free(g_fatbuf); g_fatbuf = nullptr;
+    return bad;
+}
+
+
 int main(int argc, char **argv) {
     // Run BEFORE the built-artifact gate below, which `return`s early when this
     // suite has nothing built to load against (task #101). The misalign fixture
@@ -3028,6 +3194,19 @@ int main(int argc, char **argv) {
         // And every PIC package a third way: installed to a flash slot and loaded
         // from it, which is the whole of task #93 stage 3.
         for (int i = 0; i < napps; i++) if (is_pic(kApps[i])) fails += check_pic(kApps[i]);
+        // And the shape of the heap each load leaves behind.
+        {
+            int bad = 0;
+            for (int i = 0; i < napps; i++) bad += check_no_hole(kApps[i]);
+            if (!bad) printf("  ok   %d loads leave the free space in one block (workspace from the bottom)\n", napps);
+            fails += bad;
+        }
+        {
+            int bad = 0;
+            for (int i = 0; i < napps; i++) bad += check_fat_run(kApps[i]);
+            if (!bad) printf("  ok   %d packages run from inside a fat package, hash checked, as from their own file\n", napps);
+            fails += bad;
+        }
 
         // THE ARMV8M BUILDS (apps/armv8m/, tools/pkgbuild.py), all three ways
         // again. Thumb-2 brings relocations the armv6m builds never had

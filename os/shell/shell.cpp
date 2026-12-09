@@ -23,10 +23,13 @@ bool sysapps_explain(const char *cmd);   // sysapps.cpp
 #include "apps.h"
 #include "pkg.h"
 #include "history.h"
+#include "rpc_app.h"
+static_assert(HIST_LINE_MAX == RPC_SHELL_LINE_MAX, "history keeps whole what the prompt takes");
 #include "out.h"
 #include "path.h"
 #include "fsguard.h"
 #include "cmdline.h"
+#include "redirect.h"
 #include "perms.h"
 #include "sudo.h"
 #include "blackbox.h"
@@ -601,7 +604,8 @@ static int cmd_run(int argc, char **argv) {
 // The line is copied onto the heap because the caller's buffer is a stack local
 // that will be gone before the task first runs. The task frees it on the way
 // out, which is the only place that can know it is finished with it.
-struct BgJob { char line[128]; bool trusted; };
+// Sized to the line: a cut one would run something else in the background.
+struct BgJob { bool trusted; char line[]; };
 
 static int run_segment(char *seg);      // defined with the pipeline machinery
 
@@ -623,9 +627,10 @@ static int bg_entry(void *arg) {
 // needs the pid to watch what it started. `trusted` is for the supervisor only.
 int shell_bg_spawn(const char *line, bool trusted) {
     if (!line || !line[0]) return -1;
-    BgJob *job = (BgJob *)malloc(sizeof(BgJob));
+    size_t n = strlen(line) + 1;
+    BgJob *job = (BgJob *)malloc(sizeof(BgJob) + n);
     if (!job) return -1;
-    snprintf(job->line, sizeof(job->line), "%s", line);
+    memcpy(job->line, line, n);
     job->trusted = trusted;
     // The task is named after the command, the way `ps` has always shown them.
     char name[TASK_NAME_MAX];
@@ -642,11 +647,15 @@ int shell_bg_spawn(const char *line, bool trusted) {
 static int cmd_bg(int argc, char **argv) {
     if (argc < 2) { help_usage("bg"); return 1; }
 
-    char line[sizeof(((BgJob *)nullptr)->line)];
+    char line[HIST_LINE_MAX];
     line[0] = 0;
     for (int i = 1; i < argc; i++) {
-        if (i > 1) strncat(line, " ", sizeof(line) - strlen(line) - 1);
-        strncat(line, argv[i], sizeof(line) - strlen(line) - 1);
+        if (strlen(line) + 1 + strlen(argv[i]) >= sizeof(line)) {
+            out_err("That command is too long to run in the background whole.");
+            return 1;
+        }
+        if (i > 1) strcat(line, " ");
+        strcat(line, argv[i]);
     }
 
     int pid = shell_bg_spawn(line, /*trusted*/false);
@@ -1102,6 +1111,41 @@ __attribute__((noinline)) static bool redirect_write(const char *outfile, bool a
     return ok;
 }
 
+// The redirect's state for a capture that spills into the file (core/redirect.h),
+// or null to capture as a pipe does: a path too long to resolve (redirect_write
+// says so at the end) or no memory for the state, which then fails the line
+// only if the output does not fit the buffer, as it did before.
+__attribute__((noinline)) static Redirect *redirect_open(const char *outfile, bool append) {
+    char path[128];
+    if (!path_resolve(fs_cwd(), outfile, path, sizeof(path))) return nullptr;
+    return redirect_new(path, append, fs_may_change);
+}
+
+// After the command, for a redirect that spilled: the rest of the output, the
+// close, and what to say if the file did not get all of it. The permission was
+// asked (silently) when the file was first opened, with the command's own sudo
+// in force; a refusal is explained here, with that sudo put back for the
+// explanation, by the same check the one-write path uses.
+__attribute__((noinline)) static bool redirect_close(Redirect *rd, const char *outfile,
+                                                     bool sudo_stage, const char *tail, uint32_t n) {
+    char path[128];
+    if (!path_resolve(fs_cwd(), outfile, path, sizeof(path))) path[0] = 0;
+    uint32_t written = 0;
+    RedirectResult r = redirect_end(rd, tail, n, &written);
+    if (r == REDIRECT_OK) return true;
+    if (r == REDIRECT_REFUSED) {
+        TaskShell *ts = task_shell();
+        bool was = ts->elevated;
+        if (sudo_stage) ts->elevated = true;
+        if (fs_allow_change(path)) out_err("Could not write %s.", path);
+        ts->elevated = was;
+        return false;
+    }
+    out_err("Could not write all of the output to %s: it holds only the first part (about %u bytes).",
+            path[0] ? path : outfile, (unsigned)written);
+    return false;
+}
+
 static int run_segment(char *seg) {
     bool append = false;
     char *outfile = cmdline_split_redirect(seg, &append);
@@ -1135,12 +1179,18 @@ static int run_segment(char *seg) {
         if (pipe) *pipe = 0;
 
         bool capturing = !last || outfile;
+        // `cmd > f` hands its buffer on to the file whenever it fills, so all of
+        // the output arrives however long it is. A pipe cannot: see cmdline.h.
+        Redirect *rd = (last && outfile) ? redirect_open(outfile, append) : nullptr;
         if (capturing) {
             if (!buf_a) buf_a = (char *)malloc(pipe_cap);
-            if (!buf_a) { out_err("Not enough memory for a pipeline."); status = 1; break; }
+            if (!buf_a) { redirect_free(rd); out_err("Not enough memory for a pipeline."); status = 1; break; }
             // A capture that did not start must not be ended or read: ending it
             // would end somebody else's, and buf_a holds nothing yet.
-            if (!out_capture_begin(buf_a, pipe_cap)) {
+            bool began = rd ? out_capture_begin_spill(buf_a, pipe_cap, redirect_spill, rd)
+                            : out_capture_begin(buf_a, pipe_cap);
+            if (!began) {
+                redirect_free(rd);
                 out_err("Too many pipes and redirects running at once to start another.");
                 status = 1;
                 break;
@@ -1152,11 +1202,28 @@ static int run_segment(char *seg) {
 
         if (capturing) {
             uint32_t n = out_capture_end();
-            if (out_capture_overflowed())
-                out_warn("Output truncated at %u bytes.", (unsigned)(pipe_cap - 1));
+            bool truncated = out_capture_overflowed();
             if (last && outfile) {
-                if (!redirect_write(outfile, append, sudo_stage, buf_a, n)) status = 1;
+                // Output that fitted the buffer is written in one go, as it
+                // always was; output that did not has been going to the file as
+                // it came, and the rest follows it. Anything lost on the way (a
+                // file that could not be written, or output printed where the
+                // file could not be written from while the buffer was full)
+                // fails the line, so nothing chained after it with && runs on a
+                // file that is not what it looks like (core/cmdline.h).
+                bool wrote;
+                if (redirect_spilled(rd)) {
+                    wrote = redirect_close(rd, outfile, sudo_stage, buf_a, n);
+                } else {
+                    redirect_free(rd);
+                    wrote = redirect_write(outfile, append, sudo_stage, buf_a, n);
+                }
+                if (truncated && wrote)
+                    out_err("Only part of the output reached %s: the rest could not be written out "
+                            "as it came, so this counts as a failure.", outfile);
+                status = cmdline_redirect_status(status, truncated, wrote);
             } else {
+                if (truncated) out_warn("Output truncated at %u bytes.", (unsigned)(pipe_cap - 1));
                 // Hand this stage's output to the next as its input. The buffers
                 // swap rather than copy: the next stage captures into the other
                 // one while reading from this.
@@ -1288,7 +1355,7 @@ void shell_prompt_text(char *out, unsigned cap) {
 }
 
 void shell_run(void) {
-    char line[128];
+    char line[HIST_LINE_MAX];   // what history keeps whole
 
     // So the watchdog and task_kill know which task must never be terminated.
     // Ending the shell leaves a device nobody can type at.

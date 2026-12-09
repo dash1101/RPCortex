@@ -19,7 +19,9 @@ set(RPC_CORE
     registry users ident persist out banner vmem arena mpu ptrcheck governor
     rheap pager autoswap
     # The HTTP client is in every image; only its transport is Wi-Fi.
-    httpfetch httpparse)
+    httpfetch httpparse
+    # `cmd > f` streamed into the file (shell.cpp).
+    redirect)
 set(RPC_SHELL
     command session fs netlock apps pkg pkgrepo pkgwasm sysapps sysapps_builtin editor rpscmd text
     user help imagefeatures featurescmd swap ps logcmd devkey fsguard stock

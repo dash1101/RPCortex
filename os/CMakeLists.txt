@@ -142,6 +142,7 @@ add_executable(rpcortex_v2
     ${OS_ROOT}/core/textcore.cpp
     ${OS_ROOT}/core/history.cpp
     ${OS_ROOT}/core/sha256.cpp
+    ${OS_ROOT}/core/abkeep.cpp
     ${OS_ROOT}/core/sha512.cpp
     ${OS_ROOT}/core/ed25519.cpp
     ${OS_ROOT}/core/relsig.cpp
@@ -153,6 +154,7 @@ add_executable(rpcortex_v2
     ${OS_ROOT}/core/users.cpp
     ${OS_ROOT}/core/ident.cpp
     ${OS_ROOT}/core/persist.cpp
+    ${OS_ROOT}/core/redirect.cpp
     ${OS_ROOT}/core/out.cpp
     ${OS_ROOT}/core/banner.cpp
     ${OS_ROOT}/shell/command.cpp
@@ -440,6 +442,7 @@ if(RPC_COLD_SIZE AND CMAKE_BUILD_TYPE STREQUAL "Release")
         ${OS_ROOT}/core/lineedit.cpp ${OS_ROOT}/core/btcred.cpp ${OS_ROOT}/core/blechan.cpp
         ${OS_ROOT}/core/tui.cpp ${OS_ROOT}/core/tuikey.cpp ${OS_ROOT}/core/tuilist.cpp
         ${OS_ROOT}/core/vmem.cpp ${OS_ROOT}/core/registry.cpp ${OS_ROOT}/core/persist.cpp
+        ${OS_ROOT}/core/redirect.cpp
         ${OS_ROOT}/core/secret.cpp ${OS_ROOT}/core/protect.cpp ${OS_ROOT}/core/sha256.cpp
         ${OS_ROOT}/core/b64.cpp ${OS_ROOT}/core/cmdline.cpp ${OS_ROOT}/core/clockcfg.cpp
         ${OS_ROOT}/core/detach.cpp ${OS_ROOT}/core/nfcframe.cpp ${OS_ROOT}/core/advice.cpp

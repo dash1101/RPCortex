@@ -116,3 +116,8 @@ uint32_t cmdline_pipe_capacity(uint32_t largest_free) {
     if (cap < 2048u) cap = 2048u;
     return cap;
 }
+
+int cmdline_redirect_status(int cmd_status, bool truncated, bool wrote) {
+    if (!wrote || truncated) return 1;
+    return cmd_status;
+}

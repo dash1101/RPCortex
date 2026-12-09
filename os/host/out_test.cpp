@@ -323,6 +323,97 @@ int main(int argc, char **argv) {
         task_shell()->term = was;
     }
 
+    // A spilling capture (a redirect): the buffer is handed on when it fills
+    // and when it is half full; a spill that declines keeps the bytes, and only
+    // a full buffer with a declining spill loses any, which it reports.
+    {
+        struct Spill {
+            std::string got;
+            bool accept = true;
+            int calls = 0;
+            bool nested = false;
+            static bool fn(void *ctx, const char *d, uint32_t n) {
+                Spill *s = (Spill *)ctx;
+                s->calls++;
+                if (s->nested) out_multi("printed during the spill");
+                if (!s->accept) return false;
+                s->got.append(d, n);
+                return true;
+            }
+        };
+        char sb[64];
+        Spill sp;
+        std::string want;
+        ck(out_capture_begin_spill(sb, sizeof(sb), Spill::fn, &sp), "a spilling capture begins");
+        for (int i = 0; i < 40; i++) {
+            out_multi("%sline %02d%s", C_CYAN, i, C_RESET);
+            char l[16]; snprintf(l, sizeof(l), "line %02d\n", i); want += l;
+        }
+        uint32_t n = out_capture_end();
+        sp.got.append(sb, n);
+        ck(sp.got == want && !out_capture_overflowed(), "40 lines through a 64-byte buffer arrive whole and in order");
+        ck(sp.calls > 5, "handed on as it filled");
+
+        Spill no; no.accept = false;
+        out_capture_begin_spill(sb, sizeof(sb), Spill::fn, &no);
+        out_multi("0123456789");          // under half: kept, no loss
+        ck(!out_capture_overflowed(), "a declined spill keeps what fits");
+        for (int i = 0; i < 10; i++) out_multi("0123456789");
+        out_capture_end();
+        ck(out_capture_overflowed(), "and past a full buffer reports the loss");
+
+        Spill ne; ne.nested = true;
+        out_capture_begin_spill(sb, sizeof(sb), Spill::fn, &ne);
+        for (int i = 0; i < 10; i++) out_multi("0123456789");
+        n = out_capture_end();
+        ck(out_capture_overflowed(), "data printed during a spill is not mixed in, and counts as lost");
+        ck(ne.got.find("during") == std::string::npos, "it is not in what was handed on");
+    }
+
+    // A link EXEC's capture (out_capture_begin_spill_all): what a person would
+    // see, status lines included, handed on as it is printed rather than held
+    // to the end, so its buffer can be small.
+    {
+        struct Spill2 {
+            std::string got; int calls = 0;
+            static bool fn(void *ctx, const char *d, uint32_t n) {
+                Spill2 *s = (Spill2 *)ctx; s->calls++; s->got.append(d, n); return true;
+            }
+        };
+        char sb[64];
+        Spill2 sp;
+        ck(out_capture_begin_spill_all(sb, sizeof(sb), Spill2::fn, &sp), "a tagged spilling capture begins");
+        out_info("a status line");
+        for (int i = 0; i < 30; i++) out_multi("row %02d", i);
+        out_err("and an error");
+        uint32_t n = out_capture_end();
+        sp.got.append(sb, n);
+        ck(sp.got.find("a status line") != std::string::npos && sp.got.find("and an error") != std::string::npos,
+           "the status lines come too");
+        ck(sp.got.find("row 00") < sp.got.find("row 29") && sp.got.find("row 29") != std::string::npos &&
+           !out_capture_overflowed(), "30 rows through a 64-byte buffer, whole and in order");
+        ck(sp.calls > 5, "handed on as it was printed");
+    }
+
+    // Read after its end, the overflow is the ENDED frame's, even with another
+    // capture still open under it: a pipe or a redirect inside a link EXEC, an
+    // SSH session or fw_shell_run. It used to answer for the frame underneath,
+    // so a truncated pipe said nothing and a redirect that lost output counted
+    // as written, whenever anything captured around the line.
+    {
+        char outer[256], inner[16];
+        out_capture_begin_all(outer, sizeof(outer));
+        out_capture_begin(inner, sizeof(inner));
+        out_multi("this is longer than sixteen bytes");
+        out_capture_end();
+        ck(out_capture_overflowed(), "a pipe stage that overflowed says so under an outer capture");
+        out_capture_begin(inner, sizeof(inner));
+        out_multi("short");
+        out_capture_end();
+        ck(!out_capture_overflowed(), "and one that did not, does not");
+        out_capture_end();
+        ck(!out_capture_overflowed(), "the outer one did not overflow either");
+    }
     printf("  out: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }

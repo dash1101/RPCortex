@@ -31,6 +31,7 @@
 #include <reent.h>
 #include <stdint.h>
 #include <string.h>
+#include <stdlib.h>
 
 #include "pico/stdlib.h"
 #include "hardware/sync.h"
@@ -151,6 +152,26 @@ void *_realloc_r(struct _reent *r, void *old, size_t n) {
 }  // extern "C"
 
 // --- what the rest of the OS asks ----------------------------------------------------
+
+// These two bypass _malloc_r, so an RPC_HEAPTRACE build's trace sees their
+// blocks only when they are freed.
+void *heap_alloc_low(size_t n) {
+    void *p;
+    {
+        HeapHeld held;
+        p = rheap_alloc_side(&g_heap, (uint32_t)n, RHEAP_LOW);
+    }
+    return p ? p : malloc(n);
+}
+
+void *heap_alloc_high(size_t n) {
+    void *p;
+    {
+        HeapHeld held;
+        p = rheap_alloc_side(&g_heap, (uint32_t)n, RHEAP_HIGH);
+    }
+    return p ? p : malloc(n);
+}
 
 uint32_t heap_total(void) {
     HeapHeld held;

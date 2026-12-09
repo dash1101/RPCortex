@@ -213,11 +213,17 @@ void task_watchdog_feed(void) {
         return;
     }
 
+    // The two notices below are printed from inside the scheduler, as the task
+    // that stalled, and that task may be in the middle of `cmd > f`. Inside a
+    // crit section the redirect's spill sees it is not a place to write the file
+    // from (storage_write_safe_here) and keeps the line in its buffer.
     if (stall >= STALL_KILL_MS && g_last_stage < 2) {
         g_last_stage = 2;
+        crit_enter();
         out_errp("watchdog", "'%s' (pid %d) has not responded for %u s.",
                  t->name, t->pid, (unsigned)(stall / 1000));
         out_multi("  It ignored the request to stop. Rebooting shortly.");
+        crit_leave();
         log_addf(LOG_K_ERR, "watchdog: '%s' pid %d unresponsive %u ms",
                  t->name, t->pid, (unsigned)stall);
         return;
@@ -225,8 +231,10 @@ void task_watchdog_feed(void) {
 
     if (g_last_stage < 1) {
         g_last_stage = 1;
+        crit_enter();
         out_warnp("watchdog", "'%s' (pid %d) has not yielded for %u s — asking it to stop.",
                   t->name, t->pid, (unsigned)(stall / 1000));
+        crit_leave();
         log_addf(LOG_K_WARN, "watchdog: asking '%s' pid %d to stop after %u ms",
                  t->name, t->pid, (unsigned)stall);
         task_kill(t->pid);

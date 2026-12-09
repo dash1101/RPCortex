@@ -124,6 +124,18 @@ bool http_fetch(const HttpTransport *t, const char *url,
 
 const char *fetch_error_str(int err);
 
+// SHORT OF MEMORY IS NOT THE END, here either. A fetch's working state is the
+// first thing a request allocates, over Wi-Fi and through the bridge alike, and
+// it used to fail outright: on a Pico W in `selftest`, two finished package
+// tasks still held 20 KB and the largest block was 4.7 KB, so the request said
+// "not enough memory" before any connection was tried. `make_room` gives back
+// one thing (the firmware passes apps_make_room_step) and says whether it did;
+// each allocation is tried again after each. `alloc` and `release` replace
+// malloc and free, for the host suites only. Set once at start; null keeps the
+// default.
+void http_fetch_set_memory(bool (*make_room)(void),
+                           void *(*alloc)(size_t), void (*release)(void *));
+
 // Append one "Name: value" argument (as given to `curl -H`) to `block` as
 // "Name: value\r\n", normalising the spacing around the colon. `cap` is the size
 // of the whole buffer, terminator included. Returns false, leaving `block`

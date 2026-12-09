@@ -19,4 +19,17 @@ void text_for_lines(char *buf, uint32_t len, LineFn cb, void *ctx);
 // Number of lines, for head/tail bounds.
 uint32_t text_line_count(const char *buf, uint32_t len);
 
+// THE SAME, A PIECE AT A TIME, for a file read from storage in pieces rather
+// than whole: wc and grep of a file longer than the 16 KB the commands hold.
+// A word or a line that straddles two pieces counts once.
+struct TextCounter { uint32_t lines, words, bytes; bool in_word; };
+void text_count_more(TextCounter *c, const char *buf, uint32_t len);
+
+// Lines out of pieces. `line` (cap bytes) is where a line is put together; a
+// line longer than cap - 1 is given cut to that and `cut` counts it. Finish
+// with text_lines_end for a last line with no newline.
+struct LineJoiner { char *line; uint32_t cap, len, n, cut; bool skipping; };
+void text_lines_more(LineJoiner *j, const char *buf, uint32_t len, LineFn cb, void *ctx);
+void text_lines_end(LineJoiner *j, LineFn cb, void *ctx);
+
 #endif  // RPC_TEXTCORE_H

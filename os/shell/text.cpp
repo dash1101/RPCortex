@@ -77,14 +77,29 @@ static void say_unreadable(const char *arg) {
     say_missing(arg);
 }
 
+// The file `arg` names, if it is one this account may read: its path and size.
+// Says nothing; read_file's callers and say_missing do.
+static bool text_file(const char *arg, char *path, size_t cap, uint32_t *size) {
+    if (!path_resolve(fs_cwd(), arg, path, cap)) return false;
+    if (!fs_allow_read(path)) return false;
+    bool is_dir = false;
+    *size = 0;
+    return storage_stat(path, &is_dir, size) && !is_dir;
+}
+
+static char *read_file_ex(const char *arg, uint32_t *out_len, bool *truncated, bool from_end);
 static char *read_file(const char *arg, uint32_t *out_len, bool *truncated) {
+    return read_file_ex(arg, out_len, truncated, false);
+}
+
+// The LAST 16 KB of a longer file, from the first whole line in them: what
+// `tail` wants. It used to read the first 16 KB like everything else and print
+// their last lines, as though they were the file's.
+static char *read_file_ex(const char *arg, uint32_t *out_len, bool *truncated, bool from_end) {
     if (truncated) *truncated = false;
     char path[128];
-    if (!path_resolve(fs_cwd(), arg, path, sizeof(path))) return nullptr;
-    if (!fs_allow_read(path)) return nullptr;
-    bool is_dir = false;
     uint32_t size = 0;
-    if (!storage_stat(path, &is_dir, &size) || is_dir) return nullptr;
+    if (!text_file(arg, path, sizeof(path), &size)) return nullptr;
     // Sized to the file (up to the cap), not always 16 KB: a Pico W with an SSH
     // session open often has no 16 KB block, and a 2 KB file needs 2 KB.
     uint32_t cap = size < TEXT_CAP ? size : TEXT_CAP;
@@ -94,11 +109,39 @@ static char *read_file(const char *arg, uint32_t *out_len, bool *truncated) {
                 arg, (unsigned)((cap + 1023) / 1024), (unsigned)(heap_largest() / 1024));
         return nullptr;
     }
-    uint32_t n = storage_read_file(path, (uint8_t *)buf, cap);
+    uint32_t from = from_end && size > cap ? size - cap : 0;
+    uint32_t n = from ? storage_read_at(path, from, (uint8_t *)buf, cap)
+                      : storage_read_file(path, (uint8_t *)buf, cap);
     buf[n] = 0;
+    if (from) {                                   // the first line is part of one
+        char *nl = (char *)memchr(buf, '\n', n);
+        uint32_t skip = nl ? (uint32_t)(nl - buf) + 1 : 0;
+        memmove(buf, buf + skip, n - skip + 1);
+        n -= skip;
+    }
     if (out_len) *out_len = n;
     if (truncated) *truncated = (size > TEXT_CAP);
     return buf;
+}
+
+// A FILE OF ANY LENGTH, a piece at a time, in TEXT_PIECE bytes of memory: for
+// wc and grep, which used to stop at 16 KB ("(truncated)", "File truncated at
+// 16 KB") on a log that had grown past it. False when the file cannot be read
+// at all; `fn` sees every piece in order. Ctrl+C stops it.
+#define TEXT_PIECE 1024
+typedef void (*PieceFn)(void *ctx, const char *buf, uint32_t len);
+static bool for_pieces(const char *arg, PieceFn fn, void *ctx, char *piece) {
+    char path[128];
+    uint32_t size = 0;
+    if (!text_file(arg, path, sizeof(path), &size)) return false;
+    for (uint32_t at = 0; at < size; ) {
+        if (intr_check()) break;
+        uint32_t n = storage_read_at(path, at, (uint8_t *)piece, TEXT_PIECE);
+        if (!n) break;
+        fn(ctx, piece, n);
+        at += n;
+    }
+    return true;
 }
 
 static int cmd_echo(int argc, char **argv) {
@@ -117,8 +160,30 @@ static void grep_line(void *ctx, const char *line, uint32_t n) {
     GrepCtx *g = (GrepCtx *)ctx;
     if (strstr(line, g->pat)) { out_multi("%s%u:%s %s", C_GRAY, (unsigned)n, C_RESET, line); g->hits++; }
 }
+#define GREP_LINE 512
+struct GrepPieces { LineJoiner j; GrepCtx *g; };
+static void grep_piece(void *ctx, const char *buf, uint32_t len) {
+    GrepPieces *gp = (GrepPieces *)ctx;
+    text_lines_more(&gp->j, buf, len, grep_line, gp->g);
+}
 static int cmd_grep(int argc, char **argv) {
     if (argc < 3 && !shell_stdin()) { help_usage("grep"); return 1; }
+    if (!shell_stdin()) {
+        // A file: read a piece at a time, so it can be any length.
+        char *mem = (char *)malloc(TEXT_PIECE + GREP_LINE);
+        if (!mem) { out_err("Not enough memory to read %s.", argv[2]); return 1; }
+        GrepCtx g{argv[1], 0};
+        GrepPieces gp{{mem + TEXT_PIECE, GREP_LINE, 0, 0, 0, false}, &g};
+        bool ok = for_pieces(argv[2], grep_piece, &gp, mem);
+        if (ok) text_lines_end(&gp.j, grep_line, &g);
+        free(mem);
+        if (!ok) { say_missing(argv[2]); return 1; }
+        if (gp.j.cut) out_warn("%u line%s longer than %u bytes %s searched in %s first %u.",
+                               (unsigned)gp.j.cut, gp.j.cut == 1 ? "" : "s", GREP_LINE - 1,
+                               gp.j.cut == 1 ? "was" : "were", gp.j.cut == 1 ? "its" : "their",
+                               GREP_LINE - 1);
+        return g.hits ? 0 : 1;
+    }
     uint32_t len = 0; bool trunc = false;
     char *buf = read_text(argc > 2 ? argv[2] : nullptr, &len, &trunc);
     if (!buf) { say_unreadable(argc > 2 ? argv[2] : nullptr); return 1; }
@@ -157,6 +222,10 @@ static void wc_print(const WcCount &c, bool fl, bool fw, bool fc, const char *na
               c.trunc ? "  (truncated)" : "");
 }
 
+static void wc_piece(void *ctx, const char *buf, uint32_t len) {
+    text_count_more((TextCounter *)ctx, buf, len);
+}
+
 static int cmd_wc(int argc, char **argv) {
     bool fl = false, fw = false, fc = false;
     int first_file = 0, files = 0;
@@ -189,19 +258,21 @@ static int cmd_wc(int argc, char **argv) {
 
     WcCount total{0, 0, 0, false};
     int rc = 0;
+    char *piece = nullptr;
     for (int i = first_file; i < argc; i++) {
         const char *a = argv[i];
         if (a[0] == '-' && a[1]) continue;
-        uint32_t len = 0;
         WcCount c{0, 0, 0, false};
-        char *buf = read_file(a, &len, &c.trunc);
-        if (!buf) { say_missing(a); rc = 1; continue; }
-        text_count(buf, len, &c.l, &c.w, &c.b);
-        free(buf);
+        TextCounter tc{0, 0, 0, false};
+        if (!piece) piece = (char *)malloc(TEXT_PIECE);
+        if (!piece) { out_err("Not enough memory to read %s.", a); rc = 1; break; }
+        if (!for_pieces(a, wc_piece, &tc, piece)) { say_missing(a); rc = 1; continue; }
+        c.l = tc.lines; c.w = tc.words; c.b = tc.bytes;
         wc_print(c, fl, fw, fc, files > 1 ? a : nullptr);
         total.l += c.l; total.w += c.w; total.b += c.b;
         total.trunc = total.trunc || c.trunc;
     }
+    free(piece);
     if (files > 1) wc_print(total, fl, fw, fc, "total");
     return rc;
 }
@@ -244,7 +315,9 @@ static int cmd_tail(int argc, char **argv) {
     if (argc < 2 && !shell_stdin()) { help_usage("tail"); return 1; }
     uint32_t n = line_limit(argc, argv);
     uint32_t len = 0;
-    char *buf = read_text(argc > 1 ? argv[1] : nullptr, &len, nullptr);
+    const char *file = argc > 1 && !shell_stdin() ? argv[1] : nullptr;
+    char *buf = file ? read_file_ex(file, &len, nullptr, /*from_end*/true)
+                     : read_text(nullptr, &len, nullptr);
     if (!buf) { say_unreadable(argc > 1 ? argv[1] : nullptr); return 1; }
     uint32_t total = text_line_count(buf, len);
     TailCtx t{total, n < total ? n : total, 0};

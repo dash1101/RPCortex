@@ -411,7 +411,7 @@ static int sshd_shell(void *arg) {
                 le.history = sess_history;
                 le.history_ctx = s;
                 le.prompt = prompt;
-                char line[128];
+                char line[HIST_LINE_MAX];   // what history keeps whole
                 s->line_ended = false;
                 line_edit(&le, line, sizeof(line));
                 if (s->sess.hangup || s->logout) break;

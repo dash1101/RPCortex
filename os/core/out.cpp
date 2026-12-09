@@ -265,7 +265,11 @@ struct CapFrame {
     // sink, unfiltered, and `buf` is only a place to format into.
     bool      term;
     OutSinkFn sink;
-    void     *sink_ctx;
+    void     *sink_ctx;          // the sink's, or the spill's
+    // A spilling frame (out_capture_begin_spill): a buffer that is handed to
+    // `spill` when it fills instead of overflowing.
+    OutSpillFn spill;
+    bool       spilling;         // inside the spill call
 };
 static CapFrame g_caps[CAP_FRAMES];
 // The owner of a frame nobody holds. Not -1: that is what task_self() says when
@@ -274,8 +278,35 @@ static CapFrame g_caps[CAP_FRAMES];
 #define CAP_NOBODY (-1000)
 static uint32_t g_cap_seq;
 // What the last frame a task ended said about truncation, read after the end.
-static int      g_last_over_owner = CAP_NOBODY;
-static bool     g_last_over;
+//
+// One per task that has ended a frame and not begun one since: read after
+// out_capture_end, the overflow is the ended frame's, even with another frame
+// of the same task still open under it (a pipe inside a link EXEC, an SSH
+// login or fw_shell_run). Answering for the frame underneath made a truncated
+// pipe say nothing and a redirect that lost output count as written there.
+// `key` is the owner plus LAST_BIAS, so a zeroed table holds nobody.
+#define LAST_BIAS 100000
+struct LastOver { int key; bool over; };
+static LastOver g_last[CAP_FRAMES];
+static void last_set(int owner, bool over) {       // under lock_hw
+    int key = owner + LAST_BIAS, slot = -1;
+    for (int i = 0; i < CAP_FRAMES; i++) {
+        if (g_last[i].key == key) { slot = i; break; }
+        if (slot < 0 && g_last[i].key == 0) slot = i;
+    }
+    if (slot < 0) slot = (int)(g_cap_seq % CAP_FRAMES);   // full: any will do
+    g_last[slot].key = key;
+    g_last[slot].over = over;
+}
+static void last_clear(int owner) {                // under lock_hw
+    for (int i = 0; i < CAP_FRAMES; i++)
+        if (g_last[i].key == owner + LAST_BIAS) g_last[i].key = 0;
+}
+static bool last_get(int owner, bool *over) {
+    for (int i = 0; i < CAP_FRAMES; i++)
+        if (g_last[i].key == owner + LAST_BIAS) { *over = g_last[i].over; return true; }
+    return false;
+}
 
 // This task's top frame, or null. Read without the lock: a task only ever
 // changes its own frames, and another task's frame can never carry this task's
@@ -284,6 +315,9 @@ static bool     g_last_over;
 // noinline, deliberately. pico2_w is built at -O3, which unrolled this loop and
 // inlined it into every output function: 16 KB of image for a table lookup.
 __attribute__((noinline)) static CapFrame *cur(void) {
+    // On the way down nothing is captured: a panic report goes to the console,
+    // not into a buffer a redirect would then try to write to flash.
+    if (g_out_panic) return nullptr;
     int me = task_self();
     CapFrame *top = nullptr;
     for (int i = 0; i < CAP_FRAMES; i++) {
@@ -296,9 +330,10 @@ __attribute__((noinline)) static CapFrame *cur(void) {
 bool out_capturing(void) { return cur() != nullptr; }
 
 bool out_capture_overflowed(void) {
+    bool over = false;
+    if (last_get(task_self(), &over)) return over;
     CapFrame *f = cur();
-    if (f) return f->over;
-    return g_last_over_owner == task_self() && g_last_over;
+    return f && f->over;
 }
 
 static bool begin(char *buf, uint32_t cap, bool tags) {
@@ -310,24 +345,41 @@ static bool begin(char *buf, uint32_t cap, bool tags) {
     for (int i = 0; i < CAP_FRAMES; i++)
         if (!g_caps[i].used) { f = &g_caps[i]; f->owner = CAP_NOBODY; f->used = true; break; }
     uint32_t seq = ++g_cap_seq;
+    if (f) last_clear(task_self());    // from here it is this frame that is asked about
     lock_hw_exit();
     if (!f) return false;
     f->buf = buf; f->size = cap; f->len = 0; f->over = false;
     f->tags = tags; f->esc = 0;
     f->seq = seq;
     f->term = false; f->sink = nullptr; f->sink_ctx = nullptr;
+    f->spill = nullptr; f->spilling = false;
     buf[0] = 0;
     f->owner = task_self();          // last: the frame is this task's from here
     return true;
 }
 
 bool out_capture_begin(char *buf, uint32_t cap)     { return begin(buf, cap, false); }
+
+static bool begin_spill(char *buf, uint32_t cap, bool tags, OutSpillFn spill, void *ctx) {
+    if (!spill || !begin(buf, cap, tags)) return false;
+    CapFrame *f = cur();
+    f->sink_ctx = ctx;
+    f->spill = spill;
+    return true;
+}
+bool out_capture_begin_spill(char *buf, uint32_t cap, OutSpillFn spill, void *ctx) {
+    return begin_spill(buf, cap, false, spill, ctx);
+}
+bool out_capture_begin_spill_all(char *buf, uint32_t cap, OutSpillFn spill, void *ctx) {
+    return begin_spill(buf, cap, true, spill, ctx);
+}
 bool out_capture_begin_all(char *buf, uint32_t cap) { return begin(buf, cap, true); }
 
 void out_capture_reclaim(int pid) {
     lock_hw_enter();
     for (int i = 0; i < CAP_FRAMES; i++)
         if (g_caps[i].used && g_caps[i].owner == pid) { g_caps[i].used = false; g_caps[i].owner = CAP_NOBODY; }
+    last_clear(pid);
     lock_hw_exit();
 }
 
@@ -398,9 +450,8 @@ uint32_t out_capture_end(void) {
     CapFrame *f = cur();
     if (!f) return 0;
     uint32_t n = f->len;
-    g_last_over_owner = f->owner;
-    g_last_over = f->over;
     lock_hw_enter();
+    last_set(f->owner, f->over);
     f->used = false;
     f->owner = CAP_NOBODY;
     lock_hw_exit();
@@ -421,10 +472,20 @@ uint32_t out_capture_end(void) {
 //
 // CSI is ESC '[', parameter and intermediate bytes, then one final byte in
 // 0x40..0x7e. Anything else after ESC is a two-byte sequence and ends there.
+//
+// A spilling frame hands its buffer on (spill_now) when the next byte would not
+// fit, and also whenever an append leaves it half full or more, so that output
+// printed where the spill must decline has room to wait for the next chance.
+// Output printed DURING a spill (nothing does it today) is not mixed into the
+// buffer being written: it is dropped and counted as an overflow, which fails a
+// redirect rather than corrupting it.
+static bool spill_now(CapFrame *f);
+
 __attribute__((noinline)) static void cap_append(const char *src, uint32_t len, uint8_t *st) {
     CapFrame *f = cur();
     if (!f) return;
     if (f->term) { term_put(f, src, len); return; }   // a terminal keeps its escapes
+    if (f->spilling) { if (len) f->over = true; return; }
     for (uint32_t i = 0; i < len; i++) {
         char c = src[i];
         if (*st == 1)      { *st = (c == '[') ? 2 : 0; continue; }
@@ -432,10 +493,24 @@ __attribute__((noinline)) static void cap_append(const char *src, uint32_t len, 
         if (c == '\033')   { *st = 1; continue; }
         // Leave a byte for the terminator so the buffer is always a valid C
         // string for whatever reads it next.
-        if (f->len + 1 >= f->size) { f->over = true; break; }
+        if (f->len + 1 >= f->size && !spill_now(f)) { f->over = true; break; }
         f->buf[f->len++] = c;
     }
     f->buf[f->len] = 0;
+    if (f->spill && f->len >= f->size / 2) spill_now(f);
+}
+
+// Hand what a spilling frame holds to its spill. True when it was taken, and
+// the buffer is then empty.
+__attribute__((noinline)) static bool spill_now(CapFrame *f) {
+    if (!f->spill || f->spilling || !f->len) return false;
+    f->spilling = true;
+    bool took = f->spill(f->sink_ctx, f->buf, f->len);
+    f->spilling = false;
+    if (!took) return false;
+    f->len = 0;
+    f->buf[0] = 0;
+    return true;
 }
 
 // Flushed, always. stdout is line buffered, so a write with no newline in it
@@ -505,10 +580,40 @@ void out_multi(const char *fmt, ...) {
     // Format straight into the remaining space, then take the escapes back out
     // in place. vsnprintf returns the length it WANTED, so a return past the
     // room available is how truncation is detected.
+    va_list again;
+    va_copy(again, ap);
     uint32_t start = f->len;
     uint32_t room  = f->size - 1 - start;
     int want = vsnprintf(f->buf + start, room + 1, fmt, ap);
     va_end(ap);
+    if (want < 0) { va_end(again); return; }
+    // A spilling frame does not truncate. The line goes in again once what was
+    // in front of it has been handed on, or, longer than the whole buffer, is
+    // formatted on the heap and appended a byte at a time, spilling as it goes.
+    if ((uint32_t)want > room && f->spill) {
+        if (start && spill_now(f)) {
+            start = 0;
+            room  = f->size - 1;
+            va_list third;
+            va_copy(third, again);
+            want = vsnprintf(f->buf, room + 1, fmt, third);
+            va_end(third);
+        }
+        if (want >= 0 && (uint32_t)want > room) {
+            char *big = (char *)malloc((size_t)want + 1);
+            if (big) {
+                vsnprintf(big, (size_t)want + 1, fmt, again);
+                va_end(again);
+                uint8_t st = 0;
+                cap_append(big, (uint32_t)want, &st);
+                free(big);
+                st = 0;
+                cap_append("\n", 1, &st);
+                return;
+            }
+        }
+    }
+    va_end(again);
     if (want < 0) return;
     uint32_t got = (uint32_t)want > room ? room : (uint32_t)want;
     if ((uint32_t)want > room) f->over = true;

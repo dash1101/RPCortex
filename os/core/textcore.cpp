@@ -41,3 +41,42 @@ void text_for_lines(char *buf, uint32_t len, LineFn cb, void *ctx) {
         }
     }
 }
+
+void text_count_more(TextCounter *c, const char *buf, uint32_t len) {
+    for (uint32_t i = 0; i < len; i++) {
+        if (buf[i] == '\n') c->lines++;
+        if (is_space(buf[i])) c->in_word = false;
+        else if (!c->in_word) { c->in_word = true; c->words++; }
+    }
+    c->bytes += len;
+}
+
+static void joiner_emit(LineJoiner *j, LineFn cb, void *ctx) {
+    j->line[j->len] = 0;
+    cb(ctx, j->line, ++j->n);
+    j->len = 0;
+}
+
+void text_lines_more(LineJoiner *j, const char *buf, uint32_t len, LineFn cb, void *ctx) {
+    for (uint32_t i = 0; i < len; i++) {
+        char ch = buf[i];
+        if (ch == '\n') {
+            if (j->skipping) j->skipping = false;      // its line was given already
+            else joiner_emit(j, cb, ctx);
+            continue;
+        }
+        if (j->skipping) continue;
+        if (j->len + 1 >= j->cap) {                    // too long: give what fits
+            joiner_emit(j, cb, ctx);
+            j->cut++;
+            j->skipping = true;
+            continue;
+        }
+        j->line[j->len++] = ch;
+    }
+}
+
+void text_lines_end(LineJoiner *j, LineFn cb, void *ctx) {
+    if (j->len && !j->skipping) joiner_emit(j, cb, ctx);
+    j->skipping = false;
+}

@@ -20,11 +20,14 @@
 // seven apps_test.cpp already carries. If a new one appears, the link fails by
 // name and this list gains a line — which is a better failure than a linker
 // flag quietly collecting the difference away.
+#include <stdlib.h>
 #include "../../loader-spike/firmware/loader.h"
 #include "../core/task.h"
 
 uint32_t heap_free(void)  { return 1000; }
 uint32_t heap_largest(void) { return 1000; }
+void *heap_alloc_low(size_t n) { return malloc(n); }
+void *heap_alloc_high(size_t n) { return malloc(n); }
 uint32_t heap_total(void) { return 2000; }
 uint32_t heap_compact_step(void) { return 0; }
 bool storage_open_source(const char *, AppSource *, void **) { return false; }

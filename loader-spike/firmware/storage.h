@@ -38,9 +38,19 @@ void     storage_close_source(void *handle);
 void    *storage_open_sink(const char *name);          // truncating create
 bool     storage_sink_write(void *handle, const uint8_t *data, uint32_t len);
 bool     storage_close_sink(void *handle);             // false if the tail failed
+void    *storage_open_sink_append(const char *name);   // the same, adding to the end
+// Whether the calling code may start a littlefs write from where it is: on a
+// task (not in an interrupt handler), holding no lock but perhaps the
+// filesystem's own, and with the stack a write needs. For a write made on the
+// way through somebody else's code, which the output layer's redirect spill is
+// (core/redirect.h): ls prints from inside storage_walk, a package from its own
+// stack, the scheduler's watchdog from inside a yield.
+bool     storage_write_safe_here(void);
 // One hook told of every sink opening and closing (under the filesystem lock)
 // and every write (after it, outside the lock, with the sink's total so far and
-// this write's length). shell/swappage.cpp uses it; null removes it.
+// this write's length; 0 when the writer still holds the filesystem lock, which
+// a redirect spilling from inside storage_walk does, as a sign not to take any
+// lock). shell/swappage.cpp uses it; null removes it.
 enum { STORAGE_SINK_OPEN = 0, STORAGE_SINK_WRITE, STORAGE_SINK_CLOSE };
 typedef void (*StorageSinkHook)(int event, uint32_t written, uint32_t len);
 void     storage_set_sink_hook(StorageSinkHook fn);
@@ -148,6 +158,9 @@ uint32_t storage_ab_part_offset(int part);
 uint32_t storage_ab_part_bytes(void);
 // Erase the first sector of the partition that is not running.
 bool     storage_ab_invalidate_idle(void);
+// Write `sector` (4 KB, in RAM) over the first sector of the partition that is
+// not running: what the boot ROM erased after a same-build switch (core/abkeep.h).
+bool     storage_ab_restore_idle_first(const uint8_t *sector);
 
 uint32_t storage_fw_slot_bytes(void);      // the most a firmware image may be
 uint32_t storage_stage_offset(void);       // flash offset of the staging slot
