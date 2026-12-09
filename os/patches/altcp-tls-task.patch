@@ -1,0 +1,519 @@
+Run the TLS handshake in a task (the OS's pump), not in lwIP's callbacks.
+
+Applied by os/CMakeLists.txt to a copy of the Pico SDK's
+src/rp2_common/pico_lwip/altcp_tls_mbedtls.c (lwIP's altcp TLS layer, patched by
+the SDK for Mbed TLS 3) in the build directory. The SDK itself is never modified.
+Written against pico-sdk 2.3.0 with Mbed TLS 3.6.6.
+
+Why: upstream calls mbedtls_ssl_handshake() from the lower connection's
+connected and receive callbacks. With pico_cyw43_arch_lwip_threadsafe_background
+those run in the async_context's low-priority interrupt on core 0, so a full
+handshake held that core for its whole length (1.6 s for
+raw.githubusercontent.com and 3.6 s for github.com on a Pico W), with no task
+running there. The callbacks now only queue the bytes; shell/tlspump.cpp runs
+the handshake with no lock held and yields inside the bignum arithmetic.
+core/tlsq.h says who frees a state the pump is part-way through.
+
+lwIP is Copyright (c) 2017 Simon Goldschmidt, BSD licence (see the file).
+
+--- a/altcp_tls_mbedtls.c
++++ b/altcp_tls_mbedtls.c
+@@ -91,6 +91,78 @@
+ #endif
+ 
+ #include <string.h>
++#include <stddef.h>
++
++/* --- RPCortex: the handshake runs in a task, not in lwIP's callbacks -----------
++ *
++ * Upstream calls mbedtls_ssl_handshake() from the lower connection's connected and
++ * receive callbacks. On a Pico W those run in the cyw43 async_context's interrupt
++ * on core 0, so a full handshake (the certificate chain, the server's signature,
++ * ECDHE) held that core for 1.6 to 3.6 s, and nothing else ran there: not the USB
++ * console, not SSH, not the shell.
++ *
++ * Here the callbacks only queue the bytes and say there is work. The OS's pump task
++ * (shell/tlspump.cpp) runs the handshake with no lock held, takes lwIP's lock only
++ * for the moments mbedTLS reads or writes (the bio callbacks), and yields inside
++ * the arithmetic. Records after the handshake are unchanged: decrypted in the
++ * callbacks, encrypted by altcp_write, each a few milliseconds.
++ *
++ * Who frees a state the pump is part-way through when the connection goes in the
++ * meantime (a reset, a timeout, the radio going down): core/tlsq.h. The state is
++ * on the main heap rather than lwIP's, so the pump can free one with lwIP out of
++ * reach. */
++#include "tlsq.h"
++
++typedef struct rpc_tls_state_s {
++  altcp_mbedtls_state_t s;     /* first: conn->state points at both */
++  TlsQNode node;
++  struct altcp_pcb *conn;      /* NULL once the connection has gone */
++  /* what the handshake cost, for rpc_tls_handshake_over */
++  u32_t started_ms;
++  u32_t cpu_us, longest_us, yields, turns;
++} rpc_tls_state_t;
++
++#define RPC_TLS_OF(n) ((rpc_tls_state_t *)(void *)((char *)(n) - offsetof(rpc_tls_state_t, node)))
++
++static TlsQ rpc_tlsq;            /* only ever touched under lwIP's lock */
++
++/* The OS's side: shell/tlspump.cpp. */
++int  rpc_tls_lock(void);         /* 1: lwIP is locked; 0: the radio is down, lwIP is off
++                                    limits; -1: neither (wrong core). Always unlock. */
++void rpc_tls_unlock(int how);
++void rpc_tls_kick(void);         /* wakes the pump; any context */
++int  rpc_tls_need_pump(void);    /* task context, lwIP locked: 0 when none could start */
++void rpc_tls_turn_begin(void);
++void rpc_tls_turn_end(u32_t *cpu_us, u32_t *longest_us, u32_t *yields);
++void rpc_tls_retry_wait(void);
++u32_t rpc_tls_now_ms(void);
++void rpc_tls_handshake_over(const char *host, int ret, u32_t ms, u32_t cpu_us,
++                            u32_t longest_us, u32_t yields, u32_t turns);
++u32_t rpc_tls_now_us(void);
++void rpc_tls_record_read(u32_t us); /* a record's decryption, still in lwIP's callback */
++
++static void
++rpc_tls_want_turn(altcp_mbedtls_state_t *state)
++{
++  if (tlsq_kick(&rpc_tlsq, &((rpc_tls_state_t *)state)->node)) {
++    rpc_tls_kick();
++  }
++}
++
++static void
++rpc_tls_state_free(rpc_tls_state_t *st)
++{
++  mbedtls_ssl_free(&st->s.ssl_context);
++  mbedtls_free(st);
++}
++
++static void
++rpc_tls_report(rpc_tls_state_t *st, int ret)
++{
++  rpc_tls_handshake_over(mbedtls_ssl_get_hostname(&st->s.ssl_context), ret,
++                         rpc_tls_now_ms() - st->started_ms, st->cpu_us, st->longest_us,
++                         st->yields, st->turns);
++}
+ 
+ #ifndef ALTCP_MBEDTLS_ENTROPY_PTR
+ #define ALTCP_MBEDTLS_ENTROPY_PTR   NULL
+@@ -288,51 +360,137 @@
+ altcp_mbedtls_lower_recv_process(struct altcp_pcb *conn, altcp_mbedtls_state_t *state)
+ {
+   if (!(state->flags & ALTCP_MBEDTLS_FLAGS_HANDSHAKE_DONE)) {
+-    /* handle connection setup (handshake not done) */
+-    int ret = mbedtls_ssl_handshake(&state->ssl_context);
+-    /* try to send data... */
+-    altcp_output(conn->inner_conn);
+-    if (state->bio_bytes_read) {
+-      /* acknowledge all bytes read */
+-      altcp_mbedtls_lower_recved(conn->inner_conn, state->bio_bytes_read);
+-      state->bio_bytes_read = 0;
+-    }
++    /* RPCortex: the pump does the handshake (altcp_tls_pump_turn); the bytes are
++       queued on state->rx already, so only say there is work. */
++    rpc_tls_want_turn(state);
++    return ERR_OK;
++  }
++  /* handle application data */
++  return altcp_mbedtls_handle_rx_appldata(conn, state);
++}
+ 
+-    if (ret == MBEDTLS_ERR_SSL_WANT_READ || ret == MBEDTLS_ERR_SSL_WANT_WRITE) {
+-      /* handshake not done, wait for more recv calls */
+-      LWIP_ASSERT("in this state, the rx chain should be empty", state->rx == NULL);
+-      return ERR_OK;
+-    }
+-    if (ret != 0) {
+-      LWIP_DEBUGF(ALTCP_MBEDTLS_DEBUG, ("mbedtls_ssl_handshake failed: %d\n", ret));
+-      /* handshake failed, connection has to be closed */
+-      if (conn->err) {
+-        conn->err(conn->arg, ERR_CLSD);
+-      }
++/* RPCortex: how a turn of the pump ended, under lwIP's lock. What upstream did after
++   mbedtls_ssl_handshake() in altcp_mbedtls_lower_recv_process, plus queueing the
++   connection again when bytes arrived while the step ran. 1, or 2 when it wants to
++   write and lwIP had no room. */
++static int
++rpc_tls_outcome(rpc_tls_state_t *st, int ret)
++{
++  struct altcp_pcb *conn = st->conn;
++  altcp_mbedtls_state_t *state = &st->s;
+ 
+-      if (altcp_close(conn) != ERR_OK) {
+-        altcp_abort(conn);
+-      }
+-      return ERR_OK;
++  if ((conn == NULL) || (conn->inner_conn == NULL)) {
++    return 1;  /* cannot be: a connection that went is DEAD, and freed by the caller */
++  }
++  /* try to send data... */
++  altcp_output(conn->inner_conn);
++  if (state->bio_bytes_read) {
++    /* acknowledge all bytes read */
++    altcp_mbedtls_lower_recved(conn->inner_conn, state->bio_bytes_read);
++    state->bio_bytes_read = 0;
++  }
++  if (ret == MBEDTLS_ERR_SSL_WANT_READ) {
++    /* bytes that arrived during the step are not lost: another turn */
++    if (state->rx != NULL) {
++      rpc_tls_want_turn(state);
++    }
++    return 1;
++  }
++  if (ret == MBEDTLS_ERR_SSL_WANT_WRITE) {
++    rpc_tls_want_turn(state);
++    return 2;
++  }
++  tlsq_finished(&rpc_tlsq, &st->node);
++  rpc_tls_report(st, ret);
++  if (ret != 0) {
++    LWIP_DEBUGF(ALTCP_MBEDTLS_DEBUG, ("mbedtls_ssl_handshake failed: %d\n", ret));
++    /* handshake failed, connection has to be closed */
++    if (conn->err) {
++      conn->err(conn->arg, ERR_CLSD);
+     }
+-    /* If we come here, handshake succeeded. */
+-    LWIP_ASSERT("state", state->bio_bytes_read == 0);
+-    LWIP_ASSERT("state", state->bio_bytes_appl == 0);
+-    state->flags |= ALTCP_MBEDTLS_FLAGS_HANDSHAKE_DONE;
+-    /* issue "connect" callback" to upper connection (this can only happen for active open) */
+-    if (conn->connected) {
+-      err_t err;
+-      err = conn->connected(conn->arg, conn, ERR_OK);
+-      if (err != ERR_OK) {
+-        return err;
+-      }
++    if (altcp_close(conn) != ERR_OK) {
++      altcp_abort(conn);
+     }
+-    if (state->rx == NULL) {
+-      return ERR_OK;
++    return 1;
++  }
++  /* If we come here, handshake succeeded. */
++  state->flags |= ALTCP_MBEDTLS_FLAGS_HANDSHAKE_DONE;
++  /* issue "connect" callback" to upper connection (this can only happen for active open) */
++  if (conn->connected) {
++    if (conn->connected(conn->arg, conn, ERR_OK) != ERR_OK) {
++      return 1;
+     }
+   }
+-  /* handle application data */
+-  return altcp_mbedtls_handle_rx_appldata(conn, state);
++  if (state->rx != NULL) {
++    altcp_mbedtls_handle_rx_appldata(conn, state);
++  }
++  return 1;
++}
++
++/* RPCortex: one turn of the handshake pump (shell/tlspump.cpp). The connection that
++   has waited longest, taken as far as mbedTLS can go with what has arrived, computed
++   with no lock held; then the outcome under the lock.
++   1: a turn was taken; 0: none was waiting; 2: taken, and it wants to write but lwIP
++   had no room; -1: lwIP cannot be entered now (the radio is down). */
++int
++altcp_tls_pump_turn(void)
++{
++  rpc_tls_state_t *st;
++  TlsQNode *n;
++  int ret;
++  u32_t cpu, longest, yields;
++  int how = rpc_tls_lock();
++
++  n = (how == 1) ? tlsq_take(&rpc_tlsq) : NULL;
++  rpc_tls_unlock(how);
++  if (how != 1) {
++    return -1;
++  }
++  if (n == NULL) {
++    return 0;
++  }
++  st = RPC_TLS_OF(n);
++  if (st->turns++ == 0) {
++    st->started_ms = rpc_tls_now_ms();
++  }
++
++  rpc_tls_turn_begin();
++  ret = mbedtls_ssl_handshake(&st->s.ssl_context);   /* the crypto: nothing held */
++  rpc_tls_turn_end(&cpu, &longest, &yields);
++  st->cpu_us += cpu;
++  if (longest > st->longest_us) {
++    st->longest_us = longest;
++  }
++  st->yields += yields;
++
++  while ((how = rpc_tls_lock()) < 0) {
++    rpc_tls_unlock(how);
++    rpc_tls_retry_wait();
++  }
++  if (tlsq_turn_done(&rpc_tlsq, n)) {
++    /* the connection went while the step ran: the state is the pump's to free */
++    rpc_tls_unlock(how);
++    rpc_tls_report(st, ret ? ret : -1);
++    rpc_tls_state_free(st);
++    return 1;
++  }
++  if (how == 0) {
++    /* the radio is down and this connection was not closed first: try it again
++       when lwIP can be entered */
++    tlsq_kick(&rpc_tlsq, n);
++    rpc_tls_unlock(how);
++    return -1;
++  }
++  ret = rpc_tls_outcome(st, ret);
++  rpc_tls_unlock(how);
++  return ret;
++}
++
++/* RPCortex: nothing queued, nothing in a step, no handshake under way. Under lwIP's lock. */
++int
++altcp_tls_pump_idle(void)
++{
++  return tlsq_idle(&rpc_tlsq);
+ }
+ 
+ /* Pass queued decoded rx data to application */
+@@ -405,7 +563,13 @@
+     }
+ 
+     /* decrypt application data, this pulls encrypted RX data off state->rx pbuf chain */
+-    ret = mbedtls_ssl_read(&state->ssl_context, (unsigned char *)buf->payload, PBUF_POOL_BUFSIZE);
++    /* RPCortex: timed, for `ps -s`. After the handshake a record (up to 16 KB) is
++       still decrypted here, in the radio's interrupt, in one call. */
++    {
++      u32_t rpc_t0 = rpc_tls_now_us();
++      ret = mbedtls_ssl_read(&state->ssl_context, (unsigned char *)buf->payload, PBUF_POOL_BUFSIZE);
++      rpc_tls_record_read(rpc_tls_now_us() - rpc_t0);
++    }
+     if (ret < 0) {
+       if (ret == MBEDTLS_ERR_SSL_CLIENT_RECONNECT) {
+         /* client is initiating a new connection using the same source port -> close connection or make handshake */
+@@ -472,10 +636,35 @@
+ /** Receive callback function called from mbedtls (set via mbedtls_ssl_set_bio)
+  * This function mainly copies data from pbufs and frees the pbufs after copying.
+  */
++static int altcp_mbedtls_bio_recv_locked(rpc_tls_state_t *st, unsigned char *buf, size_t len);
++
++/* RPCortex: the context is the state, not the connection, which can go while the
++   pump is in a step. Called by the pump (its node BUSY), it takes lwIP's lock for
++   the copy and refuses a connection that went; otherwise the caller holds it. */
+ static int
+ altcp_mbedtls_bio_recv(void *ctx, unsigned char *buf, size_t len)
+ {
+-  struct altcp_pcb *conn = (struct altcp_pcb *)ctx;
++  rpc_tls_state_t *st = (rpc_tls_state_t *)ctx;
++  int how, ret;
++  if (st == NULL) {
++    return MBEDTLS_ERR_NET_INVALID_CONTEXT;
++  }
++  if (!(st->node.flags & TLSQ_BUSY)) {
++    return altcp_mbedtls_bio_recv_locked(st, buf, len);
++  }
++  how = rpc_tls_lock();
++  if ((how == 1) && !(st->node.flags & TLSQ_DEAD)) {
++    ret = altcp_mbedtls_bio_recv_locked(st, buf, len);
++  } else {
++    ret = MBEDTLS_ERR_NET_CONN_RESET;
++  }
++  rpc_tls_unlock(how);
++  return ret;
++}
++
++static int
++altcp_mbedtls_bio_recv_locked(rpc_tls_state_t *st, unsigned char *buf, size_t len)
++{
+   altcp_mbedtls_state_t *state;
+   struct pbuf *p;
+   u16_t ret;
+@@ -483,11 +672,10 @@
+   err_t err;
+ 
+   LWIP_UNUSED_ARG(err); /* for LWIP_NOASSERT */
+-  if ((conn == NULL) || (conn->state == NULL)) {
++  if (st->conn == NULL) {
+     return MBEDTLS_ERR_NET_INVALID_CONTEXT;
+   }
+-  state = (altcp_mbedtls_state_t *)conn->state;
+-  LWIP_ASSERT("state != NULL", state != NULL);
++  state = &st->s;
+   p = state->rx;
+ 
+   /* @todo: return MBEDTLS_ERR_NET_CONN_RESET/MBEDTLS_ERR_NET_RECV_FAILED? */
+@@ -539,6 +727,14 @@
+     altcp_mbedtls_state_t *state = (altcp_mbedtls_state_t *)conn->state;
+     LWIP_ASSERT("state", state != NULL);
+     LWIP_ASSERT("pcb mismatch", conn->inner_conn == inner_conn);
++    if (!(state->flags & ALTCP_MBEDTLS_FLAGS_HANDSHAKE_DONE)) {
++      /* RPCortex: mid-handshake every byte sent is the TLS layer's own, and the pump
++         may be inside mbedTLS on this context: count them off and let the pump
++         flush anything still waiting. */
++      state->overhead_bytes_adjust -= len;
++      rpc_tls_want_turn(state);
++      return ERR_OK;
++    }
+     /* calculate TLS overhead part to not send it to application */
+     overhead = state->overhead_bytes_adjust + state->ssl_context.out_left;
+     if ((unsigned)overhead > len) {
+@@ -574,10 +770,15 @@
+     /* check if there's unreceived rx data */
+     if (conn->state) {
+       altcp_mbedtls_state_t *state = (altcp_mbedtls_state_t *)conn->state;
+-      /* try to send more if we failed before */
+-      altcp_mbedtls_flush_output(state);
+-      if (altcp_mbedtls_handle_rx_appldata(conn, state) == ERR_ABRT) {
+-        return ERR_ABRT;
++      if (!(state->flags & ALTCP_MBEDTLS_FLAGS_HANDSHAKE_DONE)) {
++        /* RPCortex: the pump's, mid-handshake; never touch its context here */
++        rpc_tls_want_turn(state);
++      } else {
++        /* try to send more if we failed before */
++        altcp_mbedtls_flush_output(state);
++        if (altcp_mbedtls_handle_rx_appldata(conn, state) == ERR_ABRT) {
++          return ERR_ABRT;
++        }
+       }
+     }
+     if (conn->poll) {
+@@ -634,10 +835,15 @@
+   }
+   LWIP_ASSERT("invalid inner_conn", conn != inner_conn);
+ 
+-  /* allocate mbedtls context */
+-  state = altcp_mbedtls_alloc(conf);
+-  if (state == NULL) {
+-    return ERR_MEM;
++  /* allocate mbedtls context: RPCortex, the main heap, with the pump's node */
++  {
++    rpc_tls_state_t *st = (rpc_tls_state_t *)mbedtls_calloc(1, sizeof(rpc_tls_state_t));
++    if (st == NULL) {
++      return ERR_MEM;
++    }
++    st->conn = conn;
++    state = &st->s;
++    state->conf = conf;
+   }
+   /* initialize mbedtls context: */
+   mbedtls_ssl_init(&state->ssl_context);
+@@ -645,11 +851,12 @@
+   if (ret != 0) {
+     LWIP_DEBUGF(ALTCP_MBEDTLS_DEBUG, ("mbedtls_ssl_setup failed\n"));
+     /* @todo: convert 'ret' to err_t */
+-    altcp_mbedtls_free(conf, state);
++    rpc_tls_state_free((rpc_tls_state_t *)state);
+     return ERR_MEM;
+   }
+-  /* tell mbedtls about our I/O functions */
+-  mbedtls_ssl_set_bio(&state->ssl_context, conn, altcp_mbedtls_bio_send, altcp_mbedtls_bio_recv, NULL);
++  /* tell mbedtls about our I/O functions (RPCortex: on the state, see bio_recv) */
++  mbedtls_ssl_set_bio(&state->ssl_context, state, altcp_mbedtls_bio_send, altcp_mbedtls_bio_recv, NULL);
++  tlsq_open(&rpc_tlsq, &((rpc_tls_state_t *)state)->node);
+ 
+   altcp_mbedtls_setup_callbacks(conn, inner_conn);
+   conn->inner_conn = inner_conn;
+@@ -1137,6 +1344,10 @@
+     return ERR_VAL;
+   }
+   conn->connected = connected;
++  /* RPCortex: no pump, no handshake; say so now rather than at the timeout */
++  if (!rpc_tls_need_pump()) {
++    return ERR_MEM;
++  }
+   return altcp_connect(conn->inner_conn, ipaddr, port, altcp_mbedtls_lower_connected);
+ }
+ 
+@@ -1153,6 +1364,8 @@
+     /* Free members of the ssl context (not used on listening pcb). This
+        includes freeing input/output buffers, so saves ~32KByte by default */
+     mbedtls_ssl_free(&state->ssl_context);
++    /* RPCortex: a listener has no handshake to keep the pump for */
++    tlsq_finished(&rpc_tlsq, &((rpc_tls_state_t *)state)->node);
+ 
+     conn->inner_conn = lpcb;
+     altcp_accept(lpcb, altcp_mbedtls_lower_accept);
+@@ -1299,21 +1512,46 @@
+  * This function is either called during handshake or when sending application
+  * data via @ref altcp_mbedtls_write (or altcp_write)
+  */
++static int altcp_mbedtls_bio_send_locked(rpc_tls_state_t *st, const unsigned char *dataptr,
++                                         size_t size, int pumping);
++
++/* RPCortex: as altcp_mbedtls_bio_recv. A write lwIP has no room for is WANT_WRITE to
++   the pump, which comes back to it; the 0 upstream returns would let mbedTLS carry on
++   as if the bytes had gone. */
+ static int
+ altcp_mbedtls_bio_send(void *ctx, const unsigned char *dataptr, size_t size)
+ {
+-  struct altcp_pcb *conn = (struct altcp_pcb *) ctx;
+-  altcp_mbedtls_state_t *state;
++  rpc_tls_state_t *st = (rpc_tls_state_t *)ctx;
++  int how, ret;
++  if (st == NULL) {
++    return MBEDTLS_ERR_NET_INVALID_CONTEXT;
++  }
++  if (!(st->node.flags & TLSQ_BUSY)) {
++    return altcp_mbedtls_bio_send_locked(st, dataptr, size, 0);
++  }
++  how = rpc_tls_lock();
++  if ((how == 1) && !(st->node.flags & TLSQ_DEAD)) {
++    ret = altcp_mbedtls_bio_send_locked(st, dataptr, size, 1);
++  } else {
++    ret = MBEDTLS_ERR_NET_CONN_RESET;
++  }
++  rpc_tls_unlock(how);
++  return ret;
++}
++
++static int
++altcp_mbedtls_bio_send_locked(rpc_tls_state_t *st, const unsigned char *dataptr, size_t size,
++                              int pumping)
++{
++  struct altcp_pcb *conn = st->conn;
++  altcp_mbedtls_state_t *state = &st->s;
+   int written = 0;
+   size_t size_left = size;
+   u8_t apiflags = TCP_WRITE_FLAG_COPY;
+ 
+-  LWIP_ASSERT("conn != NULL", conn != NULL);
+   if ((conn == NULL) || (conn->inner_conn == NULL)) {
+     return MBEDTLS_ERR_NET_INVALID_CONTEXT;
+   }
+-  state = (altcp_mbedtls_state_t *)conn->state;
+-  LWIP_ASSERT("state != NULL", state != NULL);
+ 
+   while (size_left) {
+     u16_t write_len = (u16_t)LWIP_MIN(size_left, 0xFFFF);
+@@ -1326,6 +1564,9 @@
+       if (written) {
+         return written;
+       }
++      if (pumping) {
++        return MBEDTLS_ERR_SSL_WANT_WRITE;
++      }
+       return 0; /* MBEDTLS_ERR_SSL_WANT_WRITE; */
+     } else {
+       LWIP_ASSERT("tls_write, tcp_write: err != ERR MEM", 0);
+@@ -1353,15 +1594,19 @@
+   if (conn) {
+     altcp_mbedtls_state_t *state = (altcp_mbedtls_state_t *)conn->state;
+     if (state) {
+-      mbedtls_ssl_free(&state->ssl_context);
+-      state->flags = 0;
++      rpc_tls_state_t *st = (rpc_tls_state_t *)state;
++      conn->state = NULL;
++      st->conn = NULL;
+       if (state->rx) {
+         /* free leftover (unhandled) rx pbufs */
+         pbuf_free(state->rx);
+         state->rx = NULL;
+       }
+-      altcp_mbedtls_free(state->conf, state);
+-      conn->state = NULL;
++      /* RPCortex: unless the pump is in a step on it, which then frees it */
++      if (tlsq_teardown(&rpc_tlsq, &st->node)) {
++        state->flags = 0;
++        rpc_tls_state_free(st);
++      }
+     }
+   }
+ }

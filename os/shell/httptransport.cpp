@@ -101,13 +101,19 @@ void http_net_set_timeout_ms(uint32_t ms) {
 
 // --- waiting ----------------------------------------------------------------
 
+// A TLS handshake's turns, taken on the waiting task's own stack (shell/tlspump.cpp;
+// not in every image, hence weak).
+extern "C" bool tls_pump_help(void) __attribute__((weak));
+
 // Yield, don't sleep. See the header comment.
-static bool wait_flag(volatile bool &flag, uint32_t ms, volatile bool *fail = nullptr) {
+static bool wait_flag(volatile bool &flag, uint32_t ms, volatile bool *fail = nullptr,
+                      bool tls = false) {
     absolute_time_t deadline = make_timeout_time_ms(ms);
     while (!flag) {
         if (fail && *fail) return false;
         if (absolute_time_diff_us(get_absolute_time(), deadline) < 0) return false;
         if (intr_check()) return false;          // Ctrl+C gets out of every wait
+        if (tls && tls_pump_help && tls_pump_help()) continue;
         // 10 ms, not 2. This waits on operations measured in SECONDS, and a
         // background task waking five hundred times a second costs the shell a
         // context switch each time — which reads as the shell being choppy for
@@ -378,12 +384,19 @@ static struct altcp_tls_config *tls_config(void) {
     // No CA chain in the config: the roots come from ca_lookup instead.
     g_tls_cfg = altcp_tls_create_config_client(nullptr, 0);
     if (!g_tls_cfg) {
-        snprintf(g_tls_why, sizeof(g_tls_why), "the TLS configuration could not be made");
+        // Not remembered: the next request tries again. The configuration and
+        // its random generator come out of lwIP's 16 KB arena (MEM_SIZE), which
+        // an SSH session's traffic can fill for a moment, and a failure that
+        // stuck left a Pico W without HTTPS until a reboot (seen 2026-12-09,
+        // twice in five boots with a session open).
+        g_tls_tried = false;
+        snprintf(g_tls_why, sizeof(g_tls_why), "the TLS configuration could not be made just now");
         return nullptr;
     }
     // lwIP's struct altcp_tls_config begins with its mbedtls_ssl_config (lwIP
     // 2.2, altcp_tls_mbedtls.c), which is what this reaches. Verification is
     // REQUIRED (lwipopts.h), and on_connected checks the result as well.
+    g_tls_why[0] = 0;
     mbedtls_ssl_config *conf = (mbedtls_ssl_config *)g_tls_cfg;
     mbedtls_ssl_conf_authmode(conf, MBEDTLS_SSL_VERIFY_REQUIRED);
     mbedtls_ssl_conf_ca_cb(conf, ca_lookup, nullptr);
@@ -398,7 +411,7 @@ bool http_tls_available(void) { return tls_config() != nullptr; }
 struct altcp_tls_config *http_tls_client_config(void) { return tls_config(); }
 
 const char *http_tls_why(void) {
-    tls_config();
+    if (!g_tls_why[0]) tls_config();   // after a failure, the reason it gave
     return g_tls_why[0] ? g_tls_why : "no trusted certificates";
 }
 
@@ -598,16 +611,23 @@ static int lw_open_once(void *ctx, const char *host, uint16_t port, bool tls, bo
         return nomem ? HTTP_OPEN_NOMEM : -1;
     }
     bb_note_phase(tls ? "http: handshaking" : "http: connecting");
-    // The handshake happens in lwIP's callbacks; nothing is held while it does.
-    if (!wait_flag(c->connected, g_connect_ms, &c->failed) || c->gen != net_radio_gen()) {
+    // The handshake: lwIP's callbacks queue it and this task (or the 'tls' task)
+    // takes its turns (shell/tlspump.cpp); nothing is held while it does.
+    if (!wait_flag(c->connected, g_connect_ms, &c->failed, tls) || c->gen != net_radio_gen()) {
         // Distinct phases, because "still waiting" and "gave up and is tearing
         // down" are eight seconds apart and were indistinguishable: both left
         // "http: handshaking" as the last note, so a reboot during the teardown
         // read exactly like a reboot during the wait.
         bb_note_phase("http: handshake gave up");
         if (tls) {
-            NetOwn own;                  // the radio's lock only works from the radio's core
-            if (own.ok) { cyw43_arch_lwip_begin(); sess_forget(host, port); cyw43_arch_lwip_end(); }
+            // The radio's lock only works from the radio's core, and only while
+            // there is a radio: `wifi off` during the handshake (which no longer
+            // holds core 0 for seconds, so it can arrive) leaves no driver, and
+            // its lock is then a call through a null pointer (seen 2026-12-09).
+            NetOwn own;
+            if (own.ok && net_radio_is_up()) {
+                cyw43_arch_lwip_begin(); sess_forget(host, port); cyw43_arch_lwip_end();
+            }
         }
         conn_release(c);
         bb_note_phase("http: handshake torn down");
@@ -615,7 +635,7 @@ static int lw_open_once(void *ctx, const char *host, uint16_t port, bool tls, bo
     }
     if (tls) {
         NetOwn own;                      // the radio's lock only works from the radio's core
-        if (own.ok) {
+        if (own.ok && conn_live(c)) {
             cyw43_arch_lwip_begin();
             if (c->pcb) sess_keep((mbedtls_ssl_context *)altcp_tls_context(c->pcb), host, port);
             cyw43_arch_lwip_end();
@@ -659,7 +679,7 @@ static void nomem_reason(char *out, unsigned cap) {
     bool lw_heap_ok = true, pcb_ok = true;
     {
         NetOwn own;
-        if (own.ok) {
+        if (own.ok && net_radio_is_up()) {   // asked after failures, wifi off among them
             cyw43_arch_lwip_begin();
             void *m = mem_malloc(2048);
             lw_heap_ok = m != nullptr;
@@ -874,6 +894,9 @@ void http_net_last_detail(char *out, unsigned cap) {
     f.free_now     = heap_free();
     f.sent         = g_conn.sent;
     f.got          = g_conn.got;
+    // The radio this connection was opened on is not the one there now, or
+    // there is none: wifi off (or a restart of the radio) ended it.
+    f.radio_lost   = g_conn.gen != net_radio_gen() || !net_radio_is_up();
     http_detail_text(&f, out, cap);
 }
 

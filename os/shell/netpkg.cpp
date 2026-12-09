@@ -172,6 +172,10 @@ static int tls_close_handle(int h) {
     return 0;
 }
 
+// A TLS handshake's turns, taken by the task waiting for it (shell/tlspump.cpp; not
+// in every image, hence weak).
+extern "C" bool tls_pump_help(void) __attribute__((weak));
+
 int net_pkg_tls_connect(const char *host, unsigned port, uint32_t timeout_ms) {
     if (!host || !port || port > 65535 || !net_is_connected() || network_locked()) return -1;
     ip_addr_t addr;
@@ -222,6 +226,7 @@ int net_pkg_tls_connect(const char *host, unsigned port, uint32_t timeout_ms) {
             if (s->connected) return h;
         }
         if (past(deadline) || intr_check()) { tls_close_handle(h); return -2; }
+        if (tls_pump_help && tls_pump_help()) continue;     // its turns (shell/tlspump.cpp)
         task_sleep_ms(10);
     }
 }

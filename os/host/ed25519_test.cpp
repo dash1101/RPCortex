@@ -9,12 +9,16 @@
 //     that only a cofactored check accepts, with the verdicts sections 5.1.3
 //     and 5.1.7 give
 //   - the decoding rule on its own
+//   - the yield hook: a verify calls ed25519_yield_hook often enough that no
+//     stretch between two calls is more than 3% of the whole verify (a Pico W
+//     verifies in about 2 s, so that is 60 ms), and fails without the calls
 //
 // SHA-512 is mbedTLS's, built with the device's configuration (run_all.sh).
 #include "ed25519.h"
 
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
 #include "ed25519_vectors.inc"
 
@@ -35,6 +39,24 @@ static size_t unhex(const char *h, uint8_t *out, size_t cap) {
 }
 
 static uint8_t g_msg[1100];
+
+// The firmware's hook gives up the core (task_rp2.cpp); this one records when
+// it was called, to find the longest stretch without one.
+static uint64_t now_ns() {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000000000u + (uint64_t)ts.tv_nsec;
+}
+static bool     g_timing;
+static uint32_t g_hooks;
+static uint64_t g_last_ns, g_gap_ns;
+extern "C" void ed25519_yield_hook(void) {
+    if (!g_timing) return;
+    uint64_t t = now_ns();
+    if (t - g_last_ns > g_gap_ns) g_gap_ns = t - g_last_ns;
+    g_last_ns = t;
+    g_hooks++;
+}
 
 static void rfc_tests() {
     const size_t nv = sizeof(kRfc8032) / sizeof(kRfc8032[0]);
@@ -110,9 +132,41 @@ static void strict_tests() {
     }
 }
 
+// TEST 1024 (the longest message) five times; the best of the five, so one
+// descheduling of the test itself is not counted against the code.
+static void yield_tests() {
+    const Ed25519Vector &t = kRfc8032[3];
+    uint8_t pk[32], sig[64];
+    unhex(t.pk, pk, 32);
+    unhex(t.sig, sig, 64);
+    size_t mn = unhex(t.msg, g_msg, sizeof(g_msg));
+    double best = 1.0;
+    uint32_t hooks = 0;
+    for (int run = 0; run < 5; run++) {
+        g_hooks = 0;
+        g_gap_ns = 0;
+        g_timing = true;
+        uint64_t start = now_ns();
+        g_last_ns = start;
+        bool ok = ed25519_verify(sig, g_msg, mn, pk);
+        uint64_t end = now_ns();
+        g_timing = false;
+        if (end - g_last_ns > g_gap_ns) g_gap_ns = end - g_last_ns;
+        ck(ok, "the verify still verifies with the hook in place");
+        double share = (double)g_gap_ns / (double)(end - start);
+        if (share < best) best = share;
+        hooks = g_hooks;
+    }
+    printf("  ed25519: %u yield points a verify, the longest stretch %.1f%% of it\n",
+           (unsigned)hooks, best * 100.0);
+    ck(hooks >= 128, "a verify calls the yield hook at least 128 times");
+    ck(best < 0.03, "no stretch between yield points is 3% of a verify or more");
+}
+
 int main(void) {
     rfc_tests();
     strict_tests();
+    yield_tests();
     printf("  ed25519: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }

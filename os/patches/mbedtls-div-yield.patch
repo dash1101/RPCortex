@@ -1,0 +1,38 @@
+A yield point in Mbed TLS's long division, for the TLS handshake task.
+
+Applied by os/CMakeLists.txt (and os/host/run_all.sh, for tlsyield_test) to a
+copy of the Pico SDK's lib/mbedtls/library/bignum.c in the build directory, as
+os/patches/mbedtls-yield.patch is to bignum_core.c. The SDK itself is never
+modified. Written against Mbed TLS 3.6.6.
+
+Why: an RSA signature check starts by computing R^2 mod N, a division of a
+number twice the key's size by the modulus, done afresh for every key a
+handshake meets. For the RSA-4096 root at the end of Let's Encrypt's chains
+(ISRG Root X1) that division held a Pico W's core for 97.6 ms in one piece,
+measured with `ps -s`. This calls mbedtls_rpc_crypto_point() once per quotient
+limb. It changes no arithmetic; the division was never constant-time, and the
+point depends only on the operands' sizes.
+
+Mbed TLS is Copyright The Mbed TLS Contributors, Apache-2.0 OR GPL-2.0-or-later.
+
+--- a/bignum.c
++++ b/bignum.c
+@@ -28,6 +28,10 @@
+ #include "mbedtls/bignum.h"
+ #include "bignum_core.h"
+ #include "bignum_internal.h"
++
++/* RPCortex: a point where the TLS handshake task may give the core back
++ * (os/shell/tlspump.cpp, os/patches/mbedtls-yield.patch). */
++void mbedtls_rpc_crypto_point(void);
+ #include "bn_mul.h"
+ #include "mbedtls/platform_util.h"
+ #include "mbedtls/error.h"
+@@ -1458,6 +1462,7 @@
+     MBEDTLS_MPI_CHK(mbedtls_mpi_shift_r(&Y, biL * (n - t)));
+ 
+     for (i = n; i > t; i--) {
++        mbedtls_rpc_crypto_point();
+         if (X.p[i] >= Y.p[t]) {
+             Z.p[i - t - 1] = ~(mbedtls_mpi_uint) 0u;
+         } else {
