@@ -10,8 +10,8 @@ its commands.
 
 - **BUILD** is the commit count when the images were built. It rises on its own and is never typed
   by hand, so every release has a number no other release has and a later one is always newer.
-- **MINOR** moves for a step in what the generation runs on or can do: v2.1 is the ESP32 port.
-  It does not move for each release.
+- **MINOR** moves for a step in what the generation runs on or can do: v2.1 is the next one, and
+  Nova D1 moves there. It does not move for each release.
 - **MAJOR** is a generation. It is the only thing with a codename (v1 Vela, v2 Vela II) and it
   changes when the platform does: a new kernel, a new package ABI. A release never breaks packages;
   a change that would is a new MAJOR.
@@ -45,7 +45,7 @@ A board follows one of two release lists:
 
 - **rolling**: every release, betas and release candidates too (`releases/latest.json`).
 - **stable**: milestones only (`releases/stable.json`). Milestone 1 is the finished v2.0 "Vela II";
-  milestone 2 is v2.1, the ESP32 port, with a name of its own.
+  milestone 2 is v2.1, with a name of its own.
 
 A release with no label (`release.py label final`, then `cut`) is a milestone: it goes to both lists,
 and its images are copied to `releases/stable/` so the next beta does not overwrite them. Each
