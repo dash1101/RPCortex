@@ -317,7 +317,7 @@ if [ "$MBED_OK" -eq 1 ]; then
     fi
 fi
 SRC[tlsyield_test]="$OUT/libmbed_plain.a"
-FLAGS[tlsyield_test]="-O2 $SSH_FLAGS ${TLSYIELD_WRAP--Wl,--wrap=mbedtls_mpi_mul_mpi -Wl,--wrap=mbedtls_mpi_exp_mod -Wl,--wrap=mbedtls_mpi_exp_mod_unsafe -Wl,--wrap=mbedtls_mpi_inv_mod}"
+FLAGS[tlsyield_test]="-O2 $SSH_FLAGS ${TLSYIELD_WRAP--Wl,--wrap=mbedtls_mpi_mul_mpi -Wl,--wrap=mbedtls_mpi_exp_mod -Wl,--wrap=mbedtls_mpi_exp_mod_unsafe}"
 NEEDS_MBED="ssh_test ssh_fuzz_test ed25519_test blechan_test tlsyield_test"
 # help's packed records (tools_helppack.py): unpacked with the firmware's uzlib,
 # byte for byte the compiler's table, with and without the longer pages.

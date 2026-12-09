@@ -686,7 +686,7 @@ if(RPC_FEATURE_WIFI)
     # what makes it wrappable; os/host/tlsyield_test.cpp fails if a Mbed TLS
     # upgrade stops a scalar multiplication passing through it.
     target_link_options(rpcortex_v2 PRIVATE
-        -Wl,--wrap=mbedtls_mpi_mul_mpi -Wl,--wrap=mbedtls_mpi_exp_mod -Wl,--wrap=mbedtls_mpi_exp_mod_unsafe -Wl,--wrap=mbedtls_mpi_inv_mod)
+        -Wl,--wrap=mbedtls_mpi_mul_mpi -Wl,--wrap=mbedtls_mpi_exp_mod -Wl,--wrap=mbedtls_mpi_exp_mod_unsafe)
 
     # RP2040 boards (the Pico W) have the least room: they carry the core
     # eleven roots (tools_cacerts.py, CORE), the RP2350 boards all of them.

@@ -157,11 +157,6 @@ extern "C" int __wrap_mbedtls_mpi_exp_mod_unsafe(mbedtls_mpi *X, const mbedtls_m
     crypto_point();
     return r;
 }
-extern "C" int __real_mbedtls_mpi_inv_mod(mbedtls_mpi *X, const mbedtls_mpi *A, const mbedtls_mpi *N);
-extern "C" int __wrap_mbedtls_mpi_inv_mod(mbedtls_mpi *X, const mbedtls_mpi *A, const mbedtls_mpi *N) {
-    crypto_point();
-    return __real_mbedtls_mpi_inv_mod(X, A, N);
-}
 
 // --- what the patched TLS layer calls -------------------------------------------
 

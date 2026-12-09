@@ -1,7 +1,7 @@
 // The yield points inside Mbed TLS's arithmetic (shell/tlspump.cpp).
 //
 // The TLS handshake pump gives the core back from inside the bignum arithmetic:
-// at three calls the linker wraps (-Wl,--wrap, os/CMakeLists.txt), which every
+// at calls the linker wraps (-Wl,--wrap, os/CMakeLists.txt), which every
 // elliptic curve field multiplication passes through, and at a hook
 // os/patches/mbedtls-yield.patch puts in the two loops that are one call each,
 // modular exponentiation (RSA) and modular inverse (the end of every scalar
@@ -87,11 +87,6 @@ extern "C" int __wrap_mbedtls_mpi_exp_mod_unsafe(mbedtls_mpi *X, const mbedtls_m
 // The hook in the patched bignum_core.c.
 extern "C" void mbedtls_rpc_crypto_point(void) { point(); }
 
-extern "C" int __real_mbedtls_mpi_inv_mod(mbedtls_mpi *X, const mbedtls_mpi *A, const mbedtls_mpi *N);
-extern "C" int __wrap_mbedtls_mpi_inv_mod(mbedtls_mpi *X, const mbedtls_mpi *A, const mbedtls_mpi *N) {
-    point();
-    return __real_mbedtls_mpi_inv_mod(X, A, N);
-}
 
 // A test generator: deterministic, which is all a test needs.
 static int rng(void *, unsigned char *out, size_t n) {
