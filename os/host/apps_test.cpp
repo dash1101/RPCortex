@@ -7,6 +7,9 @@
 #include "command.h"
 #include "loader.h"
 #include "rpc_app.h"
+#include "out.h"
+
+bool apps_demand_add(const char *cmd, const char *help, const char *pkg);   // apps.cpp
 
 #include <stdio.h>
 #include <string.h>
@@ -344,6 +347,28 @@ int main(void) {
     }
     ck(stored <= 16, "the resident table is capped, not unbounded");
     ck(stored == 16, "and holds exactly its capacity");
+
+    // A package command whose package cannot be loaded (pkg_load_one is stubbed
+    // to fail here) says what is in the way: the free memory against the largest
+    // piece, and the packages holding the rest, not a bare "not enough memory?".
+    {
+        ck(apps_demand_add("zzcmd", "z", "zzpkg"), "a demand command registers");
+        g_heap_free = 146 * 1024; g_heap_largest = 58 * 1024;
+        static char cap[4096];
+        out_capture_begin_all(cap, sizeof(cap));
+        char pkg[24] = "x";
+        int r = apps_demand_load("zzcmd", pkg, sizeof(pkg));
+        uint32_t n = out_capture_end();
+        cap[n < sizeof(cap) ? n : sizeof(cap) - 1] = 0;
+        ck(r == -1 && !pkg[0], "a load that fails returns -1 and holds no use");
+        ck(strstr(cap, "146 KB free, the largest piece 58 KB.") != nullptr, "it says free against largest");
+        ck(strstr(cap, "no free piece is big enough.") != nullptr, "its first line is whole");
+        // The idle ones were unloaded trying to make room; what is left is listed.
+        ck(strstr(cap, "Packages in memory") != nullptr, "it lists the packages holding memory");
+        ck(strstr(cap, "restart") != nullptr, "it says what to do");
+        apps_demand_forget("zzpkg");
+        g_heap_free = 1000; g_heap_largest = 1000;
+    }
 
     check_argv();
 

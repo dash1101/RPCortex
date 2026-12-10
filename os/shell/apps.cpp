@@ -916,8 +916,9 @@ static int sandbox_get(const LoadedApp *app, SandboxAlloc *sa, TaskAppMem *m, bo
         return 0;
     default:
         if (require_sandbox)
-            out_errp("apps", "'%s' asked for a task and there was no memory to "
-                             "sandbox it, so it was not started.", app->header.name);
+            // Short: an out_err line is cut at 96 characters (LOG_LINE_MAX).
+            out_errp("apps", "'%s' asked for a task; no memory to sandbox it, so it "
+                             "did not start.", app->header.name);
         else if (sbx_who(&x) == SBX_ASK_PERSON)
             out_errp("apps", "'%s' was not run: no memory for its sandbox.", app->header.name);
         else
@@ -1814,6 +1815,8 @@ void apps_housekeep(void) {
     swap_housekeep();
 }
 
+uint32_t apps_memory_report(void);                  // below; `freeup` prints it too
+
 int apps_demand_load(const char *cmd, char *pkg, uint32_t cap) {
     if (!cmd) return 0;
     char name[24] = "";
@@ -1849,9 +1852,20 @@ int apps_demand_load(const char *cmd, char *pkg, uint32_t cap) {
     if (ok && !dl.took) ok = use_begin_name(name);
     if (!ok) {
         pkg[0] = 0;                                  // no use held: nothing to end
-        if (!dl.refused)
-            out_err("'%s' could not be loaded for '%s' (not enough memory in one piece?).",
-                    name, cmd);
+        if (!dl.refused) {
+            // Say what is in the way. A package's data loads as one piece, so this
+            // is a layout problem as often as a shortage: Nova D1 (68 KB of data)
+            // failed with 146 KB free when tailnet came up before it, in pieces of
+            // 58 and 49 KB. The order a restart starts them in leaves the room.
+            // Two lines: one out_err line is cut at its buffer's width.
+            out_err("'%s' could not be loaded for '%s': no free piece is big enough.", name, cmd);
+            out_multi("  %u KB free, the largest piece %u KB.",
+                      (unsigned)(heap_free() / 1024), (unsigned)(heap_largest() / 1024));
+            out_multi("  Packages in memory:");
+            if (!apps_memory_report()) out_multi("  (none)");
+            out_multi("  Stopping one that is running (tailnet: 'sudo tailnet down') and trying again "
+                      "makes room; so does a restart, which starts the services first.");
+        }
         return -1;
     }
     return 1;
