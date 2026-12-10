@@ -59,6 +59,15 @@ class ReadingALog(unittest.TestCase):
         self.assertEqual(rows[0][2], "exit 3")
 
 
+class Prompts(unittest.TestCase):
+    def test_the_login_and_sudo_questions_are_recognised(self):
+        self.assertTrue(soak.ASK_USER.search("Please enter a username.\nUsername ••>  "))
+        self.assertTrue(soak.ASK_USER.search("\nUsername: "))
+        self.assertTrue(soak.ASK_PASS.search("Password ••>  "))
+        self.assertTrue(soak.ASK_PASS.search("Password for dash, to use sudo ••>  "))
+        self.assertFalse(soak.ASK_USER.search("[?] User 'version' not found."))
+
+
 class UpdateCheck(unittest.TestCase):
     def test_what_counts_as_reaching_the_list(self):
         self.assertTrue(soak.update_checked("Installed v2.0.1104-rc, the newest."))

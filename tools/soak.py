@@ -105,8 +105,9 @@ except ImportError:
 
 # What the board asks when it wants a name or a password: the login prompt and
 # sudo ("Password for dash, to use sudo:").
-ASK_USER = re.compile(r"(?:^|\n)\s*Username\s*:?\s*$")
-ASK_PASS = re.compile(r"Password(?: for [^\n]*)?\s*:?\s*$")
+# Every question ends in the console's "••>" prompt (out.cpp); older builds used ":".
+ASK_USER = re.compile(r"(?:^|\n)\s*Username\s*(?::|•*>)?\s*$")
+ASK_PASS = re.compile(r"Password(?: for [^\n]*)?\s*(?::|•*>)?\s*$")
 ASK_YN = re.compile(r"\((?:y/n|yes/no)\)\s*\??\s*$", re.I)
 
 CTRL_B = b"\x02"
