@@ -215,6 +215,32 @@ New calls are only ever added at the **end** of the export table. A package
 installed into a flash slot has each call's table position written into it, so
 anything but an append would point existing packages at the wrong function.
 
+### What a package needs of the firmware
+
+The package API covers calls. Two more things a package may need are said in the
+repository index, from the repository's `meta.json` (`RPCortex-repo/repo-v2/README.md`):
+
+- `minos`: the oldest RPCortex it runs on (`"2.0.1130"`), for a package that
+  depends on a fix or a behaviour of a later build that no new call shows.
+- `needs`: firmware features it cannot work without, by the names `features`
+  uses (`"tunnel"` for `tailnet`). Not `wifi`: a board without Wi-Fi reaches the
+  network through the bridge, and `fw_http_*` works either way.
+
+The board checks both, and the index's `abi`, before downloading anything
+(`core/pkgcompat.cpp`). `pkg install` says what is missing and the way to get it
+(`update check`, or `sudo features add <name>`); `pkg upgrade` leaves a newer
+version this firmware cannot run where it is instead of fetching it to be refused;
+`pkg search` tags it `[needs ...]` and `pkg info` lists the requirements beside the
+board's own version and features.
+
+Both keys are plain strings because every v2 firmware skips a key it does not
+know: a board from before them still reads the entry and installs as it always
+did, and the loader's own API check stays the last word. A package copied onto
+the board (`rpc install`, `pkg install <file>`) has only that check; it now says
+which API the package needs and which the firmware has. A package already
+installed that a firmware cannot load (after `update rollback`, say) is not
+started, and `log` says why.
+
 ### What it offers
 
 | Area | Calls | Notes |

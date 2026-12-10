@@ -239,10 +239,10 @@ H("curl", "n", "http https web request api get post",
 H("runurl", "n", "remote install web",
   "runurl <url> [--keep] [-y]\t--keep the file; -y: do not ask", "", "", "wget script")
 // packages
-H("pkg", "p", "package uninstall app software repo upgrade add fat build target armv8m armv6m",
+H("pkg", "p", "package uninstall app software repo upgrade add fat build target armv8m armv6m needs minos compatible",
   "pkg update\trefresh the package list\n"
   "pkg search [text]\twhat is available\n"
-  "pkg info <name>\tdetails, and whether it verifies\n"
+  "pkg info <name>\tdetails, what it needs, whether it verifies\n"
   "pkg install <name>\tinstall from the repository\n"
   "pkg install <path>\tinstall a file already here (.app, .wasm)\n"
   "pkg upgrade\tupdate everything that has a newer version\n"
@@ -251,7 +251,8 @@ H("pkg", "p", "package uninstall app software repo upgrade add fat build target 
   "pkg repo [add | remove]\twhich repositories to use\n"
   "pkg certs [install]\ttrusted roots for HTTPS\n"
   "stock\trestore a package built into the firmware",
-  "A package can hold builds for several boards; only the one for this board's processor is installed.",
+  "A package can hold builds for several boards; only the one for this board's processor is installed. "
+  "One that needs a newer RPCortex or a feature this image lacks is refused before downloading.",
   "pkg search\nsudo pkg install greet", "apps stock run")
 H("apps", "p", "resident running memory", "apps [-v]\t-v: what each holds", "", "", "pkg unload freeup")
 H("unload", "p", "free", "unload <package>", "", "", "apps")

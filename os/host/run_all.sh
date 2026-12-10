@@ -44,6 +44,7 @@ declare -A SRC=(
     [imagecheck_test]="$CORE/imagecheck.cpp"
     [httpparse_test]="$CORE/httpparse.cpp"
     [repoindex_test]="$CORE/repoindex.cpp $CORE/fatapp.cpp"
+    [pkgcompat_test]="$CORE/pkgcompat.cpp $CORE/repoindex.cpp $CORE/fatapp.cpp"
     [fatapp_test]="$CORE/fatapp.cpp"
     [stockindex_test]=""
     [pagelz_test]="$CORE/pagelz.cpp $CORE/vterm.cpp $CORE/scrollback.cpp"

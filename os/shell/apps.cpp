@@ -2086,6 +2086,16 @@ __attribute__((noinline)) int apps_fat_slice(const AppSource *whole, const char 
     return 1;
 }
 
+// A package for a newer package API than this firmware's, met where nothing is
+// printed (a start at boot, a command's package loaded on demand): after
+// 'update rollback', for instance, or a package copied from a newer board. One
+// line in the log, so 'log' explains why the command is not there.
+static void note_api_mismatch(const RpcAppHeader *h) {
+    log_addf(LOG_K_WARN, "package '%.*s' is for package API %u.%u; this firmware has %d.%d, so it was not loaded",
+             (int)sizeof(h->name), h->name[0] ? h->name : "?", h->api_major, h->api_minor,
+             RPC_API_MAJOR, RPC_API_MINOR);
+}
+
 int apps_launch(const char *file, int arg, bool quiet) {
     AppSource src;
     void *handle = nullptr;
@@ -2116,6 +2126,7 @@ int apps_launch(const char *file, int arg, bool quiet) {
     if (rc != LOAD_OK) {
         if (!quiet) out_err("Load failed: %s%s%s", load_result_str(rc),
                             app.detail[0] ? " - " : "", app.detail);
+        else if (rc == LOAD_ERR_API_MISMATCH) note_api_mismatch(&app.header);
         return -1;
     }
     return launch_loaded(&app, arg, quiet, before);
@@ -2131,6 +2142,11 @@ int apps_launch_pic(const void *blob, const PicManifest *m, int arg, bool quiet)
         // the writable half only, so an out-of-memory HERE is a device with
         // almost nothing left rather than a package that is merely large.
         if (!quiet) out_err("Load from the flash slot failed: %s", load_result_str(rc));
+        else if (rc == LOAD_ERR_API_MISMATCH && m) {
+            RpcAppHeader h = m->header;
+            h.api_major = m->api_major; h.api_minor = m->api_minor;
+            note_api_mismatch(&h);
+        }
         return -1;
     }
     return launch_loaded(&app, arg, quiet, before);

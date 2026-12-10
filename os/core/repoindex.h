@@ -25,6 +25,7 @@
 #define REPO_DESC_MAX  96
 #define REPO_URL_MAX   200
 #define REPO_HASH_MAX  65      // 64 hex digits and a terminator
+#define REPO_NEEDS_MAX 40
 #define REPO_BUILDS_MAX 176    // two builds: "armv8m:<64 hex>:<size>,wasm:<64 hex>:<size>"
 
 struct RepoEntry {
@@ -63,6 +64,12 @@ struct RepoEntry {
     // its checksum. A key it does not know it skips.
     char base[8];
     char builds[REPO_BUILDS_MAX];
+
+    // What the package needs of the firmware (pkgcompat.h): the oldest RPCortex
+    // it runs on ("2.0.1130") and features by `features` names ("tunnel,tabs").
+    // Strings, for the reason above: firmware from before them skips both.
+    char minos[REPO_VER_MAX];
+    char needs[REPO_NEEDS_MAX];
 };
 
 // One build of a package, as repo_pick_build chose it.

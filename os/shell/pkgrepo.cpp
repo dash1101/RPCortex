@@ -36,6 +36,9 @@
 #include "pkgrepo.h"
 #include "apps.h"
 #include "pkgwasm.h"
+#include "imagefeatures.h"
+#include "kernel.h"
+#include "rpc_app.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -75,6 +78,39 @@ static bool arch_one_runs_here(const char *a, size_t n) {
     if (n == 6 && !strncmp(a, "armv6m", 6)) return true;    // baseline runs on v8-M
 #endif
     return false;
+}
+
+PkgCompat repo_compat(const RepoEntry *e, const RepoBuild *b, char *what, size_t cap) {
+    PkgHost h = { RPC_OS_BUILDVER, RPC_API_MAJOR, RPC_API_MINOR, features_list() };
+    // The index's abi describes the entry's own url; another build's header is
+    // the loader's to check.
+    bool base = b && !strcmp(b->url, e->url);
+    return pkgcompat_check(e, base, &h, what, cap);
+}
+
+void repo_compat_explain(const RepoEntry *e, PkgCompat c, const char *what) {
+    if (c == PKGCOMPAT_NEEDS_OS) {
+        out_err("%s %s needs RPCortex %s or later; this board runs %s.", e->name, e->ver, what, RPC_OS_BUILDVER);
+        out_multi("  Update the firmware first ('update check' says how on this board), then install it.");
+    } else if (c == PKGCOMPAT_NEEDS_API) {
+        out_err("%s %s is built for package API %s; this firmware has %d.%d.", e->name, e->ver, what,
+                RPC_API_MAJOR, RPC_API_MINOR);
+        out_multi("  Update the firmware first ('update check' says how on this board), then install it.");
+    } else if (c == PKGCOMPAT_NEEDS_FEATURE) {
+        out_err("%s needs '%s', which this image was built without.", e->name, what);
+#if defined(ESP_PLATFORM)
+        out_multi("  No ESP32-S3 image has it yet.");
+#else
+        out_multi("  'sudo features add %s' switches to a published image with it.", what);
+#endif
+    }
+}
+
+void repo_compat_tag(PkgCompat c, const char *what, char *out, size_t cap) {
+    if (c == PKGCOMPAT_NEEDS_OS)           snprintf(out, cap, "needs %s", what);
+    else if (c == PKGCOMPAT_NEEDS_API)     snprintf(out, cap, "needs newer firmware");
+    else if (c == PKGCOMPAT_NEEDS_FEATURE) snprintf(out, cap, "needs %s", what);
+    else if (cap) out[0] = 0;
 }
 
 bool arch_runs_here(const char *arch) {
@@ -255,9 +291,19 @@ static bool list_cb(void *ctx, const RepoEntry *e) {
     else if (e->kind[0] == 'e') tag = "  [example]";
     // One that has no build this board can run says so here, rather than at
     // install time (the same choice pkg install makes, repo_pick_build).
-    RepoBuild b;
+    RepoBuild b{};
     if (RPC_WASM_BUILTIN && !strcmp(e->name, "wasm")) tag = "  [built in]";
     else if (!repo_pick_build(e, MY_ARCH, arch_runs_here(e->arch), &b)) tag = "  [not for this board]";
+    char need[40], why[REPO_NEEDS_MAX];
+    if (!*tag || tag[3] == 't' || tag[3] == 'e') {      // a test or example can still need something
+        PkgCompat pc = repo_compat(e, &b, why, sizeof(why));
+        if (pc != PKGCOMPAT_OK && b.url[0]) {
+            char t[REPO_NEEDS_MAX + 24];
+            repo_compat_tag(pc, why, t, sizeof(t));
+            snprintf(need, sizeof(need), "  [%s]", t);
+            tag = need;
+        }
+    }
     out_multi("  %s%-14s%s %-8s %s%s", C_CYAN, e->name, C_RESET, e->ver, e->desc, tag);
     c->shown++;
     return true;
@@ -311,6 +357,9 @@ static int do_info(const char *name) {
     if (runs && e.builds[0])
         out_multi("  Build    %s for this board, of several", b.target);
     if (e.abi[0])    out_multi("  ABI      %s", e.abi);
+    if (e.minos[0])  out_multi("  Needs    RPCortex %s or later (this board: %s)", e.minos, RPC_OS_BUILDVER);
+    if (e.needs[0])  out_multi("  Needs    %s (this image: %s)", e.needs, features_list());
+
     uint32_t size = runs ? b.size : e.size;
     if (size)        out_multi("  Size     %lu bytes", (unsigned long)size);
     out_multi("  Verified %s", (runs ? b.sha256 : e.sha256)[0] ? "yes, SHA-256"

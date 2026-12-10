@@ -680,7 +680,13 @@ bool pkg_install_file(const char *file, bool quiet, bool consume) {
         if (rc == LOAD_ERR_OOM)
             out_err("Not enough memory to read the package (%lu KB free, %lu KB in one piece). 'freeup' shows what is holding it.",
                     (unsigned long)(heap_free() / 1024), (unsigned long)(heap_largest() / 1024));
-        else
+        else if (rc == LOAD_ERR_API_MISMATCH && hdr.magic == RPC_APP_MAGIC) {
+            // The header was read, so it can say by how much: the one check a
+            // package copied onto the board, rather than fetched, ever gets.
+            out_err("'%.*s' is built for package API %u.%u; this firmware has %d.%d.",
+                    (int)sizeof(hdr.name), hdr.name, hdr.api_major, hdr.api_minor, RPC_API_MAJOR, RPC_API_MINOR);
+            out_multi("  Update the firmware first ('update check' says how on this board), then install it.");
+        } else
             out_err("Not a valid package: %s", load_result_str(rc));
         return false;
     }

@@ -12,7 +12,7 @@ set(SPIKE  ${OS}/../loader-spike/firmware)
 set(LFS    ${OS}/../littlefs)
 
 set(RPC_CORE
-    path repoindex fatapp tui tuikey tuilist iostat rps cmdline interrupt advice stagesink featset
+    path repoindex pkgcompat fatapp tui tuikey tuilist iostat rps cmdline interrupt advice stagesink featset
     svcpolicy powerpolicy framebuf task latency lock logring crashlog idle residency pkgcache pktring sbxladder clockcfg
     secret protect blackbox phasetrace joblist detach perms sudo lineedit fmt civil scanint sysapps pkgindex wasmcheck
     textcore history sha256 sha512 ed25519 relsig imagecheck b64 linkreq updchan

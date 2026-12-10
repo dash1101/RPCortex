@@ -21,6 +21,7 @@
 #include "registry.h"
 #include "persist.h"
 #include "pkgrepo.h"
+#include "kernel.h"
 #include "task.h"
 
 #include <stdio.h>
@@ -141,7 +142,14 @@ static bool update_one(void *ctx, const char *url, int index) {
     if (buf) buf[got] = 0;
     len = got;
     uint32_t count = buf ? repo_walk(buf, len, nullptr, nullptr) : 0;
+    int format = buf ? repo_index_format(buf, len) : 0;
     free(buf);
+    // A list written for newer firmware still reads (an entry is skipped only
+    // when it cannot be honoured), but it may describe more than this firmware
+    // can act on. Said here, once, rather than discovered package by package.
+    if (format > REPO_FORMAT_KNOWN)
+        out_warn("  list format %d is newer than this firmware reads (%d); update it to see everything.",
+                 format, REPO_FORMAT_KNOWN);
 
     if (count == 0) {
         // Keeping an unreadable list would make every later command fail with a
@@ -213,6 +221,14 @@ static int fetch_install_once(const char *name, bool last_try) {
         out_err("%s is built for %s; this board is %s.", e.name, e.arch, MY_ARCH);
         out_multi("  A package can list several architectures, or target one deliberately.");
         return 1;
+    }
+    // And what it needs of the firmware: a newer RPCortex, a newer package API,
+    // a feature this image was built without. Said now, rather than after the
+    // download, as "Not a valid package" or a command that fails at its first call.
+    {
+        char why[REPO_NEEDS_MAX];
+        PkgCompat pc = repo_compat(&e, &b, why, sizeof(why));
+        if (pc != PKGCOMPAT_OK) { repo_compat_explain(&e, pc, why); return 1; }
     }
 
     // A WebAssembly app needs the runtime that runs it. From the repository it
@@ -356,6 +372,21 @@ static bool upgrade_cb(void *ctx, const RepoEntry *e) {
         return !intr_check();
     }
 
+    // A newer version this firmware cannot run stays offered but is not fetched:
+    // downloading it only to have it refused would repeat at every upgrade.
+    {
+        RepoBuild b;
+        char why[REPO_NEEDS_MAX];
+        if (repo_pick_build(e, MY_ARCH, arch_runs_here(e->arch), &b)) {
+            PkgCompat pc = repo_compat(e, &b, why, sizeof(why));
+            if (pc != PKGCOMPAT_OK) {
+                char t[REPO_NEEDS_MAX + 24];
+                repo_compat_tag(pc, why, t, sizeof(t));
+                out_multi("  %s %s -> %s waits: it %s (this board: %s).", e->name, have, e->ver, t, RPC_OS_BUILDVER);
+                return true;
+            }
+        }
+    }
     u->found++;
     out_info("%s %s -> %s", e->name, have, e->ver);
     if (pkg_fetch_install(e->name) == 0) u->done++; else u->failed++;

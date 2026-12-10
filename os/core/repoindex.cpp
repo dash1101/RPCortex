@@ -146,6 +146,10 @@ uint32_t repo_walk(const char *json, uint32_t len, RepoEntryFn cb, void *ctx) {
             else if (ieq(key, "base"))   { if (!copy_str(vb, vn, e.base, sizeof(e.base))) e.base[0] = 0; }
             else if (ieq(key, "builds")) { if (!copy_str(vb, vn, e.builds, sizeof(e.builds))) e.builds[0] = 0; }
             else if (ieq(key, "class"))  { copy_str(vb, vn, e.cls,  sizeof(e.cls),  true); }
+            // A requirement that does not fit cannot be honoured, so the entry is
+            // not offered, the same as a hash that does not fit.
+            else if (ieq(key, "minos"))  { if (!copy_str(vb, vn, e.minos, sizeof(e.minos))) bad = true; }
+            else if (ieq(key, "needs"))  { if (!copy_str(vb, vn, e.needs, sizeof(e.needs))) bad = true; }
         }
 
         // An entry with no name or no URL is not installable, and one whose

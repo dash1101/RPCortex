@@ -27,6 +27,15 @@
 
 // Whether a package built for `arch` (one name or a comma list) runs here.
 bool arch_runs_here(const char *arch);
+
+// What the build `b` of `e` needs of this firmware that it does not have
+// (pkgcompat.h): PKGCOMPAT_OK, or why not, with the missing thing in `what`.
+#include "pkgcompat.h"
+PkgCompat repo_compat(const RepoEntry *e, const RepoBuild *b, char *what, size_t cap);
+// The two lines that say so and what to do about it, for pkg install and upgrade.
+void repo_compat_explain(const RepoEntry *e, PkgCompat c, const char *what);
+// The short form for a listing: "needs 2.0.1130", "needs tunnel".
+void repo_compat_tag(PkgCompat c, const char *what, char *out, size_t cap);
 // The cache file for the index-th repository.
 void cache_path(int index, char *out, size_t cap);
 // Load the first repository's cached index, or say there is none.

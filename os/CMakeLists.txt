@@ -90,6 +90,7 @@ add_executable(rpcortex_v2
     ${OS_ROOT}/kernel/kernel.cpp
     ${OS_ROOT}/core/path.cpp
     ${OS_ROOT}/core/repoindex.cpp
+    ${OS_ROOT}/core/pkgcompat.cpp
     ${OS_ROOT}/core/fatapp.cpp
     ${OS_ROOT}/core/preempt.cpp
     ${OS_ROOT}/core/excframe.cpp
@@ -421,7 +422,7 @@ if(RPC_COLD_SIZE AND CMAKE_BUILD_TYPE STREQUAL "Release")
     # core/ does not move it into this list by accident.
     set(RPC_COLD_CORE
         ${OS_ROOT}/core/fat12.cpp ${OS_ROOT}/core/fatview.cpp ${OS_ROOT}/core/fatro.cpp
-        ${OS_ROOT}/core/rps.cpp ${OS_ROOT}/core/repoindex.cpp ${OS_ROOT}/core/pkgindex.cpp
+        ${OS_ROOT}/core/rps.cpp ${OS_ROOT}/core/repoindex.cpp ${OS_ROOT}/core/pkgcompat.cpp ${OS_ROOT}/core/pkgindex.cpp
         ${OS_ROOT}/core/fatapp.cpp ${OS_ROOT}/core/wasmcheck.cpp ${OS_ROOT}/core/iostat.cpp
         ${OS_ROOT}/core/pager.cpp ${OS_ROOT}/core/autoswap.cpp
         ${OS_ROOT}/core/vterm.cpp ${OS_ROOT}/core/tabbar.cpp ${OS_ROOT}/core/scrollback.cpp
