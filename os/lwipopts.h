@@ -28,7 +28,11 @@
 // pool's high-water mark at 14 of 32 under every load tried (an 848 KB HTTPS
 // download, two at once, a download beside an SSH session streaming 650 KB, a
 // speedtest), yet 20 buffers cut the speedtest from 2.2 to 1.2 Mbit/s and 26
-// to 2.0 (four runs each). 32 stays: 9 KB is not worth 9% of the throughput.
+// to 2.0 (four runs each). Measured again on v2.0.1112 (2026-12-10, the same
+// Pico 2 W, tailnet up, three runs each), 32 and 26 both averaged 5.89 Mbit/s:
+// the loss above is gone, so 26 it is. Those 9 KB are what let Nova D1 open an
+// app with a worker beside the tailnet node; with 32, `speedtest` could not even
+// get its sandbox while both ran. Not below 26 without measuring 20 again.
 // MEM_SIZE above is not oversized either: that SSH test took it to 15.5 of 16 KB.
 //
 // EXCEPT ON THE RP2040 (the Pico W). There the pool is fixed memory taken
@@ -42,7 +46,7 @@
 #if PICO_RP2040
 #define PBUF_POOL_SIZE              18
 #else
-#define PBUF_POOL_SIZE              32
+#define PBUF_POOL_SIZE              26
 #endif
 
 #define LWIP_ARP                    1

@@ -218,6 +218,18 @@ static void arithmetic(void) {
         ck(featset_pick(wc, 3, want, 0, &x) == -1, "pico2_w add drivers: nothing has them beside everything");
         ck(featset_pick_nearest(wc, 3, want, featset_add(&tw, 0, drv), 0, &dropped, &x) == 2 &&
            dropped == (FeatMask)(1u << bta), "pico2_w add drivers: nobta-drv, dropping the audio player");
+        // Without Classic, BLE stays (nobtc): `features remove btclassic` must land on
+        // it, not on nobt, which takes BLE as well.
+        int btc = featset_find(&tw, "btclassic"), ble = featset_find(&tw, "bluetooth");
+        FeatMask nobtc = 0;
+        ck(featset_parse(&tw, "nobtc", &nobtc), "pico2_w: nobtc reads");
+        ck(!(nobtc & (1u << btc)) && !(nobtc & (1u << bta)) && (nobtc & (1u << ble)),
+           "nobtc: no Classic, no audio player (it needs Classic), BLE kept");
+        FeatMask wc4[] = {wstd, nobt, nobta_drv, nobtc};
+        FeatMask rm = featset_remove(&tw, wstd, btc);
+        ck(featset_pick(wc4, 4, rm, wstd & ~rm, &x) == 3 && x == 0, "pico2_w remove btclassic: nobtc, exactly");
+        FeatMask rma = featset_remove(&tw, wstd, bta);
+        ck(featset_pick(wc4, 4, rma, wstd & ~rma, &x) == 2, "pico2_w remove btaudio: still nobta-drv");
     }
     // A Pico: the drivers come without microSD (nosd-drv).
     {

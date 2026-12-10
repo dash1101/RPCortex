@@ -241,7 +241,7 @@ So a release publishes:
    that needs no new infrastructure: about 30 s of build per request after the SDK cache
    is warm.
 
-The variants worth publishing, from the measurements, and all six published (each still
+The variants worth publishing, from the measurements, and all seven published (each still
 has to fit when it is built at release time; `release.py` checks):
 
 | Board | Variant | What it is for | Cost |
@@ -251,6 +251,7 @@ has to fit when it is built at release time; `release.py` checks):
 | pico2_w | `nobt` | a Wi-Fi-only board with 19 KB more RAM | -138 KB flash |
 | pico | `nosd-drv` | the display hub and drivers on a Pico | drivers +8 KB, microSD -14 KB |
 | pico2_w | `nobta-drv` | the display hub and drivers, in no standard image yet | +8 KB, Bluetooth audio -34 KB |
+| pico2_w | `nobtc` | BLE without Bluetooth Classic and the audio player behind it | 5 KB more heap, -50 KB flash |
 | pico2 | `noperiph-drv` | the same on a Pico 2 | +8 KB, add-on drivers -15 KB |
 
 Each is a few seconds of `features add` for a person, and a few megabytes and about

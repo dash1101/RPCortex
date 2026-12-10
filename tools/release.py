@@ -124,7 +124,13 @@ VARIANTS = {
     # the partition beside everything else (measured at build 931), so in place of
     # the Bluetooth audio player, which `features add drivers` reaches as the
     # nearest published trade-off and says so.
-    "pico2_w": {"nobt": ["--without", "bluetooth"], "nobta-drv": ["--with", "drivers", "--without", "btaudio"]},
+    # And one without Bluetooth Classic (the audio player goes with it): BLE stays,
+    # for Nova D1's Bluetooth apps and the RPC Studio link, and the heap gets the
+    # 5 KB Classic holds (measured, build 1112; the player's buffers are only
+    # allocated while it plays) and 50 KB of flash back. Without it, `features remove btclassic` could
+    # only offer `nobt`, which takes BLE too.
+    "pico2_w": {"nobt": ["--without", "bluetooth"], "nobta-drv": ["--with", "drivers", "--without", "btaudio"],
+                "nobtc": ["--without", "btclassic"]},
     # The Pico 2 has under 1 KB left with them beside everything else, so they come
     # in place of the add-on drivers (NFC, sub-GHz and the rest).
     "pico2": {"noperiph-drv": ["--with", "drivers", "--without", "peripherals"]},
@@ -468,6 +474,7 @@ def roll_changelog(text, heading):
 # What each part of a variant's name means, for the release page: what the image has
 # or leaves out compared with the board's standard one.
 SUFFIXES = (("nobt", "no Bluetooth at all: more memory for packages and TLS"),
+            ("nobtc", "Bluetooth LE only: no Classic and no audio player, 5 KB more memory"),
             ("btc", "Bluetooth Classic (speaker audio) beside SSH"),
             ("nobta", "no Bluetooth audio player"),
             ("nosd", "no microSD driver"),
