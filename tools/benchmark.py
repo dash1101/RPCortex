@@ -57,6 +57,9 @@ def log(msg):
 
 # The account's password for sudo, from --password-file; None without one.
 SUDO_PASSWORD = None
+# The account to sign in as when the board asks (--user): after the restart
+# into a clean state, a board with accounts is at its login prompt.
+USER = None
 
 
 def connect(port, wait=60):
@@ -65,7 +68,8 @@ def connect(port, wait=60):
     last = None
     while time.time() < end:
         try:
-            return _device.Device.open(port, sudo_password=SUDO_PASSWORD)
+            return _device.Device.open(port, user=USER, password=SUDO_PASSWORD,
+                                       sudo_password=SUDO_PASSWORD)
         except Exception as e:                       # the port is coming and going
             last = e
             time.sleep(1.0)
@@ -215,6 +219,8 @@ def cmd_run(a):
            "skipped": []}
     M = res["measures"]
     port = a.port
+    global USER
+    USER = getattr(a, "user", None)
     if a.password_file:
         with open(a.password_file) as f:
             SUDO_PASSWORD = f.read().rstrip("\r\n")
@@ -441,6 +447,8 @@ def main():
     r.add_argument("--port")
     r.add_argument("--ip", help="the board's address, if wifi status does not show it")
     r.add_argument("--wifi", default="", help="a saved network to join")
+    r.add_argument("--user", help="the account to sign in as where the board asks (the "
+                                  "password is --password-file's)")
     r.add_argument("--password-file",
                    help="a file holding the signed-in account's password, for the sudo that "
                         "removing and installing packages needs (without it those steps are skipped)")
