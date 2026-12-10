@@ -8,7 +8,7 @@ good notes is in `RELEASING.md`.
 
 ## Unreleased
 
-Summary: 
+Summary: Nova D1 and the tailnet node now run side by side on a Pico 2 W, with 9 KB more memory there and a clear message when a package cannot get room, and `gzip` and `tar` arrive as a package.
 
 ### New
 
