@@ -23,6 +23,8 @@ Summary:
 
 ### Fixed
 
+- A task a package starts now fails to start, visibly, when there is no memory for its sandbox. The sandbox used to be the new task's first act, so `fw_task_spawn` returned a task number for a task that then refused to run: the package's own "could not start" path never ran, a busy flag it had set stayed set until a reboot (Nova D1's LAN, Wi-Fi, BLE, sub-GHz and USB apps all set one), and `novad1 start` printed "Running as task 13" right under the refusal. The sandbox is now taken before the task exists, and a spawn that cannot have one returns -1. Seen on a Pico 2 W running Nova D1 beside the tailnet node: the LAN scan was refused while memory was short and started normally once it was not, where before it stayed stuck.
+
 ### Security
 
 ### Changed

@@ -87,8 +87,7 @@ int setup(void) {
     fw_printf("  storage    %s\n", fw_file_exists(NOVA_ROOT) ? NOVA_ROOT : "COULD NOT CREATE");
     seed_badusb_examples();
 
-    static char report[1024];
-    unsigned bad = board::check(report, sizeof(report));
+    unsigned bad = board::check(nullptr, 0);   // the count only; `pins check` has the text
     if (bad) {
         fw_printf("  pins       %u problem%s — run `novad1 pins check`\n", bad, bad == 1 ? "" : "s");
     } else {

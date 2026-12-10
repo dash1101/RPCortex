@@ -14,6 +14,7 @@
 //
 // DEVICE-UNCONFIRMED: the framing and the walk are host-tested (nfcframe_test, novacodec_test); no
 // PN532 has been on the end of the wire.
+#include <string.h>
 #include "novagui_nfc.h"
 #include "novagui.h"
 #include "novagui_codes.h"
@@ -141,6 +142,11 @@ static bool save_dump(const nfcdump::Dump &d, char *saved, unsigned cap) {
     return codes::file_sink_done() && ok;
 }
 
+// The dump being read, static: Nova D1 has no heap (novad1.cpp says why). One
+// worker at a time: start() refuses while g_nfc_live is set, and only the screen
+// task calls start().
+static nfcdump::Dump g_dump;
+
 static int nfc_worker(void *) {
     g_nfc_live = true;
     g_nfc_done = g_nfc_total = 0;
@@ -154,10 +160,9 @@ static int nfc_worker(void *) {
         if (g_nfc_mode == NFC_READ) {
             nova::copy(g_nfc_msg, sizeof(g_nfc_msg), "card read");
         } else {
-            nfcdump::Dump *d = (nfcdump::Dump *)fw_malloc(sizeof(nfcdump::Dump));
-            if (!d) {
-                nova::copy(g_nfc_msg, sizeof(g_nfc_msg), "heap too full");
-            } else {
+            nfcdump::Dump *d = &g_dump;
+            memset(d, 0, sizeof(*d));
+            {
                 nova::copy(g_nfc_msg, sizeof(g_nfc_msg), "dumping...");
                 gui::invalidate();
                 const int rc = nfcdump::run(dev_reader(), first, d);
@@ -169,7 +174,6 @@ static int nfc_worker(void *) {
                     else
                         nova::copy(g_nfc_msg, sizeof(g_nfc_msg), "save failed");
                 }
-                fw_free(d);
             }
         }
     } else if (sel == 0) {

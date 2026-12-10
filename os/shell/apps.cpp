@@ -630,7 +630,9 @@ static void sandbox_return(SandboxAlloc *sa, bool pooled) {
 //
 // Without this the pool would hand a dead task's stack to whatever pid landed
 // in the same slot next, and hold the memory for the life of the device.
+static void pkg_tasks_reap_unstarted(void);
 extern "C" void apps_task_ended(int slot) {
+    pkg_tasks_reap_unstarted();
     for (;;) {
         SandboxAlloc dead{};
         bool got = false, release = false;
@@ -834,6 +836,9 @@ struct SbxCtx {
     uint32_t         stack_bytes;
     uint32_t         large;
     bool             require_sandbox;
+    // Never from the pool: the sandbox is taken by one task for another (a
+    // package's spawn), and pool entries belong to the task that takes them.
+    bool             no_pool;
 };
 
 static bool sbx_try(void *c) {
@@ -845,7 +850,8 @@ static bool sbx_try(void *c) {
     // pool's blocks are the default size, and lending one would hand the 12 KB
     // straight back).
     uint32_t arena = apps_arena_default(x->app->header.flags);
-    if (arena != PKG_ARENA_BYTES) return sandbox_alloc(x->sa, x->m, x->stack_bytes, arena);
+    if (arena != PKG_ARENA_BYTES || x->no_pool)
+        return sandbox_alloc(x->sa, x->m, x->stack_bytes, arena);
     return sandbox_acquire(x->sa, x->m, x->pooled, x->stack_bytes);
 }
 static uint32_t sbx_reclaim(void *) {
@@ -887,11 +893,11 @@ static bool sbx_ask(void *c) {
 // 1: sandboxed (sa/m/pooled filled). 0: run without one, because this board or
 // this package has none, or because a person said so. -1: refused, said why.
 static int sandbox_get(const LoadedApp *app, SandboxAlloc *sa, TaskAppMem *m, bool *pooled,
-                       uint32_t stack_bytes, bool require_sandbox) {
+                       uint32_t stack_bytes, bool require_sandbox, bool no_pool = false) {
     *pooled = false;
     if (!sandbox_supported() || !app->veneer_gates) return 0;
     SbxCtx x{app, sa, m, pooled, stack_bytes, apps_arena_request(app->header.flags),
-             require_sandbox};
+             require_sandbox, no_pool};
     // Agreed to already for this use (its app_main a moment ago): the same
     // answer, not the same question twice. A sandbox that has become available
     // since is still taken.
@@ -923,8 +929,13 @@ static int sandbox_get(const LoadedApp *app, SandboxAlloc *sa, TaskAppMem *m, bo
     }
 }
 
+// `pre`, when given, is a sandbox already obtained for this call (and `pre_m` the
+// description that went with it): a spawned task's, taken before the task was
+// created so that a spawn that cannot have one fails at fw_task_spawn. It is
+// given back here like any other.
 static int app_run_stack(const LoadedApp *app, int (*fn)(int), int arg,
-                         uint32_t stack_bytes, bool require_sandbox, bool *refused = nullptr) {
+                         uint32_t stack_bytes, bool require_sandbox, bool *refused = nullptr,
+                         SandboxAlloc *pre = nullptr, const TaskAppMem *pre_m = nullptr) {
     TaskAppMem saved;
     bool had_saved = false;
     TaskAppMem m;
@@ -932,7 +943,15 @@ static int app_run_stack(const LoadedApp *app, int (*fn)(int), int arg,
 
     SandboxAlloc sa;
     bool pooled = false;
-    int got = sandbox_get(app, &sa, &m, &pooled, stack_bytes, require_sandbox);
+    int got;
+    if (pre) {
+        sa = *pre;
+        m.stack = pre_m->stack;   m.stack_size = pre_m->stack_size;
+        m.arena = pre_m->arena;   m.arena_size = pre_m->arena_size;
+        got = 1;
+    } else {
+        got = sandbox_get(app, &sa, &m, &pooled, stack_bytes, require_sandbox);
+    }
     if (got < 0) {
         if (refused) *refused = true;
         return -1;
@@ -1004,6 +1023,13 @@ struct PkgTask {
     int    (*fn)(int);
     int      arg;
     uint32_t stack;        // what the package asked for, and must actually get
+    // The sandbox, obtained at the spawn (see apps_spawn_in_sandbox).
+    bool         pre;
+    bool         started;  // the shim has taken it
+    int          pid;
+    uint32_t     gen;      // which spawn holds this entry (see apps_spawn_in_sandbox)
+    SandboxAlloc sa;
+    TaskAppMem   m;
 };
 static PkgTask g_pkg_tasks[8];
 
@@ -1014,10 +1040,12 @@ static bool pkg_tasks_pending(const void *image) {
 }
 
 // Run fn(arg) inside the sandbox of the package that owns `image`.
-static bool run_in_image(void *image, int (*fn)(int), int arg, uint32_t stack, int *ret) {
+static bool run_in_image(void *image, int (*fn)(int), int arg, uint32_t stack, int *ret,
+                         SandboxAlloc *pre, const TaskAppMem *pre_m) {
     for (int i = 0; i < APPS_MAX; i++) {
         if (!g_used[i] || g_apps[i].image != image) continue;
-        *ret = app_run_stack(&g_apps[i], fn, arg, stack, /*require_sandbox*/true);
+        *ret = app_run_stack(&g_apps[i], fn, arg, stack, /*require_sandbox*/true, nullptr,
+                             pre, pre_m);
         return true;
     }
     return false;
@@ -1025,15 +1053,43 @@ static bool run_in_image(void *image, int (*fn)(int), int arg, uint32_t stack, i
 
 static int pkg_task_shim(void *v) {
     PkgTask *e = (PkgTask *)v;
+    lock_hw_enter();
+    e->started = true;
+    lock_hw_exit();
     int r = 0;
-    if (!run_in_image(e->image, e->fn, e->arg, e->stack, &r)) {
+    if (!run_in_image(e->image, e->fn, e->arg, e->stack, &r,
+                      e->pre ? &e->sa : nullptr, e->pre ? &e->m : nullptr)) {
         // The package was unloaded between the spawn and this task getting a
         // turn. Running its code now would be running code the heap has taken
-        // back, so the task simply ends.
+        // back, so the task simply ends, and gives back the sandbox it was
+        // never going to use.
+        if (e->pre) sandbox_free(&e->sa);
         r = -1;
     }
+    e->pre = false;
     e->used = false;
     return r;
+}
+
+// A spawned task that ended without its shim ever running (killed before its
+// first turn) still holds the sandbox taken for it. Called when a task slot is
+// recycled, which is after the task is gone.
+static void pkg_tasks_reap_unstarted(void) {
+    for (unsigned i = 0; i < sizeof(g_pkg_tasks) / sizeof(g_pkg_tasks[0]); i++) {
+        PkgTask *e = &g_pkg_tasks[i];
+        bool dead = false;
+        lock_hw_enter();
+        if (e->used && e->pre && !e->started && e->pid > 0) {
+            const TaskInfo *ti = task_find(e->pid);
+            dead = !ti || ti->state == TASK_DONE || ti->state == TASK_FREE;
+            if (dead) e->started = true;    // claimed here, so the shim cannot
+        }
+        lock_hw_exit();
+        if (!dead) continue;
+        sandbox_free(&e->sa);
+        e->pre = false;
+        e->used = false;
+    }
 }
 
 // Spawn a task that will run package code, inside that package's sandbox.
@@ -1045,9 +1101,23 @@ extern "C" int apps_spawn_in_sandbox(const char *name, int (*fn)(int), void *arg
     TaskAppMem m;
     if (!task_app_mem_get(&m) || !m.text) return -1;
 
+    static uint32_t s_gen;
     for (unsigned i = 0; i < sizeof(g_pkg_tasks) / sizeof(g_pkg_tasks[0]); i++) {
-        if (g_pkg_tasks[i].used) continue;
-        g_pkg_tasks[i].used  = true;
+        // Claimed under the lock, with a number of its own: two cores can spawn
+        // at once, and the pid written below must land on THIS spawn's entry,
+        // not on one the task already finished with and another spawn took.
+        uint32_t mygen = 0;
+        lock_hw_enter();
+        if (!g_pkg_tasks[i].used) {
+            g_pkg_tasks[i].used    = true;
+            g_pkg_tasks[i].pre     = false;
+            g_pkg_tasks[i].started = false;
+            g_pkg_tasks[i].pid     = 0;
+            if (++s_gen == 0) ++s_gen;      // 0 means "not claimed"
+            g_pkg_tasks[i].gen     = mygen = s_gen;
+        }
+        lock_hw_exit();
+        if (!mygen) continue;
         g_pkg_tasks[i].image = (void *)m.text;
         g_pkg_tasks[i].fn    = fn;
         g_pkg_tasks[i].arg   = (int)(uintptr_t)arg;
@@ -1081,9 +1151,35 @@ extern "C" int apps_spawn_in_sandbox(const char *name, int (*fn)(int), void *arg
         uint32_t task_stack = boxed ? TASK_STACK_MIN : want + FW_CALL_RESERVE;
         if (task_stack < TASK_STACK_MIN) task_stack = TASK_STACK_MIN;
 
+        // THE SANDBOX IS TAKEN HERE, before the task exists. It used to be the
+        // new task's first act, so a spawn on a short heap returned a pid for a
+        // task that then refused to run: the package's own "could not start"
+        // path never ran, a busy flag it had set stayed set until a reboot, and
+        // `novad1 start` said "Running as task 13" right under the refusal. Now
+        // a spawn that cannot be sandboxed fails as a spawn. Not from the pool:
+        // a pool entry belongs to the task that takes it, and this one is taken
+        // by the caller for another task.
+        if (boxed) {
+            TaskAppMem pm;
+            describe(owner, &pm);
+            bool pooled = false;
+            int got = sandbox_get(owner, &g_pkg_tasks[i].sa, &pm, &pooled, want,
+                                  /*require_sandbox*/true, /*no_pool*/true);
+            if (got < 0) { g_pkg_tasks[i].used = false; return -1; }
+            if (got > 0) { g_pkg_tasks[i].m = pm; g_pkg_tasks[i].pre = true; }
+        }
+
         int pid = task_spawn(name, "(package)", pkg_task_shim, &g_pkg_tasks[i],
                              task_stack, AFFINITY_ANY);
-        if (pid < 0) g_pkg_tasks[i].used = false;
+        if (pid < 0) {
+            if (g_pkg_tasks[i].pre) sandbox_free(&g_pkg_tasks[i].sa);
+            g_pkg_tasks[i].pre = false;
+            g_pkg_tasks[i].used = false;
+            return pid;
+        }
+        lock_hw_enter();
+        if (g_pkg_tasks[i].gen == mygen && !g_pkg_tasks[i].started) g_pkg_tasks[i].pid = pid;
+        lock_hw_exit();
         return pid;
     }
     return -1;      // no slot: the caller reports the failure rather than

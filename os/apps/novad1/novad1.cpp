@@ -25,9 +25,15 @@
 // help` and `novad1 info` — and three copies of a number that must agree is a
 // version that eventually disagrees with itself in a way nobody notices until a
 // bug report quotes the wrong one.
-#define NOVAD1_VER "1.8.0"
+#define NOVAD1_VER "1.8.1"
 
-RPC_APP_VER("novad1", NOVAD1_VER);
+// No heap. Every task a package starts gets a sandbox heap of its own for as long
+// as it runs, 12 KB unless the package says it never allocates; the screen and
+// the input reader run for the whole uptime, so that was 24 KB held for nothing
+// (the one allocation, the NFC dump, is static now). On a Pico 2 W with the
+// tailnet node running, those 24 KB were the difference between the screen
+// starting and "no memory to sandbox it".
+RPC_APP_VER_FLAGS("novad1", NOVAD1_VER, RPC_APP_F_NO_HEAP);
 
 namespace {
 
@@ -337,8 +343,9 @@ int cmd_status(void) {
     fw_printf("  display   %s\n", nova::board::display_bus());
     fw_printf("  storage   %s\n", fw_file_exists(NOVA_ROOT) ? NOVA_ROOT : "not created yet");
 
-    static char report[1024];
-    unsigned bad = nova::board::check(report, sizeof(report));
+    // Only the count: check() counts every problem with no buffer to write them
+    // to, and `d1 pins check` is where the text is read.
+    unsigned bad = nova::board::check(nullptr, 0);
     fw_printf("  pin map   %s\n", bad ? "has problems — `d1 pins check`" : "valid");
 
     fw_printf("  heap      %u KB free, largest block %u KB\n",
