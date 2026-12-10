@@ -199,7 +199,6 @@ target_compile_definitions(${COMPONENT_LIB} PRIVATE
     RPC_CAN_SSH=${RPC_CAN_SSH} RPC_CAN_SD=${RPC_CAN_SD} RPC_CAN_PERIPHERALS=${RPC_CAN_PERIPHERALS}
     RPC_STD_SSH=${RPC_STD_SSH}
     RPC_HAS_CYW43=0
-    RPC_STOCK_INDEX=0
     "RPC_PORT_PENDING=\"Not on the ESP32 yet (ESP32.md has what is ported).\"")
 
 # sys.cpp's memory report reads the RP2 linker's names for where static data
@@ -247,6 +246,29 @@ target_compile_options(${COMPONENT_LIB} PRIVATE
     $<$<COMPILE_LANGUAGE:CXX>:-fno-rtti>)
 
 # What the features came to, as the source sees them (always 0 or 1).
+# The package catalogue, as every RP2350 image ships it (os/CMakeLists.txt says
+# where it comes from): the PUBLISHED index, keeping the builds this board runs
+# (WebAssembly), so `pkg install` works before the first `pkg update`.
+set(STOCK_REPO ${OS}/../../RPCortex-repo)
+set(STOCK_DEPS ${OS}/stock_index.json ${OS}/tools_stock_index.py ${OS}/../tools/fatapp.py)
+foreach(f .git/FETCH_HEAD .git/refs/remotes/origin/main .git/packed-refs)
+    if(EXISTS ${STOCK_REPO}/${f})
+        list(APPEND STOCK_DEPS ${STOCK_REPO}/${f})
+    endif()
+endforeach()
+add_custom_command(
+    OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/stock_index.json
+    COMMAND python3 ${OS}/tools_stock_index.py ${STOCK_REPO} ${OS}/stock_index.json
+            ${CMAKE_CURRENT_BINARY_DIR}/stock_index.json xtensa
+    DEPENDS ${STOCK_DEPS})
+add_custom_command(
+    OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/stock_index.cpp
+    COMMAND python3 ${OS}/tools_bin2c.py ${CMAKE_CURRENT_BINARY_DIR}/stock_index.json
+            ${CMAKE_CURRENT_BINARY_DIR}/stock_index.cpp stock_index
+    DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/stock_index.json ${OS}/tools_bin2c.py)
+target_sources(${COMPONENT_LIB} PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/stock_index.cpp)
+target_compile_definitions(${COMPONENT_LIB} PRIVATE RPC_STOCK_INDEX=1)
+
 if(RPC_FEATURE_WIFI)
     target_compile_definitions(${COMPONENT_LIB} PRIVATE RPC_HAS_WIFI=1 RPC_HAS_TLS=1
         MBEDTLS_CONFIG_FILE="${OS}/mbedtls_config.h"

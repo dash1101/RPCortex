@@ -45,6 +45,7 @@ declare -A SRC=(
     [httpparse_test]="$CORE/httpparse.cpp"
     [repoindex_test]="$CORE/repoindex.cpp $CORE/fatapp.cpp"
     [fatapp_test]="$CORE/fatapp.cpp"
+    [stockindex_test]=""
     [preempt_test]="$CORE/preempt.cpp"
     [joinguard_test]="$CORE/joinguard.cpp"
     [tlsq_test]="$CORE/tlsq.cpp"

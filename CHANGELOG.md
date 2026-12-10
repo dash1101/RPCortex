@@ -14,11 +14,17 @@ Summary:
 
 ### Improved
 
+- `pkg install <name>` works on a board whose package list is older than the package: when the name is not in the list, it fetches the latest list once and installs. It used to say "No package called ..." until `pkg update` had been run.
+- A firmware update brings its package list with it. The list a firmware writes on a first boot is now replaced by the next firmware's, as long as `pkg update` has not fetched one since. Before, the first one stayed until `pkg update`.
+- The ESP32-S3 ships the package list too, as the Pico 2 and Pico 2 W do, so `pkg search` answers before the board has been online.
+
 ### Fixed
 
 ### Security
 
 ### Changed
+
+- A release is built with the package list the repository publishes at that moment: `tools/release.py cut` fetches the package repository first, and refuses to publish an image whose shipped list is older.
 
 ### Known issues
 

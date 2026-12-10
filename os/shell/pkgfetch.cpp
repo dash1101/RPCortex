@@ -157,12 +157,15 @@ static bool update_one(void *ctx, const char *url, int index) {
     return true;
 }
 
+void stock_index_fetched(void);         // shell/stock.cpp
+
 int pkg_fetch_update(void) {
     out_info("Fetching package lists...");
     UpdCtx u{0, 0, 0};
     repo_each(update_one, &u);
 
     if (u.ok == 0) { out_err("No package list could be fetched."); return 1; }
+    stock_index_fetched();               // the cache is no longer the firmware's copy
     out_ok("%lu package%s from %d repo%s.%s", (unsigned long)u.total,
            u.total == 1 ? "" : "s", u.ok, u.ok == 1 ? "" : "s",
            u.failed ? "  Some repos failed." : "");
@@ -185,6 +188,12 @@ static int fetch_install_once(const char *name, bool last_try) {
     free(buf);
     RepoEntry e;
     if (!find_in_any_repo(name, &e)) {
+        // The list may be older than the package: one published after this
+        // firmware was built, or after the last `pkg update`. Fetch it once.
+        if (!last_try) {
+            out_info("'%s' is not in this board's package list; fetching the latest.", name);
+            return INSTALL_STALE;
+        }
         out_err("No package called '%s'.", name);
         out_multi("  'pkg search' lists what is available.");
         return 1;
@@ -261,15 +270,17 @@ static int fetch_install_once(const char *name, bool last_try) {
 int pkg_fetch_install(const char *name) {
     // No list yet (a new board, or one that has never run `pkg update`): fetch
     // it first rather than send the person away to type another command.
+    int first = 0;
     {
         char path[40]; cache_path(0, path, sizeof(path));
         bool is_dir = false; uint32_t size = 0;
         if (!storage_stat(path, &is_dir, &size) || is_dir || !size) {
             out_info("No package list yet; fetching it first.");
             if (pkg_fetch_update() != 0) return 1;
+            first = 1;                   // just fetched: no second fetch below
         }
     }
-    for (int attempt = 0; attempt < 2; attempt++) {
+    for (int attempt = first; attempt < 2; attempt++) {
         int rc = fetch_install_once(name, /*last_try*/ attempt == 1);
         if (rc != INSTALL_STALE) return rc;
         // A list that disagrees with the repository: fetch it and try once

@@ -13,6 +13,7 @@
 #include "storage.h"
 #include "logring.h"
 #include "registry.h"
+#include "stockindex.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -153,6 +154,13 @@ bool stock_install_cacerts(bool force);
 #if RPC_STOCK_INDEX
 extern "C" const unsigned char stock_index_data[];
 extern "C" const unsigned int  stock_index_len;
+
+// FNV-1a over the shipped catalogue: which one a firmware wrote, nothing more.
+static uint32_t stock_index_sum(void) {
+    uint32_t h = 2166136261u;
+    for (unsigned i = 0; i < stock_index_len; i++) { h ^= stock_index_data[i]; h *= 16777619u; }
+    return h;
+}
 #endif
 
 // The package catalogue this image shipped with, written out on a first boot
@@ -179,16 +187,38 @@ bool stock_install_index(void) {
     // `pkg list` printed the catalogue as raw JSON, nothing loaded at boot
     // because none of it parses as an installed entry, and every package that
     // had been installed was simply gone. All of that from one path.
+    //
+    // A FIRMWARE UPDATE brings a newer catalogue, and it replaces the cached one
+    // when that one is still what an earlier firmware wrote: Stock.index_sum
+    // names the copy the firmware wrote, and `pkg update` clears it when it
+    // writes its own (stock_index_fetched). A list fetched with `pkg update` is
+    // left alone, since nothing says which of the two is newer; `pkg install`
+    // fetches again when a name is missing from it (pkgfetch.cpp).
     const char *cache = "/os/pkg/repo.json";
+    char want[12];
+    snprintf(want, sizeof(want), "%08lx", (unsigned long)stock_index_sum());
+    char had[12] = "";
+    reg_get_copy("Stock.index_sum", had, sizeof(had));
     bool is_dir = false; uint32_t size = 0;
-    if (storage_stat(cache, &is_dir, &size) && size > 0) return true;
+    bool cached = storage_stat(cache, &is_dir, &size) && size > 0;
+    if (!stock_index_should_write(cached, had, want)) return true;
     if (!storage_write_file(cache, stock_index_data, stock_index_len)) {
         log_add(LOG_K_WARN, "pkg: shipped catalogue could not be written");
         return false;
     }
+    reg_set("Stock.index_sum", want);
     log_addf(LOG_K_OK, "pkg: installed the shipped catalogue (%u bytes)",
              (unsigned)stock_index_len);
     return true;
+#endif
+}
+
+// `pkg update` wrote the cache: the copy there is no longer the firmware's.
+void stock_index_fetched(void) {
+#if RPC_STOCK_INDEX
+    char had[12] = "";
+    reg_get_copy("Stock.index_sum", had, sizeof(had));
+    if (had[0]) reg_set("Stock.index_sum", "");
 #endif
 }
 

@@ -710,6 +710,56 @@ def esp_idf_found():
 def plan(msg, dry):
     print(("  would: " if dry else "  doing: ") + msg)
 
+# --- the package catalogue every image ships (os/tools_stock_index.py) ---------
+
+PKG_REPO = os.path.join(ROOT, "..", "RPCortex-repo")
+
+
+def catalogue_fetch(dry):
+    """Fetch the package repository beside this one, so the images are built with
+    the catalogue it has PUBLISHED now, not as of whenever it was last fetched.
+    A missing checkout is a refusal: the images would ship the tracked fallback."""
+    if not os.path.isdir(os.path.join(PKG_REPO, ".git")):
+        return ["the package repository is not checked out beside this one (../RPCortex-repo); "
+                "the images would ship os/stock_index.json, which is older than what is published"]
+    plan("fetch ../RPCortex-repo, so the images ship its latest published package list", dry)
+    try:
+        subprocess.run(["git", "-C", PKG_REPO, "fetch", "-q", "origin", "main"], check=True,
+                       timeout=120, capture_output=True)
+    except (OSError, subprocess.SubprocessError) as e:
+        return ["could not fetch ../RPCortex-repo (%s)" % e]
+    return []
+
+
+def image_build_dir(board, variant):
+    if board in ESP_BOARDS:
+        return os.path.join(ROOT, "os", "build_%s" % board, "esp-idf", "main")
+    return os.path.join(ROOT, "os", "build_%s%s" % (board, "-" + variant if variant else ""))
+
+
+def catalogue_stale(boards):
+    """The images whose shipped package list is not the one published now."""
+    sys.path.insert(0, os.path.join(ROOT, "os"))
+    import tempfile
+    stale = []
+    want = {}
+    for b, v in boards:
+        got = os.path.join(image_build_dir(b, v), "stock_index.json")
+        if not os.path.exists(got):
+            continue                                   # an image that ships none (Pico, Pico W)
+        arch = ARCH[b]
+        if arch not in want:
+            with tempfile.TemporaryDirectory() as t:
+                dst = os.path.join(t, "i.json")
+                subprocess.run([sys.executable, os.path.join(ROOT, "os", "tools_stock_index.py"), PKG_REPO,
+                                os.path.join(ROOT, "os", "stock_index.json"), dst, arch],
+                               check=True, capture_output=True)
+                want[arch] = open(dst, "rb").read()
+        if open(got, "rb").read() != want[arch]:
+            stale.append(image_stem(b, v))
+    return stale
+
+
 
 # --- commands ----------------------------------------------------------------
 
@@ -816,6 +866,11 @@ def cmd_cut(a):
             raise SystemExit("ESP-IDF was not found (idf.py on the path, $IDF_PATH, or $HOME/esp/esp-idf), "
                              "and the release builds the ESP32-S3 with it. Source its export.sh first.")
         plan("build the ESP32-S3 with ESP-IDF from %s" % idf, dry)
+    problems = catalogue_fetch(dry)
+    if problems:
+        if not dry:
+            raise SystemExit("not ready:\n  " + "\n  ".join(problems))
+        print("  would REFUSE --publish: " + "; ".join(problems))
     if a.skip_build:
         plan("use the images already in out/ (they must be for build %s)" % build, dry)
     else:
@@ -825,6 +880,18 @@ def cmd_cut(a):
             import check
             if not check.check(targets(), host=True, jobs=a.jobs, require_esp32=True):
                 raise SystemExit("the check failed (above); nothing was published")
+
+    # 1b. the package list each image ships is the one published now: an image
+    # built before the last package release would send its board to `pkg update`.
+    stale = catalogue_stale(targets())
+    if stale:
+        msg = ("these images ship an older package list than ../RPCortex-repo publishes; "
+               "rebuild them: " + ", ".join(stale))
+        if not dry:
+            raise SystemExit("not ready: " + msg)
+        print("  would REFUSE --publish: " + msg)
+    else:
+        plan("every image ships the package list published now", dry)
 
     # 2. the images must be this version and build
     assets, ota = gather_images(v, build, lenient=dry and not a.skip_build)
