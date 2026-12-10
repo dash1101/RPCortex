@@ -2695,6 +2695,30 @@ static uint8_t *build_pic_misalign_object(uint32_t *len_out) {
 // places the #112 fix landed. Runs unconditionally, with no dependency on a
 // built package tree — see main() below, which calls this before the artifact
 // gate for exactly that reason.
+// The loader's working tables are allocated before it reads anything. When that
+// failed it returned "out of memory" before clearing the result, and the caller
+// printed the result's detail: whatever its stack held (a soak on a Pico 2 W
+// running Nova D1 and tailnet saw "out of memory - ;" and two junk bytes).
+static void *work_none(size_t) { return nullptr; }
+static int check_oom_detail_cleared(void) {
+    loader_set_work_allocator(work_none, free);
+    AppSource src{}; src.read = file_read; src.ctx = nullptr; src.size = 64;
+    LoadedApp app;
+    memset(&app, 0xA5, sizeof(app));
+    LoadResult rc = app_load(src, &app);
+    loader_set_work_allocator(malloc, free);
+    bool printable = memchr(app.detail, 0, sizeof(app.detail)) != nullptr;
+    for (size_t i = 0; printable && app.detail[i]; i++)
+        if ((unsigned char)app.detail[i] < 32 || (unsigned char)app.detail[i] > 126) printable = false;
+    if (rc == LOAD_ERR_OOM && printable) {
+        printf("  ok   no room for the working tables: out of memory - %s\n", app.detail);
+        return 0;
+    }
+    printf("  FAIL no room for the working tables: rc %d, detail %s\n", (int)rc,
+           printable ? app.detail : "(not a string)");
+    return 1;
+}
+
 static int check_pic_misalign_fixture(void) {
     uint32_t len = 0;
     uint8_t *obj = build_pic_misalign_object(&len);
@@ -3022,6 +3046,7 @@ int main(int argc, char **argv) {
     // lesson for THIS suite in particular to have a check that silently never
     // runs in a tree nobody has built yet.
     int fails = check_pic_misalign_fixture();
+    fails += check_oom_detail_cleared();
 
     // Sized from kNames so adding a package here can never write past the end —
     // it was a fixed [8] and the ninth name (backup/fileexp/sysmon, #108) walked

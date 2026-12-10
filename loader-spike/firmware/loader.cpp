@@ -578,10 +578,16 @@ LoadResult app_peek(const AppSource &src, RpcAppHeader *out) {
 }
 
 LoadResult app_load(const AppSource &src, LoadedApp *out) {
-    WorkGuard work;
-    if (!work.ok) return LOAD_ERR_OOM;
-    phase("load: reading the header");
+    // Cleared before anything can fail: a caller prints out->detail with the
+    // result, and the working tables failing to allocate used to return first,
+    // so the "why" was whatever the caller's stack held ("out of memory - ;?").
     memset(out, 0, sizeof(*out));
+    WorkGuard work;
+    if (!work.ok) {
+        snprintf(out->detail, sizeof(out->detail), "the loader's working tables");
+        return LOAD_ERR_OOM;
+    }
+    phase("load: reading the header");
 
     Elf32_Ehdr eh;
     if (!read_exact(src, 0, &eh, sizeof(eh))) return LOAD_ERR_READ;
