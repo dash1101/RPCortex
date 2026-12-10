@@ -412,6 +412,19 @@ SRC[btbank_test]="$OUT/bt/btbank.o $OUT/bt/tlv.o $OUT/bt/util.o"
 FLAGS[btbank_test]="-I.. -I$BT_DIR/src -I$BT_DIR/platform/embedded"
 FLAGS[fwstream_test]="-I../uzlib -I$OUT/fw -I$CYW43_FWDIR"
 
+# The gzip package's core (apps/gzip): its compressor and uzlib's inflater, C and
+# compiled as C like the two above, against the computer's own gzip. Needs no SDK.
+GZ_DIR=../apps/gzip
+mkdir -p "$OUT/gz"
+GZ_OBJS=""
+for f in gzcore gzdeflate tarcore uzlib/tinflate uzlib/crc32 uzlib/header uzlib/adler32; do
+    gcc -c -std=gnu11 -g -O1 -fsanitize=address,undefined -I$GZ_DIR "$GZ_DIR/$f.c" \
+        -o "$OUT/gz/$(basename $f).o" 2>>"$OUT/gz/gen.out"
+    GZ_OBJS="$GZ_OBJS $OUT/gz/$(basename $f).o"
+done
+SRC[gzip_test]="$GZ_OBJS"
+FLAGS[gzip_test]="-I$GZ_DIR"
+
 # The WebAssembly runtime (os/apps/wasm): WAMR, vendored in os/wamr, is C and is
 # compiled as C here, with the one header that says how it is configured, the
 # same one the package and the ESP32 build use. Alignment is not sanitized in it:

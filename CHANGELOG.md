@@ -12,6 +12,8 @@ Summary:
 
 ### New
 
+- A `gzip` package (`pkg install gzip`): `gzip`, `gunzip` and `zcat` for single files, and `tar czf`, `tar xzf` and `tar tzf` for folders. The formats are the standard ones. A `.gz` or `.tar.gz` made on the board opens with gzip, tar, 7-Zip or Windows' own tar, and one made on a computer opens on the board. Text shrinks to about half (a 168 KB changelog became 90 KB in 2.7 s on a Pico 2; `gzip -9` on a computer gets it to 59 KB, using eight times the memory). Extraction skips any name that would land outside the target folder, and links. An output is written as `<name>.part` and renamed only when it is whole, so Ctrl+C or a full filesystem never leaves half a file under the real name. It runs on every board: decompressing takes up to 39 KB, and less for a small file or when memory is short, enough for anything the package itself wrote.
+
 ### Improved
 
 - `pkg install <name>` works on a board whose package list is older than the package: when the name is not in the list, it fetches the latest list once and installs. It used to say "No package called ..." until `pkg update` had been run.

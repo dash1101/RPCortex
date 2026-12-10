@@ -1655,6 +1655,13 @@ rpc_add_app(oled)
 # The I2C scan behind `driver scan` (core/pnp.cpp, its table of chips): a package,
 # so the table is updated from the repository rather than with the firmware.
 rpc_add_app(pnp)
+# gzip, gunzip, zcat and tar (apps/gzip): its own compressor and uzlib's inflater,
+# the static-Huffman writer and the checksums (MicroPython's lib/uzlib, 2023).
+set(RPC_GZIP_DIR ${OS_ROOT}/apps/gzip)
+rpc_add_app(gzip C_SOURCES ${RPC_GZIP_DIR}/gzcore.c ${RPC_GZIP_DIR}/gzdeflate.c ${RPC_GZIP_DIR}/tarcore.c
+            ${RPC_GZIP_DIR}/uzlib/tinflate.c ${RPC_GZIP_DIR}/uzlib/crc32.c ${RPC_GZIP_DIR}/uzlib/header.c
+            ${RPC_GZIP_DIR}/uzlib/adler32.c
+            FLAGS -I${RPC_GZIP_DIR} -DNDEBUG)
 
 # --- the system packages (core/sysapps.h, PACKAGES.md "System packages") -------
 #
