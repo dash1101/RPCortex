@@ -361,6 +361,7 @@ set(RPC_PERIPHERALS_SOURCES
 set(RPC_TABS_SOURCES
     ${OS_ROOT}/shell/tabs.cpp
     ${OS_ROOT}/shell/swappage.cpp
+    ${OS_ROOT}/core/pagelz.cpp
     ${OS_ROOT}/core/vterm.cpp
     ${OS_ROOT}/core/tabbar.cpp
     ${OS_ROOT}/core/scrollback.cpp)

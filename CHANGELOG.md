@@ -16,6 +16,7 @@ Summary:
 
 ### Improved
 
+- Memory paged out of a background tab (Swap.Auto, on the boards with `tabs`) is compressed on its way to flash. On real tab contents a screen is stored at 10 to 15% of its size and a full 16 KB history at about 40% (`host/pagelz_test.cpp`). That means fewer erases, less filesystem used and quicker page-outs. On a Pico 2, four tabs of 1000 lines each with the heap fragmented: 6 blocks paged out and 6 brought back intact, stored at 7% (the lines repeated), 5 erases for the whole run. It frees no more RAM than before (a paged-out block is freed either way), and the Pico and Pico W, which have no `tabs`, page nothing. A block that would not shrink by a quarter, or that changes while it is being compressed, is written as it was.
 - `pkg install <name>` works on a board whose package list is older than the package: when the name is not in the list, it fetches the latest list once and installs. It used to say "No package called ..." until `pkg update` had been run.
 - A firmware update brings its package list with it. The list a firmware writes on a first boot is now replaced by the next firmware's, as long as `pkg update` has not fetched one since. Before, the first one stayed until `pkg update`.
 - The ESP32-S3 ships the package list too, as the Pico 2 and Pico 2 W do, so `pkg search` answers before the board has been online.

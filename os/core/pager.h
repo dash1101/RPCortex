@@ -65,8 +65,11 @@
 //     heap: `memfrag 4` on a Pico left 101 KB free in 4 KB pieces and
 //     selftest could not load) cannot be paged at all.
 //
-// THE PAGE FILES are /os/page/<key>, one per paged block, the contents and
-// nothing else (the size and a checksum stay in the handle). The folder is
+// THE PAGE FILES are /os/page/<key>, one per paged block: its contents,
+// compressed when that saves a quarter (core/pagelz.h, in the page store of
+// shell/swappage.cpp; a screen goes to a sixth or less, a history to about 40%),
+// and as they were otherwise. The size and a checksum of the contents stay in
+// the handle, so a file decompressed wrongly is caught like a torn one. The folder is
 // read-protected like /os/ssh (a tab's history is another session's
 // terminal) and emptied at every boot. One file per block, written whole and
 // never in place: littlefs rewrites a file from a change to its end, and the
@@ -74,10 +77,12 @@
 // Never on a microSD card: a card is removable and readable on any computer,
 // and the card's FAT is read-only here, so a file per block cannot be made.
 //
-// WEAR, measured on that Pico 2 W with `iostat -t`: 16 erases for 64 KB paged
-// out (16 blocks), 12 for 37 KB (with one page-in and its delete): 1.0 to 1.3
-// sector erases per 4 KB of page file, metadata included. core/autoswap.h
-// budgets 2.
+// WEAR, measured on that Pico 2 W with `iostat -t` before page files were
+// compressed: 16 erases for 64 KB paged out (16 blocks), 12 for 37 KB (with one
+// page-in and its delete): 1.0 to 1.3 sector erases per 4 KB of page file,
+// metadata included. core/autoswap.h budgets 2, and still charges a block's
+// full size against that budget and against the room on the filesystem, which
+// compression only makes more conservative.
 //
 // SPEED: what a tab costs to write into did not measurably change (`time cat`
 // of 1000 lines into a tab on the Pico 2 W: 0.324 s before, 0.331 to 0.337 s

@@ -18,6 +18,7 @@
 #include "task.h"
 #include "logring.h"
 #include "../core/pager.h"
+#include "../core/pagelz.h"
 #include "../core/autoswap.h"
 #include "swap.h"
 #include "apps.h"
@@ -39,19 +40,80 @@ static uint32_t g_logged_outs;
 static void page_path(uint32_t key, char *out, uint32_t cap) {
     snprintf(out, cap, PAGE_DIR "/%08lx", (unsigned long)key);
 }
+// Page files are compressed (core/pagelz.h): a tab's screen to a sixth or less,
+// its history to about 40% (host/pagelz_test.cpp, on real tab contents). That
+// is fewer bytes written per page-out: fewer erases, less room on the
+// filesystem, a quicker write and read. It frees no more RAM than before: the
+// block goes either way.
+//
+// A compressed file is shorter than its block and starts with PZ_HDR bytes
+// ('P', 'Z', the block's length). A file exactly the block's length is the block
+// as it was, which is what is written when compressing would not save a quarter,
+// when it could not get the memory for its output, or when the block changed
+// between counting and writing. So a page file says which it is by its size.
+//
+// One work area for both directions: the compressor's table on the way out,
+// the decompressor's input window on the way in. Page-outs and page-ins are one
+// at a time (g_pg_lock), and the stack here was measured for littlefs's write,
+// not for 2 KB more of its own.
+#define PZ_HDR 6u
+static union {
+    uint16_t table[PLZ_TABLE];
+    uint8_t  window[PLZ_TABLE * 2];
+} g_pz;
+static uint32_t g_pz_raw, g_pz_written;          // bytes paged out, and what went to flash for them
+
 static bool ps_write(void *, uint32_t key, const void *d, uint32_t n) {
     char p[32];
     page_path(key, p, sizeof(p));
     task_alive();
-    return storage_write_file(p, (const uint8_t *)d, n);
+    const uint8_t *src = (const uint8_t *)d;
+    uint32_t c = n >= 64 ? plz_pack(src, n, g_pz.table, nullptr, 0) : 0;
+    if (c && PZ_HDR + c <= n - n / 4) {
+        // An allocation of exactly the size counted. Not one that makes room:
+        // a plain malloc never pages anything out, and this task holds the
+        // pager's lock besides (core/autoswap.h, rule 2).
+        uint8_t *z = (uint8_t *)malloc(PZ_HDR + c);
+        if (z) {
+            uint32_t w = plz_pack(src, n, g_pz.table, z + PZ_HDR, c);
+            if (w) {
+                z[0] = 'P'; z[1] = 'Z';
+                z[2] = (uint8_t)n; z[3] = (uint8_t)(n >> 8); z[4] = (uint8_t)(n >> 16); z[5] = (uint8_t)(n >> 24);
+                task_alive();
+                bool ok = storage_write_file(p, z, PZ_HDR + w);
+                free(z);
+                if (ok) { g_pz_raw += n; g_pz_written += PZ_HDR + w; }
+                return ok;
+            }
+            free(z);                              // it changed while being counted: raw
+        }
+    }
+    bool ok = storage_write_file(p, src, n);
+    if (ok) { g_pz_raw += n; g_pz_written += n; }
+    return ok;
 }
+
+struct PzFile { const char *path; };
+static uint32_t pz_read(void *c, uint32_t off, uint8_t *buf, uint32_t cap) {
+    task_alive();
+    return storage_read_at(((PzFile *)c)->path, PZ_HDR + off, buf, cap);
+}
+
 static bool ps_read(void *, uint32_t key, void *buf, uint32_t n) {
     char p[32];
     page_path(key, p, sizeof(p));
     bool is_dir = false; uint32_t sz = 0;
-    if (!storage_stat(p, &is_dir, &sz) || is_dir || sz != n) return false;
+    if (!storage_stat(p, &is_dir, &sz) || is_dir) return false;
     task_alive();
-    return storage_read_file(p, (uint8_t *)buf, n) == n;
+    if (sz == n) return storage_read_file(p, (uint8_t *)buf, n) == n;
+    if (sz <= PZ_HDR || sz >= n) return false;
+    uint8_t h[PZ_HDR];
+    if (storage_read_at(p, 0, h, PZ_HDR) != PZ_HDR) return false;
+    uint32_t len = (uint32_t)h[2] | ((uint32_t)h[3] << 8) | ((uint32_t)h[4] << 16) | ((uint32_t)h[5] << 24);
+    if (h[0] != 'P' || h[1] != 'Z' || len != n) return false;
+    // Straight into the block; the checksum over it (pager.cpp) is the last word.
+    PzFile f{p};
+    return plz_unpack(pz_read, &f, sz - PZ_HDR, g_pz.window, sizeof(g_pz.window), (uint8_t *)buf, n);
 }
 static void ps_remove(void *, uint32_t key) {
     char p[32];
@@ -319,9 +381,11 @@ static bool page_out_here(void) {
     if (!g_logged_ms || (uint32_t)(now - g_logged_ms) >= 10000u) {
         uint32_t paged = 0, blocks = 0;
         pager_paged(pg, &paged, &blocks);
-        log_addf(LOG_K_INFO, "swap: %u block%s of idle memory paged out to make room (%u KB on flash now)",
+        log_addf(LOG_K_INFO, "swap: %u block%s of idle memory paged out to make room (%u KB paged out now; "
+                 "compressed to %u%% on flash since boot)",
                  (unsigned)(pg->st.outs - g_logged_outs), pg->st.outs - g_logged_outs == 1 ? "" : "s",
-                 (unsigned)((paged + 1023) / 1024));
+                 (unsigned)((paged + 1023) / 1024),
+                 g_pz_raw ? (unsigned)((uint64_t)g_pz_written * 100u / g_pz_raw) : 100u);
         g_logged_ms = now | 1;
         g_logged_outs = pg->st.outs;
     }
