@@ -40,6 +40,7 @@ Summary: The first stable release of Vela II, for the Pico, Pico W, Pico 2, Pico
 
 ### Known issues
 
+- Over SSH, under the soak's constant load (a login every few minutes for eight hours), 5 of 310 logins to the ESP32-S3 were reset ("connection reset by peer"), and 16 of 256 to the Pico W failed: 7 refused with "The device cannot start another session right now" and 9 reset. The Pico 2 W running Nova D1 and the tailnet node failed a larger share. No board reset or hung, and the next login worked. The cause is not found; `log` now names the reason for a refusal, but its ring is short, so read it soon after one.
 - On the ESP32-S3, only WebAssembly packages install, and the repository has two so far (`hello` and `hello-rs`); htop, calc, browse, tailnet and the other native packages are built for the Picos' ARM processors. `pkg install` refuses them before downloading anything.
 - The ESP32-S3 has no Bluetooth yet (no link to RPC Studio over Bluetooth, no Web Bluetooth), no microSD, no USB drive or keyboard, no network bridge, no CPU clock control (`pulse`) and no `power`; each command says it is not on the ESP32 yet. The S3 has no Bluetooth Classic at all.
 - On the ESP32-S3 every OS task runs on one core, taking turns as they do on a Pico, and a task that never gives up the core is ended by the watchdog restarting the board (after 16 s). `ps` and `top` show no stack use for its tasks.
