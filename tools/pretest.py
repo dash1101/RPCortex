@@ -357,7 +357,10 @@ def esp_verdicts(outs, token, host_len=None):
     res.append(("wasm", ok, "hello installed and ran" if ok else "said: " + out.strip()[-160:]))
 
     rc, out, _ = get("update")
-    ok = "Installed" in out or "No release listed for this board" in out
+    # A final build before the first milestone is published reads a stable list that is
+    # not there yet, and says so; that is update check working, not failing.
+    ok = ("Installed" in out or "No release listed for this board" in out
+          or "No stable release has been published yet" in out)
     res.append(("update", ok, " ".join(ln.strip() for ln in out.strip().splitlines()[-2:]) if ok
                 else "said: " + out.strip()[-160:]))
     return res
