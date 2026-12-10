@@ -1,0 +1,17 @@
+{
+  "name": "RPCortex images for esp32s3",
+  "format": 2,
+  "maintainer": "dash1101",
+  "packages": [
+    {
+      "name": "esp32s3",
+      "ver": "2.0.1104",
+      "desc": "RPCortex v2.0.1104-rc Vela II for esp32s3",
+      "author": "dash1101",
+      "arch": "xtensa",
+      "size": 1522176,
+      "sha256": "8b1d671dc8392ebaed6f7f5f488b132ebc74eecc6019c3c9ffd7460bf7ef9be5",
+      "url": "https://raw.githubusercontent.com/dash1101/RPCortex/main/releases/rpcortex-v2-esp32s3.bin"
+    }
+  ]
+}

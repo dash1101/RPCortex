@@ -2,6 +2,288 @@
   "schema": 1,
   "releases": [
     {
+      "tag": "v2.0.1104-rc",
+      "display": "v2.0.1104-rc",
+      "version": "2.0",
+      "build": 1104,
+      "commit": "fa5476e2f5d2a227da252177b9460f6e82e16a0c",
+      "codename": "Vela II",
+      "date": "2026-12-09",
+      "prerelease": true,
+      "stable": false,
+      "title": "RPCortex v2.0.1104-rc",
+      "summary": "The ESP32-S3 joins the Picos as a supported board, with updates over the air; HTTPS from packages works on the Pico W again, a TLS handshake no longer freezes the board for seconds, a power cut at any point of a write or an update no longer loses data, and redirects keep all of a command's output.",
+      "notes": {
+        "new": [
+          "**ESP32-S3 is a supported board.** An ESP32-S3 with 16 MB of flash and 8 MB of PSRAM (an N16R8) runs Vela II: the same first-run setup, login, shell, files, accounts and sudo as a Pico, an 8 MB filesystem, Wi-Fi, HTTPS with the certificate checked, the SSH server and client, WebAssembly apps (`sudo pkg install hello`, with up to 4 MB of memory each), `top`, `fetch` and `settings` built in, `tabs` and swap. Each release carries `rpcortex-<version>-esp32s3.factory.bin`, the whole flash, which a computer writes at offset 0 (`rpc flash` in RPCortex Studio, which saves the board's flash first, or esptool), and `rpcortex-<version>-esp32s3.bin`, the OS alone, which the board downloads to update itself. ESP32.md has the details.",
+          "**Updates over the air on the ESP32-S3.** `update check` and `sudo update install` read the same signed release list as a Pico, check the download and write it into the app partition that is not running. A new firmware is on trial until it finishes starting; if it restarts before that, the board goes back to the one it had and says so, and that version is not offered again. `update rollback` shows the firmware kept in the other partition and `update rollback --now` starts it; `sudo update from-file <path>` installs one put on the board.",
+          "**The ESP32-S3's console on its own USB port** as well as on its USB-serial chip, so one cable to either is enough. Replies go to the port the last key came from. Files go across it at about 100 KB/s (`rpc put`), against 8 KB/s on the USB-serial chip.",
+          "`tools/pretest.py` and `tools/soak.py` run on the ESP32-S3: pretest flashes its factory image with `--flash` and checks it with shell commands in place of the native selftest package.",
+          "`./check`: one command for whether a build is good. Every image a release publishes, built three at a time, the ESP32-S3 when ESP-IDF is installed (or a line saying it was skipped and why), the host suites once, and a table of the room left in each slot. A failing build is shown as the end of its own log. `--quick` is the Pico W image and the suites.",
+          "`tools/boards.py`: the boards attached to a computer, by USB serial, with their accounts from a private config file (`~/.config/rpcortex/boards.toml`, mode 600). `boards.py pretest --all --flash` puts the build on every board that may be flashed and runs pretest on each, one at a time, with the Pico W's radio off for its HTTPS check, and prints one table. Boards are claimed first, and one somebody else has claimed or whose port is open is left alone.",
+          "`tools/soak.py --all`: a soak on every board at once, one process and one log each, with a running summary and an END table. `--exclude` leaves a board out.",
+          "`tools/worktree.sh <branch>`: a git worktree that builds straight away, with the SDK, littlefs and picotool linked.",
+          "`tools/release.py criteria`: the v2.0 stable list from RELEASING.md, with the host suites, the room in each image, the pretest record and the Known issues checked."
+        ],
+        "improved": [
+          "`pkg search` marks a package with no build the board can run `[not for this board]`, rather than leaving `pkg install` to say so, and on the ESP32-S3 marks the WebAssembly runtime `[built in]`.",
+          "A package whose HTTPS request could not connect now hears why, as `wget` already said: the name did not resolve, the certificate was refused, the handshake ran short of memory with how much was free. It used to get \"could not connect: host:443\" whatever the cause.",
+          "`selftest` 1.6 holds 10 KB less memory while it runs: its work buffers are taken for the checks that use them and given back before the network check.",
+          "An HTTPS request that `wifi off` ended says \"Wi-Fi went off during the request\", rather than blaming memory or a certificate the board does not trust."
+        ],
+        "fixed": [
+          "Keys typed while `tabs` was closing were lost: they went to a tab that was being closed, so a command typed straight after leaving never ran. They now wait and reach the shell `tabs` returns to.",
+          "On a Pico 2 or Pico 2 W, `sudo failboot 3` warned that no firmware was saved to restore, then restored the one kept in the other partition, as the recovery ladder should. The warning looked only for a copy in the filesystem, which is how the Pico and Pico W keep one. It now names the kept firmware and its partition.",
+          "On a Pico W, `update check` ended with \"'sudo update install' to fetch and apply it\", which that board cannot do (its filesystem cannot hold an image). It now says to `rpc flash` the release's `.uf2` from a computer.",
+          "A package's own User-Agent now reaches the server through RPC Studio's bridge, as it does over Wi-Fi. The board dropped it before sending, so `browse`'s agent for DuckDuckGo's text version never arrived and the page could turn the request away.",
+          "On a Pico 2 or Pico 2 W, `download` warns and asks before it uses the other firmware partition when the previous firmware is kept there to roll back to. The USB drive lives in that partition, and opening it used to give up the rollback copy without a word; `update rollback` then pointed at a partition that held a USB volume. `-y` skips the question.",
+          "`help` had a few commands wrong. `cd` with no path goes to the home folder, not `/`; `update rollback` on its own only shows what is kept, and `update rollback --now` goes back to it; `fscheck` on its own only checks, and `fscheck --fix` puts back what is missing; and the `alias` example no longer makes a name that is already taken. `regreset`, `factoryreset` and `failboot` now say what they do and what they take.",
+          "On an ESP32-S3 image built without Wi-Fi, first-run setup says the image has no Wi-Fi, instead of that Wi-Fi is not on the ESP32 yet.",
+          "On a Pico or Pico W, a package running from RAM left a hole of about 15 KB above itself for as long as it ran, cut out of the free memory: the loader's working buffers were taken from the top of the heap first and the package under them. They now come from the other end and go back into the free space they came from. In `selftest` on a Pico W, the largest free block went from 15 KB to 34 KB of 37 KB free.",
+          "On a Pico W, an HTTPS request made from inside a package failed with \"not enough memory\" while that package and a link session from a computer were both loaded, over Wi-Fi and through the computer alike (`selftest`'s https check, a regression in 2.0.970). Besides the hole above the package (above), the stacks of tasks a package had started were given back only at the prompt, 20 KB in `selftest`, and a request held 4 KB of its working state through the TLS handshake, when memory is shortest. Finished tasks now give their memory back before every request and whenever something is short of memory, and a request takes that 4 KB only once it is connected. `selftest` passes on a Pico W over Wi-Fi with a full TLS handshake (about 1.9 s) and through the computer with the radio off.",
+          "`edit` would not open a file of a few hundred short lines on a Pico W: every line held 200 bytes whatever its length, so a 2 KB note took up to 38 KB, and the editor's screen did not fit after it. A line now holds about its own length (that note takes under 8 KB), and the screen is sized to the terminal, 6 KB at 80x24 where it was 12 KB.",
+          "A line typed at the prompt, at the console, in a `tabs` tab or over SSH, can be 255 characters long; it was 127, and a longer one was refused. History keeps such a line whole in the same memory (lines are packed rather than given 128 bytes each), and `cmd &` and `bg` no longer cut a line at 127 characters, which ran something other than what was typed.",
+          "`run x.app` runs a fat package (one file with a build for each kind of board): it reads the build for this board where it is in the file, checks its SHA-256 first, and says which builds it has when none runs here. It used to refuse the file as \"not an ELF file\".",
+          "`cmd > file` and `cmd >> file` kept only as much of a command's output as fitted the capture buffer (16 KB on the Pico 2 and Pico 2 W, 2 to 7 KB on the Pico and Pico W), said \"Output truncated\" and counted as a success, so `cat a b > c && rm a b` deleted the only whole copy. A redirect now writes all of the output, however long: the buffer goes on into the file each time it fills, and the file is committed when the command ends, so a power cut part way through leaves the file as it was. If the file cannot take all of it (a full filesystem), the line fails with an error saying so and nothing after `&&` runs. A pipe still passes at most that buffer from one command to the next.",
+          "A crash report printed while a command's output was going to a file or a pipe lost its last lines (\"Press any key to reboot, or B for the bootloader\") into the capture, and could wait for ever on the console if the other core had stopped in the middle of printing. It goes to the console now, without waiting.",
+          "On the Pico and Pico W, a power cut in the few seconds an update spends writing the new firmware over the old (after \"Writing firmware...\") could leave a board that hung at power-on, which only the BOOTSEL button got back. The copy now spoils the old firmware's boot check first and writes the new one's last, so a cut anywhere in it leaves a board that comes up as the RPI-RP2 drive by itself, ready for the .uf2. The files are not touched either way. The same order covers a Pico 2 or Pico 2 W being moved onto A/B partitions.",
+          "On the Pico 2 and Pico 2 W, a power cut while a rollback (`update rollback`, or the automatic one) cleared the running firmware to start the other could leave it half erased but still marked as startable, and the boot ROM could start it. The mark is now cleared before the erase.",
+          "A registry larger than 4 KB (about 40 long settings) lost everything past that point at the next start, the setting the cut fell in came back shorter, and the backup copy was then written from what was left. The whole file is read now; the fullest registry is under 9 KB.",
+          "On the Pico 2 and Pico 2 W, a power cut in the last moment of writing an update into the other partition could leave one the boot ROM would start with most of its first 4 KB blank, so the board needed BOOTSEL. The part that makes a partition startable is now written after every other byte of it.",
+          "On the Pico 2 and Pico 2 W, switching to an image of the same build (the usual `features add`) left nothing to go back to: the boot ROM clears the start of the firmware it leaves. That start is now saved before the restart and put back by `update rollback` and by the automatic recovery, after the whole firmware is checked against its recorded SHA-256. Tried on a Pico 2: a same-build switch from partition A to B, then `update rollback --now` back to A.",
+          "Through RPC Studio (`rpc exec`, and everything built on it), a command's output was held on the board until the command finished and cut at the size of a buffer that took a quarter of the free memory: 8 KB on a Pico W, 32 KB elsewhere. Over the USB cable it now goes to the computer as it is printed, nothing is cut, and the buffer is a sixteenth (2 KB on a Pico W). The 6 KB that gives back is what a package making a full TLS handshake was short of on a Pico W: the published `selftest` 1.5 now passes its https check there through RPC Studio, as it did at the console. Over SSH and Bluetooth the output is still sent when the command ends.",
+          "Inside anything that was itself capturing output (a command sent by RPC Studio, an SSH login, a package running a command), a pipe that ran out of room passed on part of its input without \"Output truncated\", and a redirect that lost output counted as written: the check asked about the capture underneath instead of the one that had just ended.",
+          "`tail` of a file over 16 KB showed lines from inside its first 16 KB as though they were its last; it reads the end of the file now. `wc` and `grep` of a named file read it a piece at a time and are no longer cut off at 16 KB (`grep` of a line over 511 bytes searches its first 511 and says so). Piped input is still held whole, up to the pipe's limit.",
+          "On a Pico W with an SSH session open, HTTPS from the board (`wget`, `pkg`, a package's request) failed for memory, \"no 4080-byte block for the request\", with 33 KB free. The request's working state was one 4 KB block, and the memory allocator takes a block of 2 KB or more in one piece from the top of the heap, where the TLS connection had left nothing that size. It is in pieces under 2 KB now, and the part kept for a redirect is taken only when there is one. On a Pico W with a session open, `wget` (three times), `pkg update`, and `wget` run as an SSH command all work.",
+          "An HTTPS handshake no longer stops the board while it runs. On a Pico W one held core 0 for 3.1 s (github.com) or 1.6 s (raw.githubusercontent.com, rpc.novalabs.app) in the radio's interrupt, where nothing else ran: keys typed at the console waited that long, and `ps -s` put it down to \"interrupt handler 47\". A task now works through it and gives the core up every 10 ms; on a Pico W the longest stretch is 31 ms, and the console answers within 61 ms through `curl` and `update check`. (`pkg update` still pauses it about 110 ms while it writes its list to flash, as before.) A full handshake with github.com takes longer for it, 5.2 to 5.6 s against 3.6 s, because the rest of the board gets its turns; one that resumes a session is quick as before. `ps -s` says what the handshakes cost and where the longest stretch ran.",
+          "Ctrl+C during an HTTPS handshake stops it at once, and the next request works. On a Pico W, every request after one stopped that way failed (\"handshake NOT DONE\").",
+          "`update check` and `pkg update` no longer hold a core for about 2 s while the release's signature is checked (1.8 s on a Pico W's core 0, 2.4 s on core 1). The check gives the core up every 10 ms; `update check` now holds one for 51 ms at most.",
+          "HTTPS no longer stays off until a restart after one failure to set it up (\"the TLS configuration could not be made\", seen on a Pico W with an SSH session open, and `pkg certs install` did not clear it). The next request tries again."
+        ],
+        "security": [
+          "`ntp` and `ntp sync` set the clock, and `ntp server <host>` changes a System setting, but ran for any account. They now need an admin, as `date set` does. Reading is still anyone's: `date` (which needed an admin just to show the time) and `ntp show`.",
+          "Defining or removing an alias now needs sudo, the same as `reg set Alias.*`: an alias runs in everyone's shell before any command is looked up. `alias` alone still lists them for anyone. `sudo -l` now names every setting that needs sudo and `update channel`."
+        ],
+        "changed": [
+          "`tools/release.py cut --publish` refuses unless `releases/boards.json` shows every board passing pretest on the build being cut, or on an earlier one whose images it shares (only notes, the record and host tools changed since). `boards.py pretest --all --record` writes it. The build goes through `./check`.",
+          "CI runs the host suites once instead of once per board, through `./check`, on every branch.",
+          "The GitHub release page: a \"Which file\" table with the standard image for each board and the variants folded under it with what each one trades, an Upgrading section, how to check the download (`SHA256SUMS`, now with `SHA256SUMS.sig` signed by the release key), a link to the full comparison with the previous release, and Known issues folded. A milestone's title carries its codename (`RPCortex v2.0.990 \"Vela II\"`) and only a milestone is GitHub's Latest. After a milestone is cut, the next release is a beta again unless `release.py label final` is run."
+        ],
+        "issues": [
+          "On the ESP32-S3, only WebAssembly packages install, and the repository has two so far (`hello` and `hello-rs`); htop, calc, browse, tailnet and the other native packages are built for the Picos' ARM processors. `pkg install` refuses them before downloading anything.",
+          "The ESP32-S3 has no Bluetooth yet (no link to RPC Studio over Bluetooth, no Web Bluetooth), no microSD, no USB drive or keyboard, no network bridge, no CPU clock control (`pulse`) and no `power`; each command says it is not on the ESP32 yet. The S3 has no Bluetooth Classic at all.",
+          "On the ESP32-S3 every OS task runs on one core, taking turns as they do on a Pico, and a task that never gives up the core is ended by the watchdog restarting the board (after 16 s). `ps` and `top` show no stack use for its tasks.",
+          "On the ESP32-S3, `features add` and `features remove` list what each feature costs but do not switch images; one standard image is published.",
+          "On the ESP32-S3, an HTTPS download now and then stops partway (\"nothing arrived within the read timeout\"), most often the first one after a restart while SSH logins are starting; the next one works.",
+          "After a computer resets the ESP32-S3 (esptool, `rpc flash`), the first time its own USB port is opened can show the end of the boot banner typed in at the login prompt, where it reads as a user name that does not exist. Enter again gives a clean prompt.",
+          "RPCortex Studio 1.8.0 and earlier leave an ESP32-S3 flashed over its own USB port waiting in its download mode; press its reset button or plug it in again. Later versions restart it.",
+          "The rpc.novalabs.app Get page and browser flasher do not flash an ESP32-S3 yet; use RPCortex Studio or esptool.",
+          "A pipe passes at most 16 KB of a command's output from one command to the next on the Pico 2 and Pico 2 W, and from 2 KB to about 7 KB on the Pico and Pico W, depending on free memory, and says \"Output truncated at N bytes.\" The commands of a pipeline run one after another and each reader (`cat`, `grep`, `wc`, `head`, `tail`, `sort`, `uniq`) takes its whole input in memory; passing a stream would mean running the stages side by side, which is for v2.1. A redirect to a file is not limited, `wc`, `grep` and `tail` of a named file read any length, and `cp` copies a file of any size.",
+          "On a Pico W with an SSH session open, 28 KB of memory is left in one piece, and a package larger than that which runs from memory does not load beside it (\"not enough memory in one piece?\"); `selftest` is one. The Pico W image without Bluetooth (`pico_w-nobt`, 14 KB more memory) leaves 47 KB in one piece with a session open. For v2.1: Bluetooth's memory reserved only while Bluetooth is on.",
+          "On the Pico and Pico W, `help <command>` has no longer description, examples or related commands. Packed apart from the rest of help and read one page at a time they would take 4 KB of the 9 KB the Pico W has left in its firmware slot (the Pico: 11 KB to 7 KB), which is the room every later fix for those boards has to come from. For v2.1, out of the slot. Topics, search, typo correction and every command's forms are on all four boards.",
+          "WebAssembly apps do not run on a Pico W: the runtime is 75 KB of code, loaded into memory while an app runs, and a Pico W has 50 to 55 KB free; the RP2040 has no flash slot to run it from where it is. They run on the Pico, Pico 2 and Pico 2 W, through RPC Studio as well as at the console.",
+          "Swap.Auto pages out only what nothing points into: on these boards, the background tabs of `tabs` and an idle full-screen app's last frame. Without a memory-management unit, stacks, package code and network buffers are used at fixed addresses and cannot be moved out and back, so swap does not stretch memory without limit: on a Pico 2 W with three `tabs` at 132x40, `tailnet` in one and `htop` in another, htop gets its sandbox but not its 12 KB screen.",
+          "In `tabs`, most terminals (xterm, GNOME Terminal, Konsole, PuTTY) keep Shift+PgUp and Shift+PgDn for their own scrollback and never send them, most desktops take Ctrl+Alt+F1..F12 before a terminal sees them, and with the mouse on (`Tabs.Mouse`) selecting text needs Shift held, as in any program that reads the mouse. The board never receives those keys; the wheel, Ctrl+B [ and Ctrl+B with a number do the same things.",
+          "A crash report and the boot banner are printed straight to the console, under `tabs` rather than through it: they must not depend on the part of the system that may have failed. Ctrl+B r redraws.",
+          "Run on the computer only so far: a power cut during an RP2040 update's final copy, and during a rollback's erase on the Pico 2 and Pico 2 W; the automatic recovery putting back a same-build switch (`update rollback --now` has been tried, on a Pico 2).",
+          "Moved to v2.1: the display and `oled` on a real panel (with Nova D1); `tailnet`'s MagicDNS, exit nodes, subnet routes, IPv6, Tailscale SSH, Tailnet Lock and WireGuard cookies, and a Pico W built `--with tunnel`; native packages on the ESP32-S3.",
+          "On the ESP32-S3 an HTTPS handshake still runs in one piece in the network's own thread, holding the network's lock, so any task that uses the network waits for it to finish."
+        ]
+      },
+      "assets": [
+        {
+          "board": "pico2_w",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.1104-rc-pico2_w.bin",
+          "size": 1023956,
+          "sha256": "4c638624734d3747f9c19968aee47c08c4ea4354679c8416cd2846f56b797feb",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.1104-rc/rpcortex-v2.0.1104-rc-pico2_w.bin"
+        },
+        {
+          "board": "pico2_w",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.1104-rc-pico2_w.uf2",
+          "size": 2072576,
+          "sha256": "61ef14f34de87c4b92cfcb42ef8fc5d2eda11e1408790f8557bed9bfee1e2da3",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.1104-rc/rpcortex-v2.0.1104-rc-pico2_w.uf2"
+        },
+        {
+          "board": "pico_w",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.1104-rc-pico_w.bin",
+          "size": 842068,
+          "sha256": "148fd666311220326e9cb76c414d1be1d0516f242778b20374649ba41be00ea5",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.1104-rc/rpcortex-v2.0.1104-rc-pico_w.bin"
+        },
+        {
+          "board": "pico_w",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.1104-rc-pico_w.uf2",
+          "size": 1684480,
+          "sha256": "b268d6b8c0594fdc92810f6be999765c21a2093b9a3a722e5ff605a823ff1133",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.1104-rc/rpcortex-v2.0.1104-rc-pico_w.uf2"
+        },
+        {
+          "board": "pico2",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.1104-rc-pico2.bin",
+          "size": 498920,
+          "sha256": "ba916b71ad654d59112a6dd25493ca4a9693b0e435011c2fcfe346bbae3e9f6f",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.1104-rc/rpcortex-v2.0.1104-rc-pico2.bin"
+        },
+        {
+          "board": "pico2",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.1104-rc-pico2.uf2",
+          "size": 1022464,
+          "sha256": "b1c47ce0eb8290649bbd7c234f1eac548c59891751f33f1a9d85995b9ce67e8b",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.1104-rc/rpcortex-v2.0.1104-rc-pico2.uf2"
+        },
+        {
+          "board": "pico",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.1104-rc-pico.bin",
+          "size": 381520,
+          "sha256": "6b85a6e62e9886efcba676da9fe65a7fe93a13dcf38a11b4af2073fdbc9e1a09",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.1104-rc/rpcortex-v2.0.1104-rc-pico.bin"
+        },
+        {
+          "board": "pico",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.1104-rc-pico.uf2",
+          "size": 763392,
+          "sha256": "3faea3945bef57238de1dae280415106e8056e85b11f1d2b8342e68ccc7c81a1",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.1104-rc/rpcortex-v2.0.1104-rc-pico.uf2"
+        },
+        {
+          "board": "esp32s3",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.1104-rc-esp32s3.bin",
+          "size": 1522176,
+          "sha256": "8b1d671dc8392ebaed6f7f5f488b132ebc74eecc6019c3c9ffd7460bf7ef9be5",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.1104-rc/rpcortex-v2.0.1104-rc-esp32s3.bin"
+        },
+        {
+          "board": "esp32s3",
+          "kind": "factory",
+          "file": "rpcortex-v2.0.1104-rc-esp32s3.factory.bin",
+          "size": 1587712,
+          "sha256": "2ebb3cc5d2822f7c95f3e0b80762b966aef0487dd818ccba33f47eba961fbb40",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.1104-rc/rpcortex-v2.0.1104-rc-esp32s3.factory.bin"
+        },
+        {
+          "board": "pico2_w",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.1104-rc-pico2_w-nobt.bin",
+          "size": 885180,
+          "sha256": "ebe70355c4ed30f4f4d54e9e49911caa63335f9d61dc3c26f70e9293d8127e10",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.1104-rc/rpcortex-v2.0.1104-rc-pico2_w-nobt.bin",
+          "variant": "nobt"
+        },
+        {
+          "board": "pico2_w",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.1104-rc-pico2_w-nobt.uf2",
+          "size": 1795072,
+          "sha256": "5bc7a1d9ab4e2dc74fa2da047ef676adae10c79165921881e9efce8767a06e50",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.1104-rc/rpcortex-v2.0.1104-rc-pico2_w-nobt.uf2",
+          "variant": "nobt"
+        },
+        {
+          "board": "pico2_w",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.1104-rc-pico2_w-nobta-drv.bin",
+          "size": 995812,
+          "sha256": "255bd67279921d730bfba716ec0c2697a8260a5caade529dd50ba1bb21c90d22",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.1104-rc/rpcortex-v2.0.1104-rc-pico2_w-nobta-drv.bin",
+          "variant": "nobta-drv"
+        },
+        {
+          "board": "pico2_w",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.1104-rc-pico2_w-nobta-drv.uf2",
+          "size": 2016256,
+          "sha256": "a142f9ff46152b1e66452d24f740dfebdc6575810ab23d5d4f3cc65780c3e364",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.1104-rc/rpcortex-v2.0.1104-rc-pico2_w-nobta-drv.uf2",
+          "variant": "nobta-drv"
+        },
+        {
+          "board": "pico_w",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.1104-rc-pico_w-btc-nosd.bin",
+          "size": 843360,
+          "sha256": "d782205b88a3392be399fab2b2ed85747c656a8185d917e51e0b8244e2e3f4e2",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.1104-rc/rpcortex-v2.0.1104-rc-pico_w-btc-nosd.bin",
+          "variant": "btc-nosd"
+        },
+        {
+          "board": "pico_w",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.1104-rc-pico_w-btc-nosd.uf2",
+          "size": 1687040,
+          "sha256": "e1df19bca0469ba70cf27f6b45c6f0016904d673cbb6e947b2ec4e9c47eef0c5",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.1104-rc/rpcortex-v2.0.1104-rc-pico_w-btc-nosd.uf2",
+          "variant": "btc-nosd"
+        },
+        {
+          "board": "pico_w",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.1104-rc-pico_w-nobt.bin",
+          "size": 752520,
+          "sha256": "86ea1c340bdc35d9690458b598929a50f667c68e826f0e5dbb1758eeccbcaba3",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.1104-rc/rpcortex-v2.0.1104-rc-pico_w-nobt.bin",
+          "variant": "nobt"
+        },
+        {
+          "board": "pico_w",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.1104-rc-pico_w-nobt.uf2",
+          "size": 1505280,
+          "sha256": "08533f826549a8e98d4063d1f8faf868bc2b0df8623ece82f44a358a44947efd",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.1104-rc/rpcortex-v2.0.1104-rc-pico_w-nobt.uf2",
+          "variant": "nobt"
+        },
+        {
+          "board": "pico2",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.1104-rc-pico2-noperiph-drv.bin",
+          "size": 492208,
+          "sha256": "e6c380b315526a07b462cd99f88e06acecb5a4a4de4d97fe47ad1bfdb9964509",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.1104-rc/rpcortex-v2.0.1104-rc-pico2-noperiph-drv.bin",
+          "variant": "noperiph-drv"
+        },
+        {
+          "board": "pico2",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.1104-rc-pico2-noperiph-drv.uf2",
+          "size": 1009152,
+          "sha256": "ec6f475f47ca54affd7c8ad05419ee0376c99f85d47208f02625a6f196712e86",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.1104-rc/rpcortex-v2.0.1104-rc-pico2-noperiph-drv.uf2",
+          "variant": "noperiph-drv"
+        },
+        {
+          "board": "pico",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.1104-rc-pico-nosd-drv.bin",
+          "size": 376048,
+          "sha256": "3048c6f53fb7286d8b1e3cec8af2888f61f26d2e08c2e4588ddd65197de8774a",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.1104-rc/rpcortex-v2.0.1104-rc-pico-nosd-drv.bin",
+          "variant": "nosd-drv"
+        },
+        {
+          "board": "pico",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.1104-rc-pico-nosd-drv.uf2",
+          "size": 752128,
+          "sha256": "61de5f8ab8695a7cd6a900623bad0304d94dfb924c76086817cdef2936899f4c",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.1104-rc/rpcortex-v2.0.1104-rc-pico-nosd-drv.uf2",
+          "variant": "nosd-drv"
+        }
+      ],
+      "url": "https://github.com/dash1101/RPCortex/releases/tag/v2.0.1104-rc",
+      "previous": "v2.0.971-beta"
+    },
+    {
       "tag": "v2.0.971-beta",
       "display": "v2.0.971-beta",
       "version": "2.0",
