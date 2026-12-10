@@ -37,7 +37,7 @@
 // `update online --force` (the v2.0 release notes say so).
 #define RPC_OS_MAJOR    "2"
 #define RPC_OS_MINOR    "0"
-#define RPC_OS_SUFFIX   "-rc2"                  // "-beta", "-rc", "-rc2", ... or "" when final
+#define RPC_OS_SUFFIX   ""                  // "-beta", "-rc", "-rc2", ... or "" when final
 #define RPC_OS_CODENAME "Vela II"                // the generation's name
 
 // The build number, set by CMake from the commit count. "0" keeps a host build
