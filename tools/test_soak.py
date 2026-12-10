@@ -59,5 +59,17 @@ class ReadingALog(unittest.TestCase):
         self.assertEqual(rows[0][2], "exit 3")
 
 
+class UpdateCheck(unittest.TestCase):
+    def test_what_counts_as_reaching_the_list(self):
+        self.assertTrue(soak.update_checked("Installed v2.0.1104-rc, the newest."))
+        self.assertTrue(soak.update_checked("No release listed for this board (pico_w)."))
+        # a final build before the first milestone: the stable list is not there yet
+        self.assertTrue(soak.update_checked(
+            "[!] server refused - HTTP 404\n  No stable release has been published yet: "
+            "the first is v2.0 \"Vela II\"."))
+        self.assertFalse(soak.update_checked("[!] server refused - HTTP 404"))
+        self.assertFalse(soak.update_checked("[!] could not connect"))
+
+
 if __name__ == "__main__":
     unittest.main()

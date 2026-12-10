@@ -252,8 +252,11 @@ def parse_uptime(text):
 def update_checked(out):
     """`update check` reached the release list and read it: it names the
     installed version, or (a board no release lists yet) says there is none
-    for it, which takes the same HTTPS fetch and signature check."""
-    return "Installed" in out or "No release listed for this board" in out
+    for it, which takes the same HTTPS fetch and signature check. A final build
+    before the first milestone is published reads a stable list that is not
+    there yet and says so: the fetch reached the server, so that counts too."""
+    return ("Installed" in out or "No release listed for this board" in out
+            or "No stable release has been published yet" in out)
 
 
 def num(pattern, text):
