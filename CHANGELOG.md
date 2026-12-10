@@ -8,7 +8,7 @@ good notes is in `RELEASING.md`.
 
 ## Unreleased
 
-Summary: Nova D1 and the tailnet node now run side by side on a Pico 2 W, with 9 KB more memory there and a clear message when a package cannot get room, and `gzip` and `tar` arrive as a package.
+Summary: The first stable release of Vela II, for the Pico, Pico W, Pico 2, Pico 2 W and ESP32-S3; since the last release candidate, Nova D1 and the tailnet node run side by side on a Pico 2 W, the Pico and Pico W have 4 KB more firmware room, and `gzip` and `tar` arrive as a package.
 
 ### New
 
