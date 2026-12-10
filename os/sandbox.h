@@ -12,7 +12,15 @@
 
 // False on ARMv6-M, where the protection regions would cost more RAM than the
 // part has. Packages run privileged there, exactly as they did before.
+//
+// A constant there rather than a call, so every sandboxed path compiles away on
+// the RP2040 boards: their firmware slots are the tightest (a Pico W image keeps
+// 9 KB), and the calls kept the code in for nothing.
+#if defined(__ARM_ARCH_6M__)
+static inline bool sandbox_supported(void) { return false; }
+#else
 bool sandbox_supported(void);
+#endif
 
 // Run `fn(arg)` unprivileged on `stack_top`, returning what it returned.
 //

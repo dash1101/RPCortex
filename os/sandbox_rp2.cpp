@@ -49,7 +49,9 @@
   #define SANDBOX_SUPPORTED 1
 #endif
 
+#if !defined(__ARM_ARCH_6M__)                // a constant in sandbox.h there
 bool sandbox_supported(void) { return SANDBOX_SUPPORTED; }
+#endif
 
 #if SANDBOX_SUPPORTED
 
