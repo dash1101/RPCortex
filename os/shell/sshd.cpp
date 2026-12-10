@@ -466,6 +466,10 @@ static void op_start(void *ctx) {
         // No interrupt domain or no memory for the stack. Say so on the
         // channel — the ring has no producer, so this side may write it — and
         // end the session with a failure status.
+        // Which of the two, in the log: a soak saw this on boards with 47 KB in
+        // one piece, which a stack alone would not explain.
+        log_addf(LOG_K_WARN, "ssh: %s's session not started: %s", s->user,
+                 s->dom ? "no memory for its stack" : "all interrupt domains in use");
         static const char msg[] = "The device cannot start another session right now.\r\n";
         ssh_ring_put(&s->sess.out, (const uint8_t *)msg, sizeof(msg) - 1);
         intr_domain_free(s->dom);
