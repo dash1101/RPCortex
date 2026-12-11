@@ -885,7 +885,7 @@ def cmd_cut(a):
             len(targets()), ", ".join(image_stem(b, v)[len("rpcortex-v2-"):] for b, v in targets())), dry)
         if not dry:
             import check
-            if not check.check(targets(), host=True, jobs=a.jobs, require_esp32=True):
+            if not check.check(targets(), host=True, jobs=a.jobs, idf=check.find_idf(), require_esp32=True):
                 raise SystemExit("the check failed (above); nothing was published")
 
     # 1b. the package list each image ships is the one published now: an image
