@@ -1,0 +1,37 @@
+{
+  "name": "RPCortex 2.0.1134 system packages (armv8m)",
+  "format": 2,
+  "maintainer": "dash1101",
+  "packages": [
+    {
+      "name": "top",
+      "ver": "2.0.1134",
+      "kind": "system",
+      "arch": "armv8m",
+      "author": "dash1101",
+      "size": 5208,
+      "sha256": "982fc6cbdb073f086d56aaec82e1aa0a8fd42a4184a5ee7f16b6beb94652eafe",
+      "url": "https://raw.githubusercontent.com/dash1101/RPCortex/main/releases/sys/2.0.1134/armv8m/top.app"
+    },
+    {
+      "name": "fetch",
+      "ver": "2.0.1134",
+      "kind": "system",
+      "arch": "armv8m",
+      "author": "dash1101",
+      "size": 7096,
+      "sha256": "36349c2a116e8244223bf155b80a3d800844c23332395f45e33b6ddf2fd40963",
+      "url": "https://raw.githubusercontent.com/dash1101/RPCortex/main/releases/sys/2.0.1134/armv8m/fetch.app"
+    },
+    {
+      "name": "settings",
+      "ver": "2.0.1134",
+      "kind": "system",
+      "arch": "armv8m",
+      "author": "dash1101",
+      "size": 6600,
+      "sha256": "302df5010389040d7a1201ccc2d66742b6a317c2440fffef3fa20af75d93c131",
+      "url": "https://raw.githubusercontent.com/dash1101/RPCortex/main/releases/sys/2.0.1134/armv8m/settings.app"
+    }
+  ]
+}

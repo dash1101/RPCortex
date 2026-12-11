@@ -2,6 +2,276 @@
   "schema": 1,
   "releases": [
     {
+      "tag": "v2.0.1134-rc2",
+      "display": "v2.0.1134-rc2",
+      "version": "2.0",
+      "build": 1134,
+      "commit": "276ae7d6a83841ff05292a0227e87770be1c151d",
+      "codename": "Vela II",
+      "date": "2026-12-10",
+      "prerelease": true,
+      "stable": false,
+      "title": "RPCortex v2.0.1134-rc2",
+      "summary": "The second release candidate for the first stable release of Vela II, for the Pico, Pico W, Pico 2, Pico 2 W and ESP32-S3. Since the first, Nova D1 and the tailnet node run side by side on a Pico 2 W, the Pico and Pico W have 4 KB more firmware room, `gzip` and `tar` arrive as a package, and a package can say which RPCortex and which features it needs. The release notes list what the eight-hour soaks still show, and the stable release follows by the end of the month.",
+      "notes": {
+        "new": [
+          "Packages can say what they need of the firmware: the oldest RPCortex they run on (`minos`) and features they cannot work without (`needs`, such as `tunnel` for `tailnet`). `pkg install` checks them, and the package API, before downloading anything, and says what is missing and how to get it (\"tailnet needs 'tunnel', which this image was built without\", or \"needs RPCortex 2.0.1130 or later; this board runs ...\"). `pkg upgrade` leaves a newer version this firmware cannot run where it is instead of fetching it to be refused, `pkg search` tags it `[needs ...]`, and `pkg info` lists the requirements. Boards on earlier builds skip the new keys and install as before.",
+          "A Pico 2 W image without Bluetooth Classic (`pico2_w-nobtc`): BLE stays, for the RPC Studio link and Bluetooth LE apps, and Classic and the audio player behind it go, for 5 KB more memory and 50 KB less firmware. `sudo features remove btclassic` now switches to it. Before, the nearest published image was the one with no Bluetooth at all.",
+          "A `gzip` package (`pkg install gzip`): `gzip`, `gunzip` and `zcat` for single files, and `tar czf`, `tar xzf` and `tar tzf` for folders. The formats are the standard ones. A `.gz` or `.tar.gz` made on the board opens with gzip, tar, 7-Zip or Windows' own tar, and one made on a computer opens on the board. Text shrinks to about half (a 168 KB changelog became 90 KB in 2.7 s on a Pico 2; `gzip -9` on a computer gets it to 59 KB, using eight times the memory). Extraction skips any name that would land outside the target folder, and links. An output is written as `<name>.part` and renamed only when it is whole, so Ctrl+C or a full filesystem never leaves half a file under the real name. It runs on every Pico, RP2040 and RP2350 (decompressing takes up to 39 KB, less for a small file or when memory is short, enough for anything the package itself wrote), but not on the ESP32-S3, which runs only WebAssembly packages."
+        ],
+        "improved": [
+          "A package built for a newer package API than the firmware's says so with both numbers (\"built for package API 1.38; this firmware has 1.37\") and what to do, where it said only \"Not a valid package: API version mismatch\". One that cannot load where nothing is printed (at a start, or loaded on demand, after `update rollback` for instance) leaves a line in `log` saying why. `pkg update` says when a repository's list is a newer format than the firmware reads.",
+          "About 4 KB more room in the Pico and Pico W firmware slots (the Pico W 9 KB to 13 KB left), which is where every later fix for those boards comes from: the package sandbox, which those boards never had, is no longer compiled into them.",
+          "When a package command cannot load its package, the message says why and what to do: how much memory is free against the largest single piece (a package's data loads as one piece), which packages hold the rest, and that stopping one or restarting makes room. It used to say \"not enough memory in one piece?\", which also showed with 146 KB free.",
+          "9 KB more memory on the Pico 2 W: the network receive pool holds 26 buffers instead of 32. Measured on a Pico 2 W with the tailnet node up, three downloads each: both sizes averaged 5.89 Mbit/s. (The 9% loss once measured for 26 is gone on this firmware.) With 32, `speedtest` could not start beside Nova D1 and tailnet; with 26 it does.",
+          "Memory paged out of a background tab (Swap.Auto, on the boards with `tabs`) is compressed on its way to flash. On real tab contents a screen is stored at 10 to 15% of its size and a full 16 KB history at about 40% (`host/pagelz_test.cpp`). That means fewer erases, less filesystem used and quicker page-outs. On a Pico 2, four tabs of 1000 lines each with the heap fragmented: 6 blocks paged out and 6 brought back, none lost (each is checked against its checksum), and the first, a 17 KB history of repeated lines, stored at 7%. It frees no more RAM than before (a paged-out block is freed either way), and the Pico and Pico W, which have no `tabs`, page nothing. A block that would not shrink by a quarter, or that changes while it is being compressed, is written as it was.",
+          "`pkg install <name>` works on a board whose package list is older than the package: when the name is not in the list, it fetches the latest list once and installs. It used to say \"No package called ...\" until `pkg update` had been run.",
+          "A firmware update brings its package list with it. The list a firmware writes on a first boot is now replaced by the next firmware's, as long as `pkg update` has not fetched one since. Before, the first one stayed until `pkg update`.",
+          "The ESP32-S3 ships the package list too, as the Pico 2 and Pico 2 W do, so `pkg search` answers before the board has been online."
+        ],
+        "fixed": [
+          "A package that could not load because the loader itself found no room said \"out of memory\" followed by a few junk characters; it now says what had no room.",
+          "A task a package starts now fails to start, visibly, when there is no memory for its sandbox. The sandbox used to be the new task's first act, so `fw_task_spawn` returned a task number for a task that then refused to run: the package's own \"could not start\" path never ran, a busy flag it had set stayed set until a reboot (Nova D1's LAN, Wi-Fi, BLE, sub-GHz and USB apps all set one), and `novad1 start` printed \"Running as task 13\" right under the refusal. The sandbox is now taken before the task exists, and a spawn that cannot have one returns -1. Seen on a Pico 2 W running Nova D1 beside the tailnet node: the LAN scan was refused while memory was short and started normally once it was not, where before it stayed stuck."
+        ],
+        "security": [],
+        "changed": [
+          "A release is built with the package list the repository publishes at that moment: `tools/release.py cut` fetches the package repository first, and refuses to publish an image whose shipped list is older."
+        ],
+        "issues": [
+          "Over SSH, under the soak's constant load (a login every few minutes for eight hours), 5 of 310 logins to the ESP32-S3 were reset (\"connection reset by peer\"), and 16 of 256 to the Pico W failed: 7 refused with \"The device cannot start another session right now\" and 9 reset. The Pico 2 W running Nova D1 and the tailnet node failed a larger share. No board reset or hung, and the next login worked. The cause is not found; `log` now names the reason for a refusal, but its ring is short, so read it soon after one.",
+          "On the ESP32-S3, only WebAssembly packages install, and the repository has two so far (`hello` and `hello-rs`); htop, calc, browse, tailnet and the other native packages are built for the Picos' ARM processors. `pkg install` refuses them before downloading anything.",
+          "The ESP32-S3 has no Bluetooth yet (no link to RPC Studio over Bluetooth, no Web Bluetooth), no microSD, no USB drive or keyboard, no network bridge, no CPU clock control (`pulse`) and no `power`; each command says it is not on the ESP32 yet. The S3 has no Bluetooth Classic at all.",
+          "On the ESP32-S3 every OS task runs on one core, taking turns as they do on a Pico, and a task that never gives up the core is ended by the watchdog restarting the board (after 16 s). `ps` and `top` show no stack use for its tasks.",
+          "On the ESP32-S3, `features add` and `features remove` list what each feature costs but do not switch images; one standard image is published.",
+          "On the ESP32-S3, an HTTPS download now and then stops partway (\"nothing arrived within the read timeout\"), most often the first one after a restart while SSH logins are starting; the next one works.",
+          "After a computer resets the ESP32-S3 (esptool, `rpc flash`), the first time its own USB port is opened can show the end of the boot banner typed in at the login prompt, where it reads as a user name that does not exist. Enter again gives a clean prompt.",
+          "RPCortex Studio 1.8.0 and earlier leave an ESP32-S3 flashed over its own USB port waiting in its download mode; press its reset button or plug it in again. Later versions restart it.",
+          "The rpc.novalabs.app Get page and browser flasher do not flash an ESP32-S3 yet; use RPCortex Studio or esptool.",
+          "A pipe passes at most 16 KB of a command's output from one command to the next on the Pico 2 and Pico 2 W, and from 2 KB to about 7 KB on the Pico and Pico W, depending on free memory, and says \"Output truncated at N bytes.\" The commands of a pipeline run one after another and each reader (`cat`, `grep`, `wc`, `head`, `tail`, `sort`, `uniq`) takes its whole input in memory; passing a stream would mean running the stages side by side, which is for v2.1. A redirect to a file is not limited, `wc`, `grep` and `tail` of a named file read any length, and `cp` copies a file of any size.",
+          "On a Pico W with an SSH session open, 28 KB of memory is left in one piece, and a package larger than that which runs from memory does not load beside it (the message names what holds the rest); `selftest` is one. The Pico W image without Bluetooth (`pico_w-nobt`, 14 KB more memory) leaves 47 KB in one piece with a session open. For v2.1: Bluetooth's memory reserved only while Bluetooth is on.",
+          "On the Pico and Pico W, `help <command>` has no longer description, examples or related commands. Packed apart from the rest of help and read one page at a time they would take 4 KB of the 9 KB the Pico W has left in its firmware slot (the Pico: 11 KB to 7 KB), which is the room every later fix for those boards has to come from. For v2.1, out of the slot. Topics, search, typo correction and every command's forms are on all four boards.",
+          "WebAssembly apps do not run on a Pico W: the runtime is 75 KB of code, loaded into memory while an app runs, and a Pico W has 50 to 55 KB free; the RP2040 has no flash slot to run it from where it is. They run on the Pico, Pico 2 and Pico 2 W, through RPC Studio as well as at the console.",
+          "Swap.Auto pages out only what nothing points into: on these boards, the background tabs of `tabs` and an idle full-screen app's last frame. Without a memory-management unit, stacks, package code and network buffers are used at fixed addresses and cannot be moved out and back, so swap does not stretch memory without limit: on a Pico 2 W with three `tabs` at 132x40, `tailnet` in one and `htop` in another, htop gets its sandbox but not its 12 KB screen.",
+          "In `tabs`, most terminals (xterm, GNOME Terminal, Konsole, PuTTY) keep Shift+PgUp and Shift+PgDn for their own scrollback and never send them, most desktops take Ctrl+Alt+F1..F12 before a terminal sees them, and with the mouse on (`Tabs.Mouse`) selecting text needs Shift held, as in any program that reads the mouse. The board never receives those keys; the wheel, Ctrl+B [ and Ctrl+B with a number do the same things.",
+          "A crash report and the boot banner are printed straight to the console, under `tabs` rather than through it: they must not depend on the part of the system that may have failed. Ctrl+B r redraws.",
+          "Run on the computer only so far: a power cut during an RP2040 update's final copy, and during a rollback's erase on the Pico 2 and Pico 2 W; the automatic recovery putting back a same-build switch (`update rollback --now` has been tried, on a Pico 2).",
+          "Moved to v2.1: the display and `oled` on a real panel (with Nova D1); `tailnet`'s MagicDNS, exit nodes, subnet routes, IPv6, Tailscale SSH, Tailnet Lock and WireGuard cookies, and a Pico W built `--with tunnel`; native packages on the ESP32-S3.",
+          "On the ESP32-S3 an HTTPS handshake still runs in one piece in the network's own thread, holding the network's lock, so any task that uses the network waits for it to finish.",
+          "On a Pico 2 W, Nova D1 needs 68 KB in one piece to load. Started after `tailnet` by hand, it can fail with 140 KB free; at a restart its service starts first and both run, with about 47 KB free and 19 to 35 KB of it in one piece: enough for the shell (`wget` over HTTPS works), not always for a third package that starts a task or makes its own HTTPS requests (the `selftest` package could not), and not always for `update check`, which can fail for want of memory there (`novad1 stop` and it works). Under load, an SSH login can be refused with \"cannot start another session\"; `log` says why. To update Nova D1 by hand: `sudo tailnet down`, install and start it, then `sudo tailnet up`. For v2.1, where Nova D1 takes the node in."
+        ]
+      },
+      "assets": [
+        {
+          "board": "pico2_w",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.1134-rc2-pico2_w.bin",
+          "size": 1029812,
+          "sha256": "e644c043320092aed1019d2b448247be97009ad2d186804dd2249105cf51ac7d",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.1134-rc2/rpcortex-v2.0.1134-rc2-pico2_w.bin"
+        },
+        {
+          "board": "pico2_w",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.1134-rc2-pico2_w.uf2",
+          "size": 2084352,
+          "sha256": "b3991aee8b29b4a82e97c4a683870a7715eda536a2c024284944c9102a9541d4",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.1134-rc2/rpcortex-v2.0.1134-rc2-pico2_w.uf2"
+        },
+        {
+          "board": "pico_w",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.1134-rc2-pico_w.bin",
+          "size": 840900,
+          "sha256": "aa7013b24bcfa8db383675c045c1c0a3805f2feb842234b657f5fbf5c0b05cea",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.1134-rc2/rpcortex-v2.0.1134-rc2-pico_w.bin"
+        },
+        {
+          "board": "pico_w",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.1134-rc2-pico_w.uf2",
+          "size": 1681920,
+          "sha256": "8e53d47b44c21c9df655d235f294ecdbdeec24217d49225ce3bf0f909243d668",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.1134-rc2/rpcortex-v2.0.1134-rc2-pico_w.uf2"
+        },
+        {
+          "board": "pico2",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.1134-rc2-pico2.bin",
+          "size": 504664,
+          "sha256": "0e4cc2d9aff83760ced01d5b6643611b3aa5b483357aca62c42b64b2cb0c9e20",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.1134-rc2/rpcortex-v2.0.1134-rc2-pico2.bin"
+        },
+        {
+          "board": "pico2",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.1134-rc2-pico2.uf2",
+          "size": 1034240,
+          "sha256": "23c0db2590e60f2e0f2db85a38b04bf5e172f5b15c5d1da8343770ea6dbaa729",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.1134-rc2/rpcortex-v2.0.1134-rc2-pico2.uf2"
+        },
+        {
+          "board": "pico",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.1134-rc2-pico.bin",
+          "size": 380240,
+          "sha256": "8c7c91f2c89fbe704fbfa924cb5f3e19ec263636a8612836d5a1e63002457e24",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.1134-rc2/rpcortex-v2.0.1134-rc2-pico.bin"
+        },
+        {
+          "board": "pico",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.1134-rc2-pico.uf2",
+          "size": 760832,
+          "sha256": "b05b178ab0692cbfa4fe32086b49616a5d03acfc12b01aa126fc5ffce492db18",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.1134-rc2/rpcortex-v2.0.1134-rc2-pico.uf2"
+        },
+        {
+          "board": "esp32s3",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.1134-rc2-esp32s3.bin",
+          "size": 1538848,
+          "sha256": "e1580b2e33286b8b660a6d71ea2acb5ff42753314258ac40cec39d0f01295e22",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.1134-rc2/rpcortex-v2.0.1134-rc2-esp32s3.bin"
+        },
+        {
+          "board": "esp32s3",
+          "kind": "factory",
+          "file": "rpcortex-v2.0.1134-rc2-esp32s3.factory.bin",
+          "size": 1604384,
+          "sha256": "8456c76a7ddf9aff013ef1dc05cd05f5abb6cd66291598fc0a467bc026161803",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.1134-rc2/rpcortex-v2.0.1134-rc2-esp32s3.factory.bin"
+        },
+        {
+          "board": "pico2_w",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.1134-rc2-pico2_w-nobt.bin",
+          "size": 891036,
+          "sha256": "ce341bfe3cd9f75232b0a4e18016d2f6e23c80161aaa5c0e0057ce4d94f2f412",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.1134-rc2/rpcortex-v2.0.1134-rc2-pico2_w-nobt.bin",
+          "variant": "nobt"
+        },
+        {
+          "board": "pico2_w",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.1134-rc2-pico2_w-nobt.uf2",
+          "size": 1806848,
+          "sha256": "391b6956a5fa7fa4361afb9795a8e11b92e544d5489d1e180280ca05c5d5bc0e",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.1134-rc2/rpcortex-v2.0.1134-rc2-pico2_w-nobt.uf2",
+          "variant": "nobt"
+        },
+        {
+          "board": "pico2_w",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.1134-rc2-pico2_w-nobta-drv.bin",
+          "size": 1001668,
+          "sha256": "a30951852a7198993b6437203d20220c86ba32cdace90a694b56cb8f7d037565",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.1134-rc2/rpcortex-v2.0.1134-rc2-pico2_w-nobta-drv.bin",
+          "variant": "nobta-drv"
+        },
+        {
+          "board": "pico2_w",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.1134-rc2-pico2_w-nobta-drv.uf2",
+          "size": 2028032,
+          "sha256": "870d8d2799b5c3fc037e26f9d02b07ce9897387ea31e9b625411803a81fd0f5f",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.1134-rc2/rpcortex-v2.0.1134-rc2-pico2_w-nobta-drv.uf2",
+          "variant": "nobta-drv"
+        },
+        {
+          "board": "pico2_w",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.1134-rc2-pico2_w-nobtc.bin",
+          "size": 978664,
+          "sha256": "ae61618fe677e3655589c0657a2e9ddc098a4cc92fcec1697ebbe29f2ce7a959",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.1134-rc2/rpcortex-v2.0.1134-rc2-pico2_w-nobtc.bin",
+          "variant": "nobtc"
+        },
+        {
+          "board": "pico2_w",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.1134-rc2-pico2_w-nobtc.uf2",
+          "size": 1981952,
+          "sha256": "b1c00aa993555735a2df3753d3ea39eeddeebc6af360387ef66ca236d41aef44",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.1134-rc2/rpcortex-v2.0.1134-rc2-pico2_w-nobtc.uf2",
+          "variant": "nobtc"
+        },
+        {
+          "board": "pico_w",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.1134-rc2-pico_w-btc-nosd.bin",
+          "size": 842192,
+          "sha256": "72d0bfe90387cf5861ab7584e9f3da985051055e489ecb6931bbac5c56ae7d71",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.1134-rc2/rpcortex-v2.0.1134-rc2-pico_w-btc-nosd.bin",
+          "variant": "btc-nosd"
+        },
+        {
+          "board": "pico_w",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.1134-rc2-pico_w-btc-nosd.uf2",
+          "size": 1684480,
+          "sha256": "e3cbcb649e24ba848251dd63611e7b561c555ff558079edd431f804782b8a747",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.1134-rc2/rpcortex-v2.0.1134-rc2-pico_w-btc-nosd.uf2",
+          "variant": "btc-nosd"
+        },
+        {
+          "board": "pico_w",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.1134-rc2-pico_w-nobt.bin",
+          "size": 751352,
+          "sha256": "07ff6934cb2795beed99d4db5c2a537d4cbceea0264a3765ab6e6e968a639ea4",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.1134-rc2/rpcortex-v2.0.1134-rc2-pico_w-nobt.bin",
+          "variant": "nobt"
+        },
+        {
+          "board": "pico_w",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.1134-rc2-pico_w-nobt.uf2",
+          "size": 1502720,
+          "sha256": "13d3a116c2894ddbfad250febd405608972993448cf0118bc205fce4cf1c66e0",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.1134-rc2/rpcortex-v2.0.1134-rc2-pico_w-nobt.uf2",
+          "variant": "nobt"
+        },
+        {
+          "board": "pico2",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.1134-rc2-pico2-noperiph-drv.bin",
+          "size": 497968,
+          "sha256": "5ce27be9a9fe51c586cedaf36ba7d9d1c6de53b57754a046d9aa3fdb1dfcfcb9",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.1134-rc2/rpcortex-v2.0.1134-rc2-pico2-noperiph-drv.bin",
+          "variant": "noperiph-drv"
+        },
+        {
+          "board": "pico2",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.1134-rc2-pico2-noperiph-drv.uf2",
+          "size": 1020928,
+          "sha256": "5eb7b9417c864f90785672f4eaa402a8a439aa99168f5db7568b73522fdf3cde",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.1134-rc2/rpcortex-v2.0.1134-rc2-pico2-noperiph-drv.uf2",
+          "variant": "noperiph-drv"
+        },
+        {
+          "board": "pico",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.1134-rc2-pico-nosd-drv.bin",
+          "size": 374760,
+          "sha256": "c11cc86094a7c7ab7463ee5b6138160d4fd161c8b4a7655a8fc0bf298e95a838",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.1134-rc2/rpcortex-v2.0.1134-rc2-pico-nosd-drv.bin",
+          "variant": "nosd-drv"
+        },
+        {
+          "board": "pico",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.1134-rc2-pico-nosd-drv.uf2",
+          "size": 749568,
+          "sha256": "29bef4d3f98ea8425174ff411fbb5967c2182c824130fb47011c228a2de1d571",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.1134-rc2/rpcortex-v2.0.1134-rc2-pico-nosd-drv.uf2",
+          "variant": "nosd-drv"
+        }
+      ],
+      "url": "https://github.com/dash1101/RPCortex/releases/tag/v2.0.1134-rc2",
+      "previous": "v2.0.1104-rc"
+    },
+    {
       "tag": "v2.0.1104-rc",
       "display": "v2.0.1104-rc",
       "version": "2.0",

@@ -5,33 +5,43 @@
   "packages": [
     {
       "name": "pico2_w",
-      "ver": "2.0.1104",
-      "desc": "RPCortex v2.0.1104-rc Vela II for pico2_w",
+      "ver": "2.0.1134",
+      "desc": "RPCortex v2.0.1134-rc2 Vela II for pico2_w",
       "author": "dash1101",
       "arch": "armv8m",
-      "size": 1023956,
-      "sha256": "4c638624734d3747f9c19968aee47c08c4ea4354679c8416cd2846f56b797feb",
+      "size": 1029812,
+      "sha256": "e644c043320092aed1019d2b448247be97009ad2d186804dd2249105cf51ac7d",
       "url": "https://raw.githubusercontent.com/dash1101/RPCortex/main/releases/rpcortex-v2-pico2_w.bin"
     },
     {
       "name": "pico2_w-nobt",
-      "ver": "2.0.1104",
-      "desc": "RPCortex v2.0.1104-rc Vela II for pico2_w (nobt)",
+      "ver": "2.0.1134",
+      "desc": "RPCortex v2.0.1134-rc2 Vela II for pico2_w (nobt)",
       "author": "dash1101",
       "arch": "armv8m",
-      "size": 885180,
-      "sha256": "ebe70355c4ed30f4f4d54e9e49911caa63335f9d61dc3c26f70e9293d8127e10",
+      "size": 891036,
+      "sha256": "ce341bfe3cd9f75232b0a4e18016d2f6e23c80161aaa5c0e0057ce4d94f2f412",
       "url": "https://raw.githubusercontent.com/dash1101/RPCortex/main/releases/rpcortex-v2-pico2_w-nobt.bin"
     },
     {
       "name": "pico2_w-nobta-drv",
-      "ver": "2.0.1104",
-      "desc": "RPCortex v2.0.1104-rc Vela II for pico2_w (nobta-drv)",
+      "ver": "2.0.1134",
+      "desc": "RPCortex v2.0.1134-rc2 Vela II for pico2_w (nobta-drv)",
       "author": "dash1101",
       "arch": "armv8m",
-      "size": 995812,
-      "sha256": "255bd67279921d730bfba716ec0c2697a8260a5caade529dd50ba1bb21c90d22",
+      "size": 1001668,
+      "sha256": "a30951852a7198993b6437203d20220c86ba32cdace90a694b56cb8f7d037565",
       "url": "https://raw.githubusercontent.com/dash1101/RPCortex/main/releases/rpcortex-v2-pico2_w-nobta-drv.bin"
+    },
+    {
+      "name": "pico2_w-nobtc",
+      "ver": "2.0.1134",
+      "desc": "RPCortex v2.0.1134-rc2 Vela II for pico2_w (nobtc)",
+      "author": "dash1101",
+      "arch": "armv8m",
+      "size": 978664,
+      "sha256": "ae61618fe677e3655589c0657a2e9ddc098a4cc92fcec1697ebbe29f2ce7a959",
+      "url": "https://raw.githubusercontent.com/dash1101/RPCortex/main/releases/rpcortex-v2-pico2_w-nobtc.bin"
     }
   ]
 }

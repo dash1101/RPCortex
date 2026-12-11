@@ -1,0 +1,37 @@
+{
+  "name": "RPCortex 2.0.1134 system packages (armv6m)",
+  "format": 2,
+  "maintainer": "dash1101",
+  "packages": [
+    {
+      "name": "top",
+      "ver": "2.0.1134",
+      "kind": "system",
+      "arch": "armv6m",
+      "author": "dash1101",
+      "size": 5428,
+      "sha256": "b184733767e9d8c51815bd2a3e9935468c3bbc5149071621fb50f2372aceec85",
+      "url": "https://raw.githubusercontent.com/dash1101/RPCortex/main/releases/sys/2.0.1134/armv6m/top.app"
+    },
+    {
+      "name": "fetch",
+      "ver": "2.0.1134",
+      "kind": "system",
+      "arch": "armv6m",
+      "author": "dash1101",
+      "size": 7204,
+      "sha256": "96287882d7aa37bd2acbaa2559c8db4093bcd9767ec1d764e18e5c817aa5146c",
+      "url": "https://raw.githubusercontent.com/dash1101/RPCortex/main/releases/sys/2.0.1134/armv6m/fetch.app"
+    },
+    {
+      "name": "settings",
+      "ver": "2.0.1134",
+      "kind": "system",
+      "arch": "armv6m",
+      "author": "dash1101",
+      "size": 6656,
+      "sha256": "532f9d052386a3db358a42679d73d743ddc1f70333b4ca39bad9d2efedc935e2",
+      "url": "https://raw.githubusercontent.com/dash1101/RPCortex/main/releases/sys/2.0.1134/armv6m/settings.app"
+    }
+  ]
+}
