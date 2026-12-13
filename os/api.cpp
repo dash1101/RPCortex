@@ -2415,6 +2415,19 @@ static const ApiSymbol kSymbols[] = {
     SYM(fw_sys_info),
     SYM(fw_pkg_loaded),
     SYM(fw_key_get),
+    // 1.38: Bluetooth audio (shell/btaudio.h) and the message bus (core/bus.h)
+    SYM(fw_bta_scan),
+    SYM(fw_bta_connect),
+    SYM(fw_bta_disconnect),
+    SYM(fw_bta_play),
+    SYM(fw_bta_pause),
+    SYM(fw_bta_volume),
+    SYM(fw_bta_status),
+    SYM(fw_bus_sub),
+    SYM(fw_bus_unsub),
+    SYM(fw_bus_pub),
+    SYM(fw_bus_recv),
+    SYM(fw_dns_local_set),
 };
 static const uint32_t kSymbolCount = sizeof(kSymbols) / sizeof(kSymbols[0]);
 
@@ -2530,6 +2543,108 @@ extern "C" int fw_pkg_loaded(FwPkgInfo *out, int max) {
 extern "C" int fw_key_get(void) {
     task_alive();
     return intr_getkey();
+}
+
+// --- Bluetooth audio and the message bus (API 1.38) ------------------------------------
+//
+// The audio calls are shell/btaudio.cpp's functions behind pointer checks. The bus is
+// core/bus.cpp, which locks nothing: one lock here around each call (the copies are
+// 64 bytes), and a receive that waits does so outside it.
+
+#include "btaudio.h"
+#include "bus.h"
+#include "lock.h"
+
+extern "C" int fw_bta_scan(FwBtaDevice *out, unsigned max, unsigned seconds) {
+    task_alive();
+    if (!out || max == 0 || max > 24 || !ok_w(out, max * sizeof(FwBtaDevice))) return -2;
+    static_assert(sizeof(FwBtaDevice) == sizeof(BtClassicFound), "the package's device record is the firmware's");
+    return bta_scan((BtClassicFound *)out, max, seconds);
+}
+extern "C" int fw_bta_connect(const uint8_t addr[6]) {
+    task_alive();
+    if (!ok_r(addr, 6)) return -2;
+    return bta_connect(addr);
+}
+extern "C" int fw_bta_disconnect(void) { task_alive(); return bta_disconnect(); }
+extern "C" int fw_bta_play(const char *path) {
+    task_alive();
+    if (!ok_s(path)) return -2;
+    return bta_play(path);
+}
+extern "C" int fw_bta_pause(void) { task_alive(); return bta_pause(); }
+extern "C" int fw_bta_volume(int percent) { task_alive(); return bta_volume(percent); }
+extern "C" int fw_bta_status(FwBtaStatus *out, unsigned size) {
+    task_alive();
+    if (!out || size == 0 || !ok_w(out, size)) return -2;
+    static_assert(sizeof(FwBtaStatus) == sizeof(BtaStatus), "the package's status record is the firmware's");
+    BtaStatus st;
+    int rc = bta_status(&st);
+    memcpy(out, &st, size < sizeof(st) ? size : sizeof(st));
+    return rc;
+}
+
+static RpcLock g_bus_lock;
+
+// A subscription belongs to the package that made it: the image its command runs from.
+static const void *bus_owner(void) { return apps_running_image(); }
+
+// A package that unloads takes its subscriptions, and the names it answered for, with it
+// (shell/apps.cpp).
+void net_pkg_names_drop(const void *owner);          // netpkg.cpp
+void api_bus_drop_owner(const void *owner) {
+    {
+        LockGuard g(&g_bus_lock);
+        bus_drop_owner(owner);
+    }
+    net_pkg_names_drop(owner);
+}
+
+// Names a package answers for (MagicDNS): the resolver looks here before a DNS server.
+#include "localdns.h"
+int net_pkg_names_set(const void *owner, const LdnsEntry *e, unsigned n);   // netpkg.cpp
+extern "C" int fw_dns_local_set(const FwDnsName *names, unsigned n) {
+    task_alive();
+    static_assert(sizeof(FwDnsName) == sizeof(LdnsEntry) && FW_DNS_NAME_MAX == LDNS_NAME_MAX,
+                  "the package's record is the firmware's");
+    if (n > FW_DNS_LOCAL_MAX || (n && !ok_r(names, n * sizeof(FwDnsName))) || !bus_owner()) return -1;
+    return net_pkg_names_set(bus_owner(), (const LdnsEntry *)names, n);
+}
+
+
+extern "C" int fw_bus_sub(const char *pattern) {
+    task_alive();
+    if (!ok_s(pattern) || !bus_owner()) return BUS_E_ARG;
+    LockGuard g(&g_bus_lock);
+    return bus_sub(bus_owner(), pattern);
+}
+extern "C" int fw_bus_unsub(int id) {
+    task_alive();
+    if (!bus_owner()) return BUS_E_ARG;
+    LockGuard g(&g_bus_lock);
+    return bus_unsub(bus_owner(), id);
+}
+extern "C" int fw_bus_pub(const char *topic, const void *data, unsigned len) {
+    task_alive();
+    if (!ok_s(topic) || len > BUS_MSG_MAX || (len && !ok_r(data, len))) return BUS_E_ARG;
+    LockGuard g(&g_bus_lock);
+    return bus_pub(topic, data, len);
+}
+extern "C" int fw_bus_recv(int id, char *topic, void *buf, unsigned cap, uint32_t timeout_ms) {
+    task_alive();
+    const void *owner = bus_owner();
+    if (!owner || (topic && !ok_w(topic, BUS_TOPIC_MAX + 1)) || (cap && !ok_w(buf, cap))) return BUS_E_ARG;
+    uint32_t start = task_now_ms();
+    for (;;) {
+        {
+            LockGuard g(&g_bus_lock);
+            int n = bus_poll(owner, id, topic, buf, cap);
+            if (n != BUS_E_NONE) return n;
+        }
+        if (timeout_ms == 0 || task_now_ms() - start >= timeout_ms) return BUS_E_NONE;
+        task_sleep_ms(5);
+        task_alive();
+    }
 }
 
 #include "tui.h"

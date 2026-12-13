@@ -13,6 +13,8 @@ Summary:
 ### New
 
 - Packages can take the place of others: an index entry may say `replaces` (a renamed or merged package), and `pkg upgrade` installs it on a board that has any of them, then removes those. The old ones stay until the new one is in.
+- Package API 1.38: **Bluetooth audio** for packages (`fw_bta_*`: find a speaker, connect, play a WAV to it, pause, volume, status), the code the `btaudio` command runs, which now also has `btaudio disconnect`; and a **message bus** (`fw_bus_*`) so packages can send each other small messages on named topics without knowing of each other. Not yet tried with a speaker.
+- **MagicDNS** in the tailnet package: when the tailnet has it on, every machine on it answers to its name (`ssh pi`, `ping laptop.tailnet.example`), from the device's own commands and from packages. The firmware side is `fw_dns_local_set` (API 1.38): a package hands over names, the resolver looks there before asking a DNS server.
 - `tools/pkgbuild.py` prints how much RAM each build takes while it runs (data, bss, stack, heap) and warns when a target goes over what it is advised to stay under.
 
 ### Improved

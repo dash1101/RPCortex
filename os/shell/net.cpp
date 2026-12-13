@@ -1672,6 +1672,7 @@ static bool dns_wait(volatile bool &flag, uint32_t ms) {
 // Why it failed goes in *why (HttpDnsWhy) and, apart from a busy table, in the
 // log: a lookup that fails is otherwise silent, and an HTTPS request that could
 // not resolve its host was reported as a failed TLS handshake.
+bool net_local_name(const char *host, uint32_t *ip_host_order);   // netpkg.cpp
 bool net_resolve_why(const char *host, ip_addr_t *out, int *why) {
     int dummy;
     if (!why) why = &dummy;
@@ -1680,6 +1681,16 @@ bool net_resolve_why(const char *host, ip_addr_t *out, int *why) {
     // Already a dotted quad: no lookup, no record. Answered before ownership is
     // taken, because nothing here touches the radio.
     if (ip4addr_aton(host, ip_2_ip4(out))) { IP_SET_TYPE(out, IPADDR_TYPE_V4); return true; }
+    // A name a package answers for (MagicDNS: the tailnet package's peers). No lookup
+    // goes out, and nothing here touches the radio.
+    {
+        uint32_t local;
+        if (net_local_name(host, &local)) {
+            ip4_addr_set_u32(ip_2_ip4(out), lwip_htonl(local));
+            IP_SET_TYPE(out, IPADDR_TYPE_V4);
+            return true;
+        }
+    }
 
     // The network is held to start the lookup and to collect the answer, NOT
     // across the wait between (up to six seconds). Held across it, nothing

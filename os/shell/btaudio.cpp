@@ -42,6 +42,7 @@
 #include "storage.h"
 #include "loader.h"
 #include "scanint.h"
+#include "btaudio.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -86,6 +87,7 @@ static void     *g_file;
 static uint32_t g_pos;              // bytes of audio sent so far
 static uint32_t g_underruns;
 static uint32_t g_volume = 80;
+static WavResult g_wav_error = WAV_OK;     // why the last file could not be played
 
 static uint8_t g_sdp_a2dp[150];
 // What this device tells a speaker it can send.
@@ -302,6 +304,116 @@ static bool parse_addr(const char *s, bd_addr_t out) {
     return true;
 }
 
+// --- the calls, for the command and for packages -----------------------------
+//
+// The command below prints; these return. DEVICE-UNCONFIRMED like the rest of this
+// file: the logic is the command's, moved, and no speaker has been connected to it.
+
+int bta_scan(BtClassicFound *out, unsigned max, unsigned seconds) {
+    if (!out || !max) return BTA_E_ARG;
+    if (seconds < 1) seconds = 1;
+    if (seconds > 30) seconds = 30;
+    int n = bt_classic_collect(out, max, seconds);
+    return n < 0 ? BTA_E_FAIL : n;
+}
+
+int bta_connect(const uint8_t addr[6]) {
+    if (!addr) return BTA_E_ARG;
+    if (g_connected) return BTA_E_STATE;
+    memcpy(g_target, addr, 6);
+    net_op_acquire();
+    bool ok = net_core_ok() && source_ready();
+    if (ok) ok = (a2dp_source_establish_stream(g_target, &g_a2dp_cid) == ERROR_CODE_SUCCESS);
+    net_op_release();
+    if (!ok) return BTA_E_FAIL;
+    for (int i = 0; i < 100 && !g_connected; i++) task_sleep_ms(100);
+    return g_connected ? BTA_OK : BTA_E_FAIL;
+}
+
+int bta_disconnect(void) {
+    if (!g_connected) return BTA_E_STATE;
+    g_streaming = false;
+    net_op_acquire();
+    a2dp_source_disconnect(g_a2dp_cid);
+    net_op_release();
+    for (int i = 0; i < 30 && g_connected; i++) task_sleep_ms(100);
+    return g_connected ? BTA_E_FAIL : BTA_OK;
+}
+
+int bta_play(const char *path) {
+    if (!path || !path[0]) return BTA_E_ARG;
+    if (!g_connected || g_streaming) return BTA_E_STATE;
+
+    // The header only. A WAV header is under a hundred bytes and reading the whole
+    // file to find out whether it is playable would mean reading a file that might not be.
+    uint8_t head[256];
+    AppSource src;
+    void *h = nullptr;
+    if (!storage_open_source(path, &src, &h)) return BTA_E_ARG;
+    int n = src.read(src.ctx, 0, head, sizeof(head));
+    if (n < 0) n = 0;
+    WavResult wr = wav_parse(head, (uint32_t)n, &g_wav);
+    if (wr != WAV_OK) {
+        storage_close_source(h);
+        g_wav_error = wr;
+        return BTA_E_ARG;
+    }
+
+    g_file = h;
+    g_src  = src;
+    g_pos = 0;
+    g_underruns = 0;
+    snprintf(g_track, sizeof(g_track), "%s", path);
+    pcm_ring_clear(&g_ring);
+
+    net_op_acquire();
+    a2dp_source_start_stream(g_a2dp_cid, g_seid);
+    net_op_release();
+
+    if (task_spawn("btaudio", "(kernel)", feeder_task, nullptr, TASK_STACK_DEF, AFFINITY_CORE0) < 0) {
+        storage_close_source(h);
+        g_file = nullptr;
+        return BTA_E_FAIL;
+    }
+    return BTA_OK;
+}
+
+int bta_pause(void) {
+    if (!g_streaming) return BTA_E_STATE;
+    g_streaming = false;
+    net_op_acquire();
+    a2dp_source_pause_stream(g_a2dp_cid, g_seid);
+    net_op_release();
+    return BTA_OK;
+}
+
+int bta_volume(int percent) {
+    if (percent > 100) return BTA_E_ARG;
+    if (percent >= 0) g_volume = (uint32_t)percent;
+    return (int)g_volume;
+}
+
+int bta_status(BtaStatus *out) {
+    if (!out) return BTA_E_ARG;
+    memset(out, 0, sizeof(*out));
+    out->state = g_streaming ? BTA_PLAYING : g_connected ? BTA_CONNECTED : BTA_IDLE;
+    out->volume = (uint8_t)g_volume;
+    if (g_connected) {
+        memcpy(out->addr, g_target, 6);
+        snprintf(out->peer, sizeof(out->peer), "%s", g_peer);
+    }
+    if (g_streaming) {
+        snprintf(out->track, sizeof(out->track), "%s", g_track);
+        uint32_t bps = g_wav.sample_rate * g_wav.channels * 2u;      // 16-bit samples
+        if (bps) {
+            out->position_ms = (uint32_t)((uint64_t)g_pos * 1000u / bps);
+            out->length_ms   = (uint32_t)((uint64_t)g_wav.data_bytes * 1000u / bps);
+        }
+    }
+    out->underruns = g_underruns;
+    return BTA_OK;
+}
+
 static int cmd_btaudio(int argc, char **argv) {
     const char *sub = argc > 1 ? argv[1] : "status";
 
@@ -324,19 +436,15 @@ static int cmd_btaudio(int argc, char **argv) {
 
     if (!strcmp(sub, "connect")) {
         if (argc < 3) { out_multi("Usage: btaudio connect <address>"); return 1; }
-        if (!parse_addr(argv[2], g_target)) {
+        bd_addr_t a;
+        if (!parse_addr(argv[2], a)) {
             out_err("That is not an address. 'bt scan classic' lists them.");
             return 1;
         }
-        net_op_acquire();
-        bool ok = net_core_ok() && source_ready();
-        if (ok) ok = (a2dp_source_establish_stream(g_target, &g_a2dp_cid) == ERROR_CODE_SUCCESS);
-        net_op_release();
-        if (!ok) { out_err("Could not connect."); return 1; }
-
         out_info("Connecting to %s...", argv[2]);
-        for (int i = 0; i < 100 && !g_connected; i++) task_sleep_ms(100);
-        if (!g_connected) { out_err("It did not answer."); return 1; }
+        int rc = bta_connect(a);
+        if (rc == BTA_E_STATE) { out_err("Already connected to %s.", g_peer); return 1; }
+        if (rc != BTA_OK) { out_err(g_connected ? "Could not connect." : "It did not answer."); return 1; }
         out_ok("Connected to %s.", g_peer);
         return 0;
     }
@@ -349,44 +457,10 @@ static int cmd_btaudio(int argc, char **argv) {
             return 1;
         }
         if (g_streaming) { out_err("Already playing. 'btaudio stop' first."); return 1; }
-
-        // The header only. A WAV header is under a hundred bytes and reading
-        // the whole file to find out whether it is playable would mean reading
-        // a file that might not be.
-        uint8_t head[256];
-        AppSource src;
-        void *h = nullptr;
-        if (!storage_open_source(argv[2], &src, &h)) {
-            out_err("No such file: %s", argv[2]);
-            return 1;
-        }
-        int n = src.read(src.ctx, 0, head, sizeof(head));
-        if (n < 0) n = 0;
-        WavResult wr = wav_parse(head, (uint32_t)n, &g_wav);
-        if (wr != WAV_OK) {
-            storage_close_source(h);
-            out_err("Cannot play %s: %s.", argv[2], wav_result_str(wr));
-            return 1;
-        }
-
-        g_file = h;
-        g_src  = src;
-        g_pos = 0;
-        g_underruns = 0;
-        snprintf(g_track, sizeof(g_track), "%s", argv[2]);
-        pcm_ring_clear(&g_ring);
-
-        net_op_acquire();
-        a2dp_source_start_stream(g_a2dp_cid, g_seid);
-        net_op_release();
-
-        if (task_spawn("btaudio", "(kernel)", feeder_task, nullptr,
-                       TASK_STACK_DEF, AFFINITY_CORE0) < 0) {
-            storage_close_source(h);
-            g_file = nullptr;
-            out_err("No room for the playback task.");
-            return 1;
-        }
+        int rc = bta_play(argv[2]);
+        if (rc == BTA_E_ARG && g_wav_error != WAV_OK) { out_err("Cannot play %s: %s.", argv[2], wav_result_str(g_wav_error)); g_wav_error = WAV_OK; return 1; }
+        if (rc == BTA_E_ARG) { out_err("No such file: %s", argv[2]); return 1; }
+        if (rc != BTA_OK) { out_err("No room for the playback task."); return 1; }
         out_ok("Playing %s (%u Hz, %u channel%s).", argv[2],
                (unsigned)g_wav.sample_rate, (unsigned)g_wav.channels,
                g_wav.channels == 1 ? "" : "s");
@@ -394,12 +468,16 @@ static int cmd_btaudio(int argc, char **argv) {
     }
 
     if (!strcmp(sub, "stop")) {
-        if (!g_streaming) { out_info("Nothing playing."); return 0; }
-        g_streaming = false;
-        net_op_acquire();
-        a2dp_source_pause_stream(g_a2dp_cid, g_seid);
-        net_op_release();
+        if (bta_pause() == BTA_E_STATE) { out_info("Nothing playing."); return 0; }
         out_ok("Stopped.");
+        return 0;
+    }
+
+    if (!strcmp(sub, "disconnect")) {
+        int rc = bta_disconnect();
+        if (rc == BTA_E_STATE) { out_info("Not connected."); return 0; }
+        if (rc != BTA_OK) { out_err("The speaker did not let go."); return 1; }
+        out_ok("Disconnected.");
         return 0;
     }
 
@@ -407,7 +485,7 @@ static int cmd_btaudio(int argc, char **argv) {
         if (argc < 3) { out_multi("Volume is %u%%.", (unsigned)g_volume); return 0; }
         int v = atoi(argv[2]);
         if (v < 0 || v > 100) { out_err("Volume is 0 to 100."); return 1; }
-        g_volume = (uint32_t)v;
+        bta_volume(v);
         out_ok("Volume %d%%.", v);
         return 0;
     }
@@ -424,6 +502,7 @@ static int cmd_btaudio(int argc, char **argv) {
     out_multi("  btaudio connect <address>   pair with a speaker or headphones");
     out_multi("  btaudio play <file.wav>     play a file to it");
     out_multi("  btaudio stop");
+    out_multi("  btaudio disconnect          let go of the speaker");
     out_multi("  btaudio status              what is connected and playing");
     out_multi("  btaudio volume [0-100]");
     out_multi("  btaudio name [text]         what this device calls itself");

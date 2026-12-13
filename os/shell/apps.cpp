@@ -125,7 +125,12 @@ int apps_api_minor_of(const void *image) {
 // The owner id a package's swap blocks are held under (api.cpp hands out the same).
 int apps_swap_owner(const void *image) { return (int)((uintptr_t)image & 0x7FFFFFFF); }
 
+// api.cpp's, under the same lock fw_bus_* takes, so a package's subscriptions go while
+// nobody is mid-call; this default is for builds without it (the host suites).
+__attribute__((weak)) void api_bus_drop_owner(const void *) {}
+
 static void unload_image(LoadedApp *a) {
+    api_bus_drop_owner(a->image);
     detach_forget_owner(a->image);
     swap_free_owner(apps_swap_owner(a->image));
     app_unload(a);

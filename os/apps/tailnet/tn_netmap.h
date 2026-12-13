@@ -76,6 +76,7 @@ struct TnNetmap {
     char     self_name[64];
     char     domain[48];
     bool     have_self;
+    bool     magic_dns;        // DNSConfig.Proxied: the tailnet answers for its own names
     // --- everyone else
     TnPeer   peers[TN_MAX_PEERS];
     uint32_t dropped_peers;    // did not fit
@@ -114,6 +115,15 @@ struct TnNetmap {
 #define TN_CHG_PEERS   0x2
 #define TN_CHG_DERP    0x4
 #define TN_CHG_FILTER  0x8
+#define TN_CHG_DNS     0x10
+
+// A name the node answers for (MagicDNS), and its address; the firmware's FwDnsName.
+struct TnDnsName { char name[48]; uint32_t ip; };
+// Every machine on the tailnet, this one included, by its short name ("laptop") and its
+// full one ("laptop.tailnet.example"), the base domain taken from this node's own name.
+// Nothing when MagicDNS is off (the control server did not say Proxied) or the node has
+// no name yet. At most `max` entries; returns how many.
+unsigned tnm_dns_names(const TnNetmap *m, TnDnsName *out, unsigned max);
 
 void tnm_init(TnNetmap *m);
 // Start reading one MapResponse (the bytes after its 4-byte length).

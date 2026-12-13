@@ -38,7 +38,7 @@ extern "C" {
 // 1.37 added fw_sys_info, fw_pkg_loaded and fw_key_get: what the system packages
 //      (top, fetch, settings) read that was not in the ABI before.
 #define RPC_API_MAJOR 1
-#define RPC_API_MINOR 37
+#define RPC_API_MINOR 38
 
 typedef struct {
     uint32_t magic;          // RPC_APP_MAGIC
@@ -1089,6 +1089,92 @@ int fw_tun_read(void *buf, unsigned cap, uint32_t timeout_ms);
 // A received packet into the device's IP stack. 0, or -1 (not open, malformed, no memory).
 int fw_tun_write(const void *pkt, unsigned len);
 int fw_tun_close(void);
+
+// --- Bluetooth audio (API 1.38) ------------------------------------------------------
+//
+// A media player's calls: find a speaker or headphones, connect, play a 16-bit WAV
+// from flash or the SD card to it, pause, set the volume. The same code the `btaudio`
+// command runs. Every call answers FW_BTA_UNAVAILABLE (-1) on a board whose image has no
+// Bluetooth audio (the Pico 2 W has it; see `features`), so a player says so and does not
+// guess. Other results: -2 a bad argument or a file that is not a playable WAV, -3 the
+// wrong state (not connected, already playing, nothing playing), -4 the radio or the
+// speaker refused.
+//
+// Nothing here has been tried with a speaker (DEVICE-UNCONFIRMED at API 1.38): the code
+// is the command's, moved.
+#define FW_BTA_UNAVAILABLE (-1)
+typedef struct FwBtaDevice {
+    uint8_t addr[6];
+    int8_t  rssi;
+    char    name[32];                // blank when the device did not say
+} FwBtaDevice;
+// 1 idle (Bluetooth is up, no speaker), 2 connected, 3 playing.
+typedef struct FwBtaStatus {
+    uint8_t  state;
+    uint8_t  volume;                 // 0 to 100
+    uint8_t  addr[6];                // the speaker
+    uint8_t  pad;
+    char     peer[24];               // its address as text
+    char     track[64];              // the file playing
+    uint32_t position_ms;
+    uint32_t length_ms;
+    uint32_t underruns;              // times the speaker wanted audio and the file was too slow
+} FwBtaStatus;
+// An inquiry of `seconds` (1 to 30; it takes that long): up to `max` devices in range, the
+// count.
+int fw_bta_scan(FwBtaDevice *out, unsigned max, unsigned seconds);
+// Pair with and connect to a speaker; waits up to ten seconds.
+int fw_bta_connect(const uint8_t addr[6]);
+int fw_bta_disconnect(void);
+// Start playing; returns once it has started. The file is read by the firmware.
+int fw_bta_play(const char *path);
+// Stop; the speaker stays connected.
+int fw_bta_pause(void);
+// 0 to 100 sets it; a negative value only reads it. The volume, or a negative result.
+int fw_bta_volume(int percent);
+// What is going on. Pass sizeof(FwBtaStatus). It is kept as events happen and reading it
+// never touches the radio, so a screen can draw it every frame.
+int fw_bta_status(FwBtaStatus *out, unsigned size);
+
+// --- The message bus (API 1.38) -------------------------------------------------------
+//
+// Packages that do not know of each other can still talk: one publishes small messages
+// on a topic, the others subscribe. Topics are names such as "gps/fix" (lower case, digits
+// and _ . - in segments separated by slashes, at most 24 characters); a subscription may
+// end in "/*" ("gps/*") to take everything under it. A message is up to 64 bytes and is
+// copied. Each subscription has its own queue of eight: a ninth message pushes the
+// oldest out (a subscriber sees the latest state; a publisher never waits). A package's
+// subscriptions end when it unloads.
+//
+// Results: a subscription id or a count (0 or more), or -1 a bad argument, -2 no more
+// subscriptions (twelve in all), -3 not yours, -4 no memory, -5 nothing waiting.
+#define FW_BUS_TOPIC_MAX 24
+#define FW_BUS_MSG_MAX   64
+int fw_bus_sub(const char *pattern);
+int fw_bus_unsub(int id);
+// How many subscriptions the message reached.
+int fw_bus_pub(const char *topic, const void *data, unsigned len);
+// The oldest waiting message: its length (the bytes beyond cap are cut), the topic into
+// `topic` (FW_BUS_TOPIC_MAX + 1 bytes; may be null). Waits up to timeout_ms for one; 0
+// does not wait. -5 when none came.
+int fw_bus_recv(int id, char *topic, void *buf, unsigned cap, uint32_t timeout_ms);
+
+// --- Names a package answers for (API 1.38) -------------------------------------------
+//
+// MagicDNS: the tailnet package hands over the name of every machine on the tailnet and
+// the resolver looks there before it asks a DNS server, so `ping pi`, `ssh pi` and
+// every package's name lookups find them. A name is exact and not case sensitive (give
+// the short one and the full one); letters, digits, '-', '_' and '.'. A call replaces
+// the whole list the package registered before; 0 names clears it, and the names go
+// when the package unloads. Returns how many were taken, or -1 for a bad argument or
+// no memory.
+#define FW_DNS_NAME_MAX  48
+#define FW_DNS_LOCAL_MAX 40
+typedef struct FwDnsName {
+    char     name[FW_DNS_NAME_MAX];
+    uint32_t ip;                     // host order: 100.64.0.1 is 0x64400001
+} FwDnsName;
+int fw_dns_local_set(const FwDnsName *names, unsigned n);
 
 // --- swap (API 1.35) ---------------------------------------------------------------
 //

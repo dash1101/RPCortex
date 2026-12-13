@@ -298,6 +298,28 @@ static void test_netmap() {
     ck(in_all && m.nrules == 4, "filter: an address range becomes the four prefixes that cover it");
     ck(!tnm_allows(&m, 0x64400004, 0x64400003, 6, 22) && !tnm_allows(&m, 0x6440000d, 0x64400003, 6, 22),
        "filter: and nothing either side of it");
+    // MagicDNS: nothing until the control server says Proxied; then every node by its short and full name.
+    {
+        TnDnsName dn[16];
+        tnm_init(&m);
+        feed_map(&m, kMap1, 100000);
+        ck(tnm_dns_names(&m, dn, 16) == 0 && !m.magic_dns, "dns: a map without Proxied answers no names");
+        feed_map(&m, "{\"DNSConfig\":{\"Domains\":[\"tailnet.example\"],\"Proxied\":true}}", 3);
+        ck(m.magic_dns && (m.changed & TN_CHG_DNS), "dns: Proxied turns it on and says so");
+        unsigned k = tnm_dns_names(&m, dn, 16);
+        ck(k == 6, "dns: three nodes, each by short and full name");
+        bool self_short = false, self_full = false, laptop_full = false, phone_short = false;
+        for (unsigned i = 0; i < k; i++) {
+            if (!strcmp(dn[i].name, "rpc-pico2w") && dn[i].ip == 0x64400003) self_short = true;
+            if (!strcmp(dn[i].name, "rpc-pico2w.tailnet.example") && dn[i].ip == 0x64400003) self_full = true;
+            if (!strcmp(dn[i].name, "laptop.tailnet.example") && dn[i].ip == 0x64400001) laptop_full = true;
+            if (!strcmp(dn[i].name, "phone") && dn[i].ip == 0x64400002) phone_short = true;
+        }
+        ck(self_short && self_full && laptop_full && phone_short, "dns: the right names and addresses");
+        ck(tnm_dns_names(&m, dn, 3) == 3, "dns: stops at the room it is given");
+        feed_map(&m, "{\"DNSConfig\":{\"Proxied\":false}}", 5);
+        ck(!m.magic_dns && tnm_dns_names(&m, dn, 16) == 0, "dns: Proxied false takes them away again");
+    }
     feed_map(&m, "{\"KeepAlive\":true}", 1);
     ck(m.keepalives == 1, "map: a keep-alive is counted and changes nothing");
 }

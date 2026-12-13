@@ -344,3 +344,23 @@ DEVICE-UNCONFIRMED: the package running from the flash slot (the test board's sl
 held Nova D1), an interactive login (no auth key, a login URL and a follow-up),
 the `tunnel` feature on a Pico W or an ESP32-S3 (both build), a relay in a second
 region (every peer seen shared the board's home region or went direct).
+
+## MagicDNS
+
+Tailscale's client answers for the names of every machine on the tailnet when the
+control server says the tailnet has MagicDNS (`DNSConfig.Proxied` in the map). This
+package does the same, without running a DNS server: on every map change it builds the
+list of machines, each by its short name (`laptop`) and its full one
+(`laptop.tailnet.example`, the base domain taken from this node's own name, which the
+control server sends in full), this node included, and hands it to the firmware with
+`fw_dns_local_set`. The firmware's resolver (`net_resolve`) checks that list before it
+asks a DNS server, so the device's `ping`, `ssh`, `nslookup` and every package's lookups
+find tailnet machines by name with no change of their own.
+
+What it does not do: search domains (a bare `laptop` is a registered name, not a
+completion of one), IPv6 names, split DNS to the tailnet's own resolvers, or names a
+tailnet admin adds as extra records. A name is an exact match; the list holds 40 names
+(about 20 machines); a longer tailnet's later machines are reachable by address.
+Whether the resolution holds up on a board is untested (DEVICE-UNCONFIRMED); the
+parsing and the name table are covered on the host (`tailnet_proto_test`,
+`localdns_test`).

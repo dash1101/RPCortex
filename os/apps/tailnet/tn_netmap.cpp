@@ -1,6 +1,7 @@
 // The network map (tn_netmap.h): MapResponse JSON, streamed, into tables.
 #include "tn_netmap.h"
 
+#include <stdio.h>
 #include <string.h>
 
 // --- small parsers ------------------------------------------------------------
@@ -463,6 +464,11 @@ static void on_value(TnJson *j, const char *key, TnjType t, const char *v, int l
         else if (!strcmp(key, "PacketFilter") && t == TNJ_NULL) { /* unchanged */ }
         return;
     }
+    if (d == 2 && key && !strcmp(K(j, 1), "DNSConfig") && !strcmp(key, "Proxied")) {
+        m->magic_dns = t == TNJ_TRUE;
+        m->changed |= TN_CHG_DNS;
+        return;
+    }
     if (d >= 2 && !strcmp(K(j, 1), "Node") && !j->path[1].is_array) {
         if (d == 2) self_value(m, j, key, v);
         else if (d == 3 && !strcmp(K(j, 2), "Addresses")) self_value(m, j, nullptr, v);
@@ -513,4 +519,45 @@ bool tnm_end(TnNetmap *m) {
     m->messages++;
     if (m->keepalive) m->keepalives++;
     return true;
+}
+
+// --- MagicDNS names ------------------------------------------------------------------
+
+static bool dns_add(TnDnsName *out, unsigned max, unsigned *n, const char *label, const char *suffix, uint32_t ip) {
+    if (!label[0] || !ip) return true;
+    char full[64];
+    if (suffix[0]) snprintf(full, sizeof full, "%s.%s", label, suffix);
+    else snprintf(full, sizeof full, "%s", label);
+    // The short name, then the full one (when it fits the firmware's name).
+    if (*n + 1 > max) return false;
+    memset(&out[*n], 0, sizeof out[*n]);
+    snprintf(out[*n].name, sizeof out[*n].name, "%s", label);
+    out[(*n)++].ip = ip;
+    if (suffix[0] && strlen(full) < sizeof out[0].name) {
+        if (*n + 1 > max) return false;
+        memset(&out[*n], 0, sizeof out[*n]);
+        memcpy(out[*n].name, full, strlen(full) + 1);          // fits: checked above
+        out[(*n)++].ip = ip;
+    }
+    return true;
+}
+
+unsigned tnm_dns_names(const TnNetmap *m, TnDnsName *out, unsigned max) {
+    unsigned n = 0;
+    if (!m->magic_dns || !m->have_self || !m->self_name[0]) return 0;
+    // "host.tailnet.example." : the label, and what follows its first dot without the last dot.
+    char self[24], suffix[48];
+    size_t k = 0;
+    while (m->self_name[k] && m->self_name[k] != '.' && k < sizeof self - 1) { self[k] = m->self_name[k]; k++; }
+    self[k] = 0;
+    const char *dot = strchr(m->self_name, '.');
+    snprintf(suffix, sizeof suffix, "%s", dot ? dot + 1 : "");
+    size_t sl = strlen(suffix);
+    if (sl && suffix[sl - 1] == '.') suffix[sl - 1] = 0;
+    if (!dns_add(out, max, &n, self, suffix, m->self_addr)) return n;
+    for (const TnPeer &p : m->peers) {
+        if (!p.used) continue;
+        if (!dns_add(out, max, &n, p.name, suffix, p.addr)) break;
+    }
+    return n;
 }

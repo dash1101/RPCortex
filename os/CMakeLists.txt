@@ -123,6 +123,7 @@ add_executable(rpcortex_v2
     ${OS_ROOT}/core/residency.cpp
     ${OS_ROOT}/core/pkgcache.cpp
     ${OS_ROOT}/core/pktring.cpp
+    ${OS_ROOT}/core/bus.cpp
     ${OS_ROOT}/core/sbxladder.cpp
     ${OS_ROOT}/core/clockcfg.cpp
     ${OS_ROOT}/core/secret.cpp
@@ -335,7 +336,7 @@ endif()
 # without it netpkg_off.cpp keeps the calls in the table, failing as with no
 # network. Off in the Pico W's standard image (tools/features.py says why).
 if(RPC_FEATURE_TUNNEL)
-    target_sources(rpcortex_v2 PRIVATE ${OS_ROOT}/shell/netpkg.cpp)
+    target_sources(rpcortex_v2 PRIVATE ${OS_ROOT}/shell/netpkg.cpp ${OS_ROOT}/core/localdns.cpp)
 else()
     target_sources(rpcortex_v2 PRIVATE ${OS_ROOT}/shell/netpkg_off.cpp)
 endif()

@@ -21,3 +21,9 @@ int net_pkg_tun_close(void) { return -1; }
 void netpkg_radio_down(void) {}
 void netpkg_show(void) {}
 extern "C" void netpkg_task_ended(int) {}
+
+// The names a package answers for: none in this image.
+struct LdnsEntry;
+int net_pkg_names_set(const void *, const LdnsEntry *, unsigned) { return -1; }
+bool net_local_name(const char *, uint32_t *) { return false; }
+void net_pkg_names_drop(const void *) {}

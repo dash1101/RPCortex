@@ -167,6 +167,18 @@ static void open_control(TnNode *n) {
     n->retry_at = now() + n->backoff;
 }
 
+// MagicDNS: the firmware's resolver answers for every machine on the tailnet. The whole
+// list each time (it replaces the last), and the firmware keeps it until the package
+// ends. fw_dns_local_set is new in API 1.38, so an older firmware lacks the call and
+// the package does not load there (its minos says so).
+static void publish_names(TnNode *n) {
+    static TnDnsName names[2 * (TN_MAX_PEERS + 1)];
+    static_assert(sizeof(TnDnsName) == sizeof(FwDnsName), "the package's record is the firmware's");
+    unsigned k = tnm_dns_names(&n->nm, names, sizeof names / sizeof names[0]);
+    if (k > FW_DNS_LOCAL_MAX) k = FW_DNS_LOCAL_MAX;
+    fw_dns_local_set((const FwDnsName *)names, k);
+}
+
 static void apply_map(TnNode *n) {
     uint32_t ch = n->nm.changed;
     n->nm.changed = 0;
@@ -176,6 +188,7 @@ static void apply_map(TnNode *n) {
         if (fw_tun_open(n->nm.self_addr, 10, TN_MTU) == 0) n->tun_open = true;
         else set_status(n, "could not open the tunnel interface");
     }
+    if (ch & (TN_CHG_SELF | TN_CHG_PEERS | TN_CHG_DNS)) publish_names(n);
     if (!n->eng.home && n->nm.nregions) tne_pick_home(&n->eng);
     if (n->phase != TNP_RUNNING && n->nm.have_self) n->phase = TNP_RUNNING;
 }
@@ -329,6 +342,7 @@ void tnn_run(TnNode *n) {
     tnd_close(&e->derp[1]);
     if (e->udp >= 0) fw_udp_close(e->udp);
     e->udp = -1;
+    fw_dns_local_set(nullptr, 0);
     if (n->tun_open) fw_tun_close();
     n->tun_open = false;
     n->phase = TNP_STOPPED;

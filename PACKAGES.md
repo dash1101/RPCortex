@@ -219,6 +219,7 @@ nested ones included, so a nested `url` would replace the real one there.
 - 1.35 added `fw_swap_stats`.
 - 1.36 added the display and drivers (`fw_display_*`).
 - 1.37 added `fw_sys_info`, `fw_pkg_loaded` and `fw_key_get`, for the system packages.
+- 1.38 added Bluetooth audio (`fw_bta_*`: scan, connect, play, pause, volume, status), the message bus (`fw_bus_*`: subscribe, publish, receive) and `fw_dns_local_set`, names a package answers for (MagicDNS).
 
 New calls are only ever added at the **end** of the export table. A package
 installed into a flash slot has each call's table position written into it, so
@@ -274,6 +275,9 @@ started, and `log` says why.
 | Shell | `fw_shell_run`, `fw_shell_run_detached` and `fw_shell_done`, `fw_line_read`, `fw_progress` | runs with the logged-in user's rights; never asks for a password (see below) |
 | System | `fw_time_get`/`set`, `fw_random*`, `fw_sha256`, `fw_unique_id`, `fw_board`, `fw_heap_*`, `fw_clock_hz`, `fw_cpu_percent`, `fw_task_self`, `fw_task_list` (1.29), `fw_busy_wait_us`, `fw_power_min_sleep_ms`, `fw_reboot` | |
 | Add-on hardware | `fw_gpio_watch`/`events`, `fw_nfc_*` | pin-change events; the NFC reader where the image has the add-on drivers |
+| Bluetooth audio (1.38) | `fw_bta_scan`, `fw_bta_connect`, `fw_bta_disconnect`, `fw_bta_play`, `fw_bta_pause`, `fw_bta_volume`, `fw_bta_status` | find a speaker or headphones, connect, play a 16-bit WAV to it from flash or the SD card, pause, set the volume, and read what is going on (kept as events happen, so a screen can ask every frame). The code `btaudio` runs. Every call answers -1 on an image without Bluetooth audio. Untried with a speaker. |
+| Message bus (1.38) | `fw_bus_sub`, `fw_bus_unsub`, `fw_bus_pub`, `fw_bus_recv` | small messages (64 bytes) on named topics (`gps/fix`; a subscription may end in `/*`), copied into each subscriber's queue of eight; a full queue drops its oldest, a publisher never waits, and a package's subscriptions end when it unloads |
+| Local names (1.38) | `fw_dns_local_set` | hand the firmware a list of names and addresses (the tailnet package's peers); the resolver checks it before a DNS server, so `ping`, `ssh` and every package's lookups find those machines by name. Replaces the package's last list; the names go when it unloads |
 | Status (1.37) | `fw_sys_info`, `fw_pkg_loaded`, `fw_key_get` | the version, image, user, counts of commands, accounts and recommended actions, the governor's base clock, the package cache and whether output is a terminal; the loaded packages; one key without taking the screen |
 
 The C runtime the compiler assumes is exported too: integer division, 64-bit

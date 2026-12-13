@@ -194,6 +194,7 @@
 
 #include "command.h"
 #include "imagefeatures.h"
+#include "btaudio.h"
 #include "out.h"
 #include "task.h"
 #include "registry.h"
@@ -574,12 +575,14 @@ static void print_seen(void) {
     }
 }
 
-static int bt_scan(bool classic, unsigned seconds) {
+// The scan itself. `quiet` is for a package asking through the API: it prints nothing
+// and the caller reads the result with bt_classic_collect.
+static int bt_scan_core(bool classic, unsigned seconds, bool quiet) {
 #if !RPC_HAS_BT_CLASSIC
-    if (classic) return feature_missing(FEAT_BT_CLASSIC);
+    if (classic) return quiet ? 1 : feature_missing(FEAT_BT_CLASSIC);
 #endif
     net_op_acquire();
-    if (!net_core_ok()) { net_op_release(); out_err("Not available from this core."); return 1; }
+    if (!net_core_ok()) { net_op_release(); if (!quiet) out_err("Not available from this core."); return 1; }
     if (!bt_up()) { net_op_release(); return 1; }
 
     // Scanning and advertising both drive the LE radio, and this OS keeps one
@@ -589,12 +592,12 @@ static int bt_scan(bool classic, unsigned seconds) {
     // refuses while a scan runs.
     if (g_adv_active) {
         net_op_release();
-        out_err("Advertising is on; stop it first (bt advertise stop).");
+        if (!quiet) out_err("Advertising is on; stop it first (bt advertise stop).");
         return 1;
     }
     if (g_scanning) {
         net_op_release();
-        out_err("A Bluetooth scan is already running.");
+        if (!quiet) out_err("A Bluetooth scan is already running.");
         return 1;
     }
 
@@ -618,7 +621,7 @@ static int bt_scan(bool classic, unsigned seconds) {
     uint32_t gen = net_radio_gen();
     net_op_release();
 
-    out_info("Scanning for %u seconds...", seconds);
+    if (!quiet) out_info("Scanning for %u seconds...", seconds);
     uint32_t until = task_now_ms() + seconds * 1000;
     while (task_now_ms() < until) {
         if (intr_check()) break;
@@ -636,8 +639,26 @@ static int bt_scan(bool classic, unsigned seconds) {
     }
     g_scanning = false;
     net_op_release();
-    print_seen();
+    if (!quiet) print_seen();
     return 0;
+}
+
+static int bt_scan(bool classic, unsigned seconds) { return bt_scan_core(classic, seconds, false); }
+
+// Bluetooth Classic devices in range, for a package (fw_bta_scan): an inquiry of
+// `seconds`, then up to `max` of what answered. -1 when it could not run (no Classic
+// in this image, the radio busy or down, or this is not the core that owns it).
+int bt_classic_collect(BtClassicFound *out, unsigned max, unsigned seconds) {
+    if (bt_scan_core(true, seconds, true) != 0) return -1;
+    unsigned n = 0;
+    for (uint32_t i = 0; i < g_n_seen && n < max; i++) {
+        if (!g_seen[i].classic) continue;
+        memcpy(out[n].addr, g_seen[i].addr, 6);
+        out[n].rssi = (int8_t)(g_seen[i].rssi < -128 ? -128 : g_seen[i].rssi > 127 ? 127 : g_seen[i].rssi);
+        snprintf(out[n].name, sizeof(out[n].name), "%s", g_seen[i].name);
+        n++;
+    }
+    return (int)n;
 }
 
 static int cmd_bt(int argc, char **argv) {

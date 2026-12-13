@@ -225,3 +225,15 @@ fw_display_detach
 fw_sys_info
 fw_pkg_loaded
 fw_key_get
+fw_bta_scan
+fw_bta_connect
+fw_bta_disconnect
+fw_bta_play
+fw_bta_pause
+fw_bta_volume
+fw_bta_status
+fw_bus_sub
+fw_bus_unsub
+fw_bus_pub
+fw_bus_recv
+fw_dns_local_set

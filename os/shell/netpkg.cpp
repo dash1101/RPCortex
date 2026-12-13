@@ -644,3 +644,23 @@ extern "C" void netpkg_task_ended(int slot) {
     for (auto &s : g_udp) if (s.used && s.owner == slot) udp_release(&s);
     if (tun_mine) tun_teardown(true);
 }
+
+// --- names a package answers for (API 1.38, core/localdns.h) ---------------------------
+//
+// The resolver (net.cpp) asks net_local_name before it asks a DNS server. Its own lock:
+// a lookup can come from either core while the package replaces the list.
+#include "localdns.h"
+static RpcLock g_names_lock;
+
+int net_pkg_names_set(const void *owner, const LdnsEntry *e, unsigned n) {
+    LockGuard g(&g_names_lock);
+    return ldns_replace(owner, e, n);
+}
+bool net_local_name(const char *host, uint32_t *ip_host_order) {
+    LockGuard g(&g_names_lock);
+    return ldns_lookup(host, ip_host_order);
+}
+void net_pkg_names_drop(const void *owner) {
+    LockGuard g(&g_names_lock);
+    ldns_drop_owner(owner);
+}
