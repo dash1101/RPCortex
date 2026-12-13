@@ -175,8 +175,20 @@ static bool classify(TabKeys *k, TabKeyOut *out) {
     const uint8_t *b = k->buf;
     uint32_t n = k->len;
     bool armed = k->armed;
-    k->armed = false;
     uint8_t final = b[n - 1];
+
+    // While the prefix waits, a report the terminal sends by itself is not the user
+    // changing their mind: mouse motion (mode 1003 sends one per movement) and a focus
+    // change (CSI I, CSI O). Swallow it and stay armed; a click or any key still ends it.
+    if (armed && b[1] == '[') {
+        bool quiet = n == 3 && (final == 'I' || final == 'O');
+        if (n >= 5 && b[2] == '<' && final == 'M') {
+            unsigned v[3] = {0, 0, 0};
+            if (csi_params(b + 3, n - 4, v) == 3 && (v[0] & 32) && !(v[0] & 64)) quiet = true;
+        }
+        if (quiet) { k->len = 0; return emit(out, TA_KEEP); }
+    }
+    k->armed = false;
 
     // PuTTY's Alt+arrow: ESC ESC [ C/D.
     if (n == 4 && b[1] == 0x1b && b[2] == '[' && (final == 'C' || final == 'D')) {

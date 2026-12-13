@@ -71,6 +71,8 @@ enum TabAct {
     TA_MOUSE,          // a mouse report: button, x, y (0-based), release
     TA_SIZE,           // the terminal says it is x columns by y rows
     TA_HISTORY,        // the tab's history: `arg` is one of TH_*
+    TA_KEEP,           // a report the terminal sent on its own (mouse motion, focus) while the
+                       // prefix waited: swallowed, and the prefix stays armed
 };
 
 // TA_HISTORY's arg.

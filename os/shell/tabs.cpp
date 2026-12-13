@@ -1166,7 +1166,7 @@ static void leave_now(Mux *m) {
 
 static void act(Mux *m, const TabKeyOut &k) {
     // A question on the bar takes the next key.
-    if (m->mode == MODE_HELP && k.act != TA_NONE && k.act != TA_SIZE) {
+    if (m->mode == MODE_HELP && k.act != TA_NONE && k.act != TA_SIZE && k.act != TA_KEEP) {
         m->mode = MODE_NORMAL;
         m->full = true;
         return;
@@ -1196,7 +1196,7 @@ static void act(Mux *m, const TabKeyOut &k) {
         m->bar_dirty = true;
         return;
     }
-    if (m->armed_shown && k.act != TA_PREFIX) { m->armed_shown = false; m->bar_dirty = true; }
+    if (m->armed_shown && k.act != TA_PREFIX && k.act != TA_KEEP) { m->armed_shown = false; m->bar_dirty = true; }
     if (m->view && view_key(m, k)) return;
     switch (k.act) {
         case TA_BYTES: to_tab(m, k.bytes, k.n); break;

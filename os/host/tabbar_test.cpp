@@ -192,6 +192,27 @@ int main(void) {
         ck(r.last.act == TA_NONE && r.bytes.empty(), "Ctrl+B ] is nothing now (it was the bar's scroll)");
     }
 
+    // --- the prefix waits: a report the terminal sends on its own must not cancel it ------------
+    {
+        // Ctrl+B, then the mouse moves (mode 1003 reports every motion), then c.
+        Run r = keys("\x02\033[<35;10;5Mc");
+        ck(r.nacts == 3 && r.acts[0] == TA_PREFIX && r.acts[1] == TA_KEEP && r.acts[2] == TA_NEW && r.bytes.empty(),
+           "Ctrl+B, a mouse move, c: still a new tab");
+        r = keys("\x02\033[<35;10;5M\033[<35;11;5Mn");
+        ck(r.last.act == TA_NEXT && r.bytes.empty(), "Ctrl+B, two mouse moves, n: still the next tab");
+        // Focus reports (CSI I, CSI O) when the window gains or loses the pointer.
+        r = keys("\x02\033[Oc");
+        ck(r.last.act == TA_NEW && r.bytes.empty(), "Ctrl+B, a focus-out report, c: still a new tab");
+        r = keys("\x02\033[Ic");
+        ck(r.last.act == TA_NEW && r.bytes.empty(), "Ctrl+B, a focus-in report, c: still a new tab");
+        // A click does cancel: the user moved on.
+        r = keys("\x02\033[<0;10;5Mc");
+        ck(r.bytes == "c", "Ctrl+B, a click, then c: the c is typed, the prefix was dropped");
+        // Slowly typed: the prefix never times out on its own while nothing else arrives.
+        r = keys("\x02" "c", 0x02, 5000);
+        ck(r.last.act == TA_NEW, "Ctrl+B, five seconds, c: still a new tab");
+    }
+
     // --- Alt, in both forms terminals send it ---------------------------------------------------
     {
         Run r = keys("\033" "4");
