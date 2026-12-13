@@ -352,10 +352,65 @@ static bool installed_matches(const char *name, const char *want_hex) {
     return strcmp(hex, want_hex) == 0;
 }
 
+// The names in e->replaces that are installed here, one at a time.
+static bool replaced_here(const RepoEntry *e, char *first, size_t cap) {
+    const char *p = e->replaces;
+    while (*p) {
+        const char *c = strchr(p, ',');
+        size_t n = c ? (size_t)(c - p) : strlen(p);
+        while (n && *p == ' ') { p++; n--; }
+        if (n && n < cap) {
+            char name[REPO_NAME_MAX];
+            if (n < sizeof(name)) {
+                memcpy(name, p, n); name[n] = 0;
+                char v[24];
+                if (pkg_installed_version(name, v, sizeof(v))) { snprintf(first, cap, "%s", name); return true; }
+            }
+        }
+        if (!c) break;
+        p = c + 1;
+    }
+    return false;
+}
+
+// Install `e`, which replaces something installed here, then retire what it replaces.
+// The old packages go only after the new one is in, so a failed download leaves the board
+// as it was.
+static void replace_old(UpCtx *u, const RepoEntry *e) {
+    char old[REPO_NAME_MAX];
+    if (!replaced_here(e, old, sizeof(old))) return;
+    RepoBuild b;
+    if (repo_pick_build(e, MY_ARCH, arch_runs_here(e->arch), &b)) {
+        char why[REPO_NEEDS_MAX];
+        PkgCompat pc = repo_compat(e, &b, why, sizeof(why));
+        if (pc != PKGCOMPAT_OK) {
+            char t[REPO_NEEDS_MAX + 24];
+            repo_compat_tag(pc, why, t, sizeof(t));
+            out_multi("  %s replaces %s but waits: it %s (this board: %s).", e->name, old, t, RPC_OS_BUILDVER);
+            return;
+        }
+    } else {
+        return;                                       // no build for this board: leave the old one
+    }
+    u->found++;
+    out_info("%s replaces %s", e->name, e->replaces);
+    if (pkg_fetch_install(e->name) != 0) { u->failed++; return; }
+    u->done++;
+    while (replaced_here(e, old, sizeof(old))) {
+        out_info("removing %s, now part of %s", old, e->name);
+        if (!pkg_uninstall(old)) { out_warn("could not remove %s", old); break; }
+    }
+}
+
 static bool upgrade_cb(void *ctx, const RepoEntry *e) {
     UpCtx *u = (UpCtx *)ctx;
     char have[24];
-    if (!pkg_installed_version(e->name, have, sizeof(have))) return true;   // not installed
+    if (!pkg_installed_version(e->name, have, sizeof(have))) {
+        // Not installed. But a board that has a package this one replaces is offered it:
+        // browse became comet, and ask and websearch were folded in.
+        if (e->replaces[0]) replace_old(u, e);
+        return true;
+    }
 
     bool newer = repo_version_cmp(e->ver, have) > 0;
     if (!newer) {

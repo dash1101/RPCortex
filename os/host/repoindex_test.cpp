@@ -390,6 +390,21 @@ int main(void) {
         }
     }
 
+    // --- replaces: a renamed or merged package names what it takes the place of ----------
+    {
+        const char *idx = "{\"packages\":[{\"name\":\"comet\",\"ver\":\"1.0.0\",\"url\":\"https://x/comet.app\","
+                          "\"replaces\":\"browse,ask,websearch\"},"
+                          "{\"name\":\"plain\",\"ver\":\"1.0.0\",\"url\":\"https://x/plain.app\"},"
+                          "{\"name\":\"toolong\",\"ver\":\"1.0.0\",\"url\":\"https://x/t.app\","
+                          "\"replaces\":\"aaaaaaaaaaaaaaaaaaaa,bbbbbbbbbbbbbbbbbbbb,cccccccccccccccccccc\"}]}";
+        RepoEntry e;
+        ok(repo_find(idx, (uint32_t)strlen(idx), "comet", &e) && !strcmp(e.replaces, "browse,ask,websearch"),
+           "replaces: read as written");
+        ok(repo_find(idx, (uint32_t)strlen(idx), "plain", &e) && e.replaces[0] == 0, "replaces: empty when absent");
+        ok(repo_find(idx, (uint32_t)strlen(idx), "toolong", &e) && e.replaces[0] == 0,
+           "replaces: a list that does not fit is dropped, the entry stays installable");
+    }
+
     printf("  %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }

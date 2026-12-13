@@ -70,6 +70,11 @@ struct RepoEntry {
     // Strings, for the reason above: firmware from before them skips both.
     char minos[REPO_VER_MAX];
     char needs[REPO_NEEDS_MAX];
+
+    // Packages this one takes the place of ("browse,ask,websearch"): a renamed or merged
+    // package. `pkg upgrade` installs it on a board that has any of them and removes
+    // those. A string so firmware from before it skips the key, as above.
+    char replaces[REPO_NEEDS_MAX];
 };
 
 // One build of a package, as repo_pick_build chose it.
