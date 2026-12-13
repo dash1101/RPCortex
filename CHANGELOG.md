@@ -12,9 +12,14 @@ Summary:
 
 ### New
 
+- Packages can take the place of others: an index entry may say `replaces` (a renamed or merged package), and `pkg upgrade` installs it on a board that has any of them, then removes those. The old ones stay until the new one is in.
+- `tools/pkgbuild.py` prints how much RAM each build takes while it runs (data, bss, stack, heap) and warns when a target goes over what it is advised to stay under.
+
 ### Improved
 
 ### Fixed
+
+- `tabs`: Ctrl+B no longer has to be followed fast. A mouse movement or a focus change from the terminal, arriving between Ctrl+B and the next key, used to cancel the prefix; it now waits.
 
 ### Security
 

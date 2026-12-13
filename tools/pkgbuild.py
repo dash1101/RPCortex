@@ -261,6 +261,51 @@ def text_size(path, tools):
     return total
 
 
+def footprint(path):
+    """What a package costs in RAM while it runs, from its sections and header flags:
+    {"data", "bss", "stack", "heap", "total"} in bytes. data and bss are the writable
+    sections (the GOT included). The stack is the 3 KB task stack plus the 8 KB the
+    firmware reserves under a package call, as apps.cpp sizes it. The heap is the
+    sandbox arena: 12 KB by default, RPC_APP_HEAP_KB when asked for, a token 256 bytes
+    with RPC_APP_F_NO_HEAP (and an RP2040 shares the ordinary heap, so this is what it
+    could take, not what it holds)."""
+    import struct
+    data = open(path, "rb").read()
+    shoff, = struct.unpack_from("<I", data, 0x20)
+    shentsize, shnum, shstrndx = struct.unpack_from("<HHH", data, 0x2E)
+    secs = [struct.unpack_from("<IIIIII", data, shoff + i * shentsize) for i in range(shnum)]
+    stroff = secs[shstrndx][4]
+    init = bss = 0
+    flags = 0
+    for nm, typ, fl, _a, off, size in secs:
+        name = data[stroff + nm:data.index(b"\0", stroff + nm)]
+        if name == b".rpc_app_header":
+            flags, = struct.unpack_from("<I", data, off + 44)
+        if fl & 2 and fl & 1:                                  # ALLOC and WRITE
+            if typ == 8:
+                bss += size                                    # NOBITS
+            else:
+                init += size
+    kb = (flags >> 8) & 0xFF
+    heap = 256 if flags & 4 else (kb * 1024 if kb else 12 * 1024)
+    stack = 3072 + 8192
+    return {"data": init, "bss": bss, "stack": stack, "heap": heap, "total": init + bss + stack + heap}
+
+
+# Advisory: what one package may take before it crowds the board. A Pico W has about
+# 71 KB of heap free once the network is up (measured, see AGENTS.md notes), and the OS
+# needs most of that; the RP2350 boards carve a sandbox block per call.
+FOOTPRINT_WARN = {"armv6m": 40 * 1024, "armv8m": 96 * 1024}
+
+
+def footprint_warning(target, fp):
+    limit = FOOTPRINT_WARN.get(target)
+    if limit and fp["total"] > limit:
+        return "%s: %d KB of RAM while running; over the %d KB this target is advised to stay under" % (
+            target, (fp["total"] + 1023) // 1024, limit // 1024)
+    return None
+
+
 # --- the standalone command -------------------------------------------------------------
 
 def load_settings(app_dir):
@@ -327,6 +372,12 @@ def build_app(app_dir, out_dir=None, targets=None, wasm=None, jobs=None, fat=Tru
             p = results[t]
             print("  %-7s %7d bytes  (%d of code)  %s" % (t, os.path.getsize(p), text_size(p, tools),
                                                          os.path.relpath(p)))
+            fp = footprint(p)
+            print("          RAM while running: %d bytes (data %d, bss %d, stack %d, heap %d)"
+                  % (fp["total"], fp["data"], fp["bss"], fp["stack"], fp["heap"]))
+            w = footprint_warning(t, fp)
+            if w:
+                print("          warning: " + w)
         if "wasm" in results:
             print("  %-7s %7d bytes  %s" % ("wasm", os.path.getsize(results["wasm"]),
                                            os.path.relpath(results["wasm"])))

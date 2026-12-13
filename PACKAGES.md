@@ -107,9 +107,18 @@ tools/pkgbuild.py path/to/myapp
 ```
 myapp, built in 1.0 s:
   armv6m     7676 bytes  (4054 of code)  myapp/build/armv6m/myapp.app
+          RAM while running: 23560 bytes (data 0, bss 8, stack 11264, heap 12288)
   armv8m     8376 bytes  (4542 of code)  myapp/build/armv8m/myapp.app
+          RAM while running: 23560 bytes (data 0, bss 8, stack 11264, heap 12288)
   fat       16164 bytes  myapp/build/myapp.app   <- install this one on any board
 ```
+
+The "RAM while running" line is what the package takes while a command of it runs: its
+writable data and bss, the 11 KB stack (3 KB task stack and the 8 KB the firmware keeps
+under a call), and the heap arena (12 KB, or what `RPC_APP_HEAP_KB` asks for; a token
+256 bytes with `RPC_APP_F_NO_HEAP`). The build prints a warning when a target goes over
+what it is advised to stay under (40 KB for armv6m, whose boards have the least RAM; 96 KB
+for armv8m). A warning does not fail the build.
 
 The two targets build at the same time. Each is checked the way the package
 index checks it (below) and fails the build if it reaches past the ABI. Beside
