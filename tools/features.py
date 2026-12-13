@@ -165,7 +165,7 @@ FEATURES = (
             "use) and driver scan, which finds what is on an I2C bus and suggests its driver.",
             BOARDS, aliases=("driver", "display"), default=False),
     Feature("devpkgs", "dev", "RPC_DEV_PACKAGES", "RPC_DEV_PACKAGES", "Development packages",
-            "bench, probe, stress and havoc, baked into the image so a board can be tested "
+            "rpcmark, probe, stress and havoc, baked into the image so a board can be tested "
             "before it has a network. For working on the OS; a release never has them.",
             BOARDS, default=False, aliases=("dev", "dev-packages", "devpackages")),
 )
@@ -189,9 +189,9 @@ class Module:
 # measured at 4.4 KB of the Pico 2 W's slot; as a package its table of chips is
 # also updated from the repository without a firmware release.
 MODULES = (
-    Module("scan", "pnp", "Hardware scan",
+    Module("scan", "hwkit", "Hardware scan",
            "driver scan: what is attached to an I2C bus, and which driver goes with it "
-           "(the pnp package).",
+           "(the hwkit package, which also holds gpio, i2cscan, ws2812 and dht).",
            BOARDS, requires=("drivers",), aliases=("pnp", "plugandplay")),
     # The system packages: commands of the OS kept out of the firmware's slot
     # (os/core/sysapps.cpp has the same three, with who may run each). The ESP32-S3

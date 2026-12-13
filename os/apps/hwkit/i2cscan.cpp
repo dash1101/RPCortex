@@ -6,7 +6,7 @@
 // straight through is what makes the same thing possible here.
 #include "rpc_app.h"
 
-RPC_APP_VER_FLAGS("i2cscan", "2.3", RPC_APP_F_ON_DEMAND);
+// Part of hwkit: the one package header is in hwkit.cpp.
 
 // The device table v1 carried, because an address on its own tells you almost
 // nothing. Addresses that several parts share list them together rather than
@@ -136,8 +136,6 @@ static int i2cscan_cmd(int argc, char **argv) {
     return 0;
 }
 
-extern "C" int app_main(int arg) {
-    (void)arg;
+void i2cscan_register(void) {
     rpc_register_command("i2cscan", "scan the I2C bus and name what answers", i2cscan_cmd);
-    return 0;
 }

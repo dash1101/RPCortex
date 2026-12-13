@@ -1,4 +1,4 @@
-// apps/browse/ask.cpp on the host: the JSON it reads back (thinking first, several text
+// apps/comet/ask.cpp on the host: the JSON it reads back (thinking first, several text
 // blocks, errors, refusals, escapes, nested blocks it must step over), and the requests it
 // builds (headers, no sampling fields, escaping, a conversation that stays user/assistant
 // alternating when old turns are dropped).
@@ -48,7 +48,7 @@ int fw_http_request(FwHttpRequest *r) {
 }
 }
 
-#include "../apps/ask/ask.cpp"
+#include "../apps/comet/ask.cpp"
 
 static int count(const std::string &s, const char *sub) {
     int n = 0; for (size_t p = s.find(sub); p != std::string::npos; p = s.find(sub, p + 1)) n++;

@@ -269,7 +269,7 @@ static int driver_remove(const char *name) {
 
 // --- scan --------------------------------------------------------------------------------
 //
-// The scan itself is the `pnp` package (apps/pnp, core/pnp.h has its rules), so its
+// The scan itself is the `pnp` command of the hwkit package (apps/hwkit, core/pnp.h has its rules), so its
 // table of chips is updated from the repository. This end checks the pins and
 // whether the block is already in use, which only the firmware knows.
 
@@ -302,8 +302,10 @@ static int driver_scan(int argc, char **argv) {
         out_multi("  Nothing is probed on pins nobody named (Board.I2C, \"<sda> <scl>\", names them).");
         return 1;
     }
-    if (!pkg_is_installed("pnp")) {
-        out_err("The scan is a module, the pnp package: 'sudo features add scan'.");
+    // The scan is a command of the hwkit package (it was the pnp package until v2.0-rc3;
+    // a board that still has that one scans with it).
+    if (!pkg_is_installed("hwkit") && !pkg_is_installed("pnp")) {
+        out_err("The scan is a module, the hwkit package: 'sudo features add scan'.");
         return 1;
     }
     bool shared = api_i2c_in_use(bus);

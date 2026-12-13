@@ -19,7 +19,7 @@
 
 #include <string.h>
 
-RPC_APP_VER_FLAGS("pnp", "1.0", RPC_APP_F_ON_DEMAND);
+// Part of hwkit: the one package header is in hwkit.cpp.
 
 struct Bus { unsigned n; };
 
@@ -112,8 +112,6 @@ static int pnp_cmd(int argc, char **argv) {
     return 1;
 }
 
-extern "C" int app_main(int arg) {
-    (void)arg;
+void pnp_register(void) {
     rpc_register_command("pnp", "what is on an I2C bus, and its driver ('driver scan' runs it)", pnp_cmd);
-    return 0;
 }

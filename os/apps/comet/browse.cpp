@@ -24,7 +24,7 @@
 
 // On demand: 78 KB while it runs (its code, when Nova D1 has the flash slot, and
 // the page), none the rest of the time.
-RPC_APP_VER_FLAGS("browse", "1.5", RPC_APP_F_ON_DEMAND);
+RPC_APP_VER_FLAGS("comet", "2.0", RPC_APP_F_ON_DEMAND);
 
 #define BROWSE_FILE  "/tmp/browse.html"
 #define TEXT_FILE    "/tmp/browse.txt"    // the laid-out page (page_store)
@@ -686,8 +686,17 @@ static int browse_cmd(int argc, char **argv) {
 }
 
 
+void websearch_register(void);      // websearch.cpp: search, websearch, wiki
+void ask_register(void);            // ask.cpp: ask
+
+// comet is the web from the shell: pages as text (browse, www), instant answers and
+// Wikipedia (search, wiki), and Claude (ask). It was three packages; browse, websearch
+// and ask are still the commands people type, and they all work as before.
 extern "C" int app_main(int) {
-    rpc_register_command("browse", "the web, as text", browse_cmd);
-    rpc_register_command("www", "the web, as text", browse_cmd);
+    rpc_register_command("comet", "the web, as text: comet <url or words>", browse_cmd);
+    rpc_register_command("browse", "the web, as text (as comet)", browse_cmd);
+    rpc_register_command("www", "the web, as text (as comet)", browse_cmd);
+    websearch_register();
+    ask_register();
     return 0;
 }

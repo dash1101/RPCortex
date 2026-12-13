@@ -20,7 +20,7 @@
 
 #include "rpc_app.h"
 
-RPC_APP_VER_FLAGS("bench", "1.1", RPC_APP_F_ON_DEMAND);
+RPC_APP_VER_FLAGS("rpcmark", "1.2", RPC_APP_F_ON_DEMAND);
 
 #define INT_ITER    200000
 #define MEM_BYTES     8192
@@ -153,6 +153,7 @@ static int cmd_bench(int argc, char **argv) {
 }
 
 extern "C" int app_main(int) {
-    rpc_register_command("bench", "RPCMark - compare against the v1 build", cmd_bench);
+    rpc_register_command("rpcmark", "RPCMark: the CPU benchmark, comparable with v1", cmd_bench);
+    rpc_register_command("bench", "RPCMark (as rpcmark)", cmd_bench);
     return 0;
 }

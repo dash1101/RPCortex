@@ -13,7 +13,7 @@
 // downloading a firmware update.
 #include "rpc_app.h"
 
-RPC_APP_VER_FLAGS("ws2812", "1.2", RPC_APP_F_ON_DEMAND);
+// Part of hwkit: the one package header is in hwkit.cpp.
 
 // The program. Four instructions, and all of the timing is in the delays.
 //
@@ -250,8 +250,6 @@ static int ws2812_cmd(int argc, char **argv) {
     return 1;
 }
 
-extern "C" int app_main(int arg) {
-    (void)arg;
+void ws2812_register(void) {
     rpc_register_command("ws2812", "drive addressable LEDs through PIO", ws2812_cmd);
-    return 0;
 }

@@ -1608,11 +1608,10 @@ function(rpc_add_app name)
 endfunction()
 
 rpc_add_app(calc)
-rpc_add_app(ws2812)
-rpc_add_app(dht)
+# gpio, i2cscan, ws2812, dht and the pnp scan behind `driver scan`: the small hardware
+# tools, one package (apps/hwkit).
+rpc_add_app(hwkit)
 rpc_add_app(probe)
-rpc_add_app(gpio)
-rpc_add_app(i2cscan)
 # greet is the position-independent exemplar while task #93 is proven: the
 # smallest real package, opted in so realapp_test exercises the r9/GOT path on
 # every host run. Every other package stays on the default (copy-to-RAM) path.
@@ -1627,10 +1626,8 @@ rpc_add_app(i2cscan)
 rpc_add_app(greet)
 rpc_add_app(tuidemo)
 rpc_add_app(stress)
-rpc_add_app(bench)
-rpc_add_app(websearch)
-rpc_add_app(browse)
-rpc_add_app(ask)
+rpc_add_app(rpcmark)
+rpc_add_app(comet)
 rpc_add_app(speedtest)
 rpc_add_app(havoc)
 rpc_add_app(httpd)
@@ -1654,9 +1651,6 @@ rpc_add_app(wasm GC C_SOURCES ${RPC_WAMR_SOURCES} FLAGS ${RPC_WAMR_FLAGS}
 rpc_add_app(nativebench)
 # The first display driver (PACKAGES.md, "The display"): resident, with a task.
 rpc_add_app(oled)
-# The I2C scan behind `driver scan` (core/pnp.cpp, its table of chips): a package,
-# so the table is updated from the repository rather than with the firmware.
-rpc_add_app(pnp)
 # gzip, gunzip, zcat and tar (apps/gzip): its own compressor and uzlib's inflater,
 # the static-Huffman writer and the checksums (MicroPython's lib/uzlib, 2023).
 set(RPC_GZIP_DIR ${OS_ROOT}/apps/gzip)
@@ -1773,7 +1767,7 @@ rpc_add_app(novad1 PIC)
 set(RPC_STOCK_LIST "")
 if(RPC_DEV_PACKAGES)
     target_compile_definitions(rpcortex_v2 PRIVATE RPC_DEV_PACKAGES=1)
-    list(APPEND RPC_STOCK_LIST bench stress probe havoc)
+    list(APPEND RPC_STOCK_LIST rpcmark stress probe havoc)
 endif()
 if(RPC_CONSOLE_UART)
     target_compile_definitions(rpcortex_v2 PRIVATE RPC_STOCK_SYSAPPS=1)

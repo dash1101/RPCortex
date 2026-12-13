@@ -21,7 +21,7 @@
 // against a local stand-in that answers in the Messages API's shape.
 #include "rpc_app.h"
 
-RPC_APP_VER_FLAGS("ask", "1.0", RPC_APP_F_ON_DEMAND);
+// Part of comet: the one package header is in browse.cpp.
 
 #include <stdio.h>
 #include <string.h>
@@ -399,7 +399,3 @@ void ask_register(void) {
     rpc_register_command("ask", "talk to Claude (ask key, then ask <question>)", ask_cmd);
 }
 
-extern "C" int app_main(int) {
-    ask_register();
-    return 0;
-}

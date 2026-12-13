@@ -47,22 +47,22 @@ static void hasnt(const char *needle, const char *what) {
 // is why that one is renamed by hand.
 namespace pkg_dht {
 #define app_main dht_app_main
-#include "../apps/dht/dht.cpp"
+#include "../apps/hwkit/dht.cpp"
 #undef app_main
 }
 namespace pkg_i2c {
 #define app_main i2c_app_main
-#include "../apps/i2cscan/i2cscan.cpp"
+#include "../apps/hwkit/i2cscan.cpp"
 #undef app_main
 }
 namespace pkg_gpio {
 #define app_main gpio_app_main
-#include "../apps/gpio/gpio.cpp"
+#include "../apps/hwkit/gpio.cpp"
 #undef app_main
 }
 namespace pkg_ws {
 #define app_main ws_app_main
-#include "../apps/ws2812/ws2812.cpp"
+#include "../apps/hwkit/ws2812.cpp"
 #undef app_main
 }
 

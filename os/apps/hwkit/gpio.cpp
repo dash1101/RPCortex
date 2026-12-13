@@ -7,7 +7,7 @@
 // board, including the pins the radio owns on the wireless variants.
 #include "rpc_app.h"
 
-RPC_APP_VER_FLAGS("gpio", "2.2", RPC_APP_F_ON_DEMAND);
+// Part of hwkit: the one package header is in hwkit.cpp.
 
 static bool streq(const char *a, const char *b) {
     while (*a && *a == *b) { a++; b++; }
@@ -164,8 +164,6 @@ static int gpio_cmd(int argc, char **argv) {
     return 1;
 }
 
-extern "C" int app_main(int arg) {
-    (void)arg;
+void gpio_register(void) {
     rpc_register_command("gpio", "drive and read GPIO pins", gpio_cmd);
-    return 0;
 }

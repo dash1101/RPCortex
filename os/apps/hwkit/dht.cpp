@@ -18,7 +18,7 @@
 // 40 us splits the two cleanly, and that is the whole decoder.
 #include "rpc_app.h"
 
-RPC_APP_VER_FLAGS("dht", "2.1", RPC_APP_F_ON_DEMAND);
+// Part of hwkit: the one package header is in hwkit.cpp.
 
 #define DHT_TIMEOUT_US 200      // no edge in this long means the sensor is gone
 
@@ -168,8 +168,6 @@ static int dht_cmd(int argc, char **argv) {
     return 0;
 }
 
-extern "C" int app_main(int arg) {
-    (void)arg;
+void dht_register(void) {
     rpc_register_command("dht", "read a DHT11 or DHT22 sensor", dht_cmd);
-    return 0;
 }

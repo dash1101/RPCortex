@@ -4,7 +4,7 @@
 // the browser is meant for (a results table like DuckDuckGo's text version, a
 // list of stories like Hacker News, a search form like Google's front page),
 // not copies of them.
-#include "../apps/browse/browse_page.cpp"
+#include "../apps/comet/browse_page.cpp"
 
 #include <stdio.h>
 #include <stdlib.h>
