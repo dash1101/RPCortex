@@ -28,6 +28,7 @@ enum WavResult {
     WAV_NO_FMT,
     WAV_NO_DATA,
     WAV_UNSUPPORTED,         // compressed, or a bit depth this cannot play
+    WAV_RATE,                // a sample rate the player cannot play (set by the player, not the parser)
 };
 
 // Parse `len` bytes from the start of a file. The whole header rarely exceeds a

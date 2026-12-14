@@ -167,20 +167,25 @@ static void fill_frames(uint8_t seid, int frames_wanted) {
     int      pos = 1;                       // byte 0 is the frame count
     int      made = 0;
 
+    // The encoder is joint stereo and takes two samples a frame position; a mono file
+    // is read at half that and each sample doubled into both channels below.
     unsigned samples_per_frame = (unsigned)g_sbc->num_audio_frames(&g_sbc_state);
     unsigned per_frame = samples_per_frame * g_wav.channels;
+    unsigned stereo = samples_per_frame * 2;
 
     for (int i = 0; i < frames_wanted; i++) {
         int16_t pcm[256 * 2];
-        if (per_frame > sizeof(pcm) / sizeof(pcm[0])) break;
+        if (stereo > sizeof(pcm) / sizeof(pcm[0])) break;
         if (pcm_ring_read(&g_ring, pcm, per_frame) != per_frame) {
             // Nothing ready. Sending a short packet is better than sending a
             // stale one, and the count byte below says how many are real.
             g_underruns++;
             break;
         }
+        if (g_wav.channels == 1)                     // from the back, so nothing is overwritten unread
+            for (int k = (int)samples_per_frame - 1; k >= 0; k--) pcm[2 * k] = pcm[2 * k + 1] = pcm[k];
         if (g_volume != 100)
-            for (unsigned k = 0; k < per_frame; k++)
+            for (unsigned k = 0; k < stereo; k++)
                 pcm[k] = (int16_t)((int32_t)pcm[k] * (int32_t)g_volume / 100);
 
         // The encoder writes exactly sbc_buffer_length bytes and does not take
@@ -353,6 +358,9 @@ int bta_play(const char *path) {
     int n = src.read(src.ctx, 0, head, sizeof(head));
     if (n < 0) n = 0;
     WavResult wr = wav_parse(head, (uint32_t)n, &g_wav);
+    // The encoder is set up once, for 44.1 kHz (see the configure call): a file at
+    // another rate would play at the wrong speed, so it is refused, not mangled.
+    if (wr == WAV_OK && g_wav.sample_rate != 44100) wr = WAV_RATE;
     if (wr != WAV_OK) {
         storage_close_source(h);
         g_wav_error = wr;

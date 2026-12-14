@@ -81,6 +81,7 @@ const char *wav_result_str(WavResult r) {
         case WAV_NO_FMT:      return "no format chunk";
         case WAV_NO_DATA:     return "no audio in it";
         case WAV_UNSUPPORTED: return "needs 16-bit uncompressed PCM, mono or stereo";
+        case WAV_RATE:        return "Bluetooth audio plays 44.1 kHz only (ffmpeg -i in -ar 44100 out.wav converts)";
         default:              return "unknown";
     }
 }
