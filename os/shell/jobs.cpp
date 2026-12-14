@@ -344,6 +344,10 @@ static int svc_watch_task(void *) {
             if (!e.used || e.st.retired) continue;
             switch (svc_decide(&e.st, svc_seen(e.pid), now)) {
             case SVC_RESTART: {
+                // The exit code goes in the log line: a background service's own
+                // words went to no terminal, so this is the only trace of why.
+                const TaskInfo *old = task_find(e.pid);
+                int code = (old && old->pid == e.pid) ? old->exit_code : 0;
                 // Started before the old one is cleared away, so a restart that
                 // could not get a task leaves the failed one to be judged again
                 // on the next pass, rather than losing track of it.
@@ -352,14 +356,17 @@ static int svc_watch_task(void *) {
                 task_reap(e.pid);
                 e.pid = pid;
                 svc_started(&e.st, now);
-                log_addf(LOG_K_WARN, "service restarted after failing (%u of %u): %s",
-                         (unsigned)e.st.failures, (unsigned)SVC_MAX_RESTARTS, e.line);
+                log_addf(LOG_K_WARN, "service restarted after failing with exit %d (%u of %u): %s",
+                         code, (unsigned)e.st.failures, (unsigned)SVC_MAX_RESTARTS, e.line);
                 break;
             }
-            case SVC_GIVE_UP:
-                log_addf(LOG_K_ERR, "service failed %u times in a row, not restarting: %s",
-                         (unsigned)SVC_MAX_RESTARTS, e.line);
+            case SVC_GIVE_UP: {
+                const TaskInfo *old = task_find(e.pid);
+                int code = (old && old->pid == e.pid) ? old->exit_code : 0;
+                log_addf(LOG_K_ERR, "service failed %u times in a row (last exit %d), not restarting: %s",
+                         (unsigned)SVC_MAX_RESTARTS, code, e.line);
                 break;
+            }
             case SVC_LET_GO:
                 if (svc_seen(e.pid) == SVC_GONE)
                     log_addf(LOG_K_INFO, "service ended unseen, not restarted: %s", e.line);
