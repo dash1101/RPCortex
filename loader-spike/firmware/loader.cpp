@@ -511,8 +511,11 @@ struct WorkGuard {
         w.blob_off = (uint32_t *)g_walloc(sizeof(uint32_t) * LOADER_MAX_SECTIONS);
         w.ram_off  = (uint32_t *)g_walloc(sizeof(uint32_t) * LOADER_MAX_SECTIONS);
         w.placed   = (bool *)g_walloc(sizeof(bool) * LOADER_MAX_SECTIONS);
-        w.page     = (uint8_t *)g_walloc(PIC_PAGE);
-        ok = w.relbuf && w.symwin && w.shdr && w.map && w.blob_off && w.ram_off && w.placed && w.page;
+        // The 4 KB page is not taken here: only a flash-slot install uses it, and a
+        // Pico W, which has no flash slots, needed those 4 KB to load anything at
+        // all while an SSH session held its share of the heap.
+        w.page     = nullptr;
+        ok = w.relbuf && w.symwin && w.shdr && w.map && w.blob_off && w.ram_off && w.placed;
         if (!ok) { release(); return; }
         g_work = &w;
         mine = true;
@@ -1925,7 +1928,12 @@ LoadResult app_pic_install(const AppSource &src, SlotWrite sink, void *sink_ctx,
         if (rc == LOAD_OK) cur[i].sorted = sorted ? 1 : 0;
     }
 
-    uint8_t *const page = g_work->page;
+    uint8_t *page = g_work->page;
+    const bool own_page = !page;
+    if (own_page && rc == LOAD_OK) {
+        page = (uint8_t *)g_walloc(PIC_PAGE);
+        if (!page) rc = LOAD_ERR_OOM;
+    }
     uint32_t pos = 0;
     while (pos < veneer_off && rc == LOAD_OK) {
         uint32_t end = pos + PIC_PAGE;
@@ -2150,6 +2158,7 @@ LoadResult app_pic_install(const AppSource &src, SlotWrite sink, void *sink_ctx,
         m->ram_size    = ram;
     }
 
+    if (own_page) g_wfree(page);
     pic_free(veneers);
     pic_free(names);
     if (rc != LOAD_OK) app_pic_manifest_free(m);
