@@ -26,7 +26,7 @@ Summary:
 ### Fixed
 
 - `comet` (the page reader) loads and reads pages on a Pico W: its page and history come from the heap while it runs rather than from the package's data block, which had to be found in one 30 KB piece at load and often was not, and on an RP2040 the page keeps half as many lines and links (a long page is cut, and says so).
-- `comet` no longer restarts a Pico W that is on Wi-Fi. Its addresses were held on the stack, which on an RP2040 is the shell's own 8 KB, and the HTTPS handshake underneath ran off its end. They come from the heap now, and the page is given back while the next one is fetched. On a Pico W an HTTPS page over Wi-Fi still needs more memory than is left with the reader loaded, and says so; through RPC Studio's bridge, and over plain HTTP, it works.
+- `comet` no longer restarts a Pico W that is on Wi-Fi. Its addresses were held on the stack, which on an RP2040 is the shell's own 8 KB, and the HTTPS handshake underneath ran off its end. They come from the heap now, and the page is given back while the next one is fetched; with the handshake reaching the certificate's signature check, the shell's stack now peaks at 6 of its 8 KB. The page itself still does not open over Wi-Fi on a Pico W (see Known issues); through RPC Studio's bridge, and over plain HTTP, it does.
 - Loading a package takes 4 KB less memory: the loader's flash page is taken only by an install into a flash slot, which a Pico W never does. With an SSH session open, a Pico W had too little left to load even a small package.
 - `btaudio` (and `tunes`) play mono files: the encoder is stereo, and a mono file was handed to it at half the samples it reads. A file at a rate other than 44.1 kHz is refused with the command to convert it, where it used to play at the wrong speed.
 - A service that fails now leaves its exit code in the log (`service restarted after failing with exit 1`), the only trace of why when its own words went to no terminal.
@@ -41,8 +41,8 @@ Summary:
 
 ### Known issues
 
-- On the media-player Pico W image (`release.py image media-player`), HTTPS over Wi-Fi runs out of memory while the SSH server is on: the server's 8 KB is what the certificate check then lacks. SSH itself works, as does running packages over it. Packages install through RPC Studio's bridge, or with `sudo ssh server off` for the install. Plain HTTP over Wi-Fi works.
-- On a Pico W, `comet` cannot open an HTTPS page over Wi-Fi with the reader loaded (it says so). Through the bridge it can.
+- On the media-player Pico W image (`release.py image media-player`), HTTPS over Wi-Fi runs out of memory while the SSH server is on: the server's 8 KB is what the certificate check then lacks. SSH logins work, and small packages such as `tunes` run in an SSH session; `comet`'s page reader does not load there (the largest free piece is 31 KB). Packages install through RPC Studio's bridge, or with `sudo ssh server off` for the install. Plain HTTP over Wi-Fi works.
+- On a Pico W, `comet` cannot open an HTTPS page over Wi-Fi with the reader loaded: the certificate check runs out of memory (24 KB free), and the page says so. Through the bridge it opens.
 - On a Pico 2 W running the tailnet node, `comet <address>` says "Not enough memory for a page": with 61 KB free, the loaded reader leaves too little for the larger heap it asks for, and its 23 KB page does not fit the 12 KB default. `comet search`, `comet wiki` and `comet ask` work there.
 
 ## v2.0.1134-rc2, 2026-12-10
