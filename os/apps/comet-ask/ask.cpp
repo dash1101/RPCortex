@@ -1,5 +1,5 @@
 // ask: talk to Claude from the console, as v1's Ask package did. A package of its
-// own since browse 1.4: inside browse, its 14 KB of buffers (an 8 KB answer and
+// own (part of the comet group) since browse 1.4: inside browse, its 14 KB of buffers (an 8 KB answer and
 // the conversation) loaded with every page view, which on a busy Pico 2 W was the
 // difference between browse opening and not.
 //
@@ -21,7 +21,7 @@
 // against a local stand-in that answers in the Messages API's shape.
 #include "rpc_app.h"
 
-// Part of comet: the one package header is in browse.cpp.
+RPC_APP_VER_FLAGS("comet-ask", "2.0", RPC_APP_F_ON_DEMAND);
 
 #include <stdio.h>
 #include <string.h>
@@ -395,7 +395,8 @@ static int ask_cmd(int argc, char **argv) {
     return 0;
 }
 
-void ask_register(void) {
+extern "C" int app_main(int) {
     rpc_register_command("ask", "talk to Claude (ask key, then ask <question>)", ask_cmd);
+    return 0;
 }
 

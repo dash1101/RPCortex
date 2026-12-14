@@ -21,7 +21,7 @@
 // never holds two.
 #include "rpc_app.h"
 
-// Part of comet: the one package header is in browse.cpp.
+RPC_APP_VER_FLAGS("comet-search", "2.0", RPC_APP_F_ON_DEMAND);
 
 // One response at a time, and never more than this. Wikipedia summaries run to
 // two or three kilobytes and DuckDuckGo's answers to rather more; anything that
@@ -473,9 +473,10 @@ static int wiki_cmd(int argc, char **argv) {
     return rc;
 }
 
-void websearch_register(void) {
+extern "C" int app_main(int) {
     rpc_register_command("search", "look something up over the network", search_cmd);
     // The package's own name too: it is what someone who just installed it types.
     rpc_register_command("websearch", "look something up over the network (as search)", search_cmd);
     rpc_register_command("wiki", "read a one-paragraph summary", wiki_cmd);
+    return 0;
 }

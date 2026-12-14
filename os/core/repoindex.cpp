@@ -153,6 +153,7 @@ uint32_t repo_walk(const char *json, uint32_t len, RepoEntryFn cb, void *ctx) {
             // A list that does not fit is dropped, not the entry: the package itself is
             // still installable, it just does not retire the old ones on its own.
             else if (ieq(key, "replaces")) { if (!copy_str(vb, vn, e.replaces, sizeof(e.replaces))) e.replaces[0] = 0; }
+            else if (ieq(key, "parts")) { if (!copy_str(vb, vn, e.parts, sizeof(e.parts))) e.parts[0] = 0; }
         }
 
         // An entry with no name or no URL is not installable, and one whose

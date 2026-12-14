@@ -46,7 +46,7 @@ int   rpc_register_command(const char *, const char *, RpcCommandFn) { return 1;
 
 // The package itself. Its helpers are static, which is exactly why the source is
 // included rather than linked: they are the things worth testing.
-#include "../apps/comet/websearch.cpp"
+#include "../apps/comet-search/websearch.cpp"
 
 static void reset_out(void) { g_out_len = 0; g_out[0] = 0; }
 

@@ -207,6 +207,31 @@ static int fetch_install_once(const char *name, bool last_try) {
         return 1;
     }
 
+    // A group: a name for several packages (comet is comet-web, comet-search and comet-ask,
+    // each loading on its own). Each part goes through this same path, so each is checked
+    // for this board and the one that cannot run here is said, and the rest still install.
+    if (e.parts[0]) {
+        out_info("%s is %s", e.name, e.parts);
+        int worst = 0;
+        const char *p = e.parts;
+        while (*p) {
+            const char *c = strchr(p, ',');
+            size_t n = c ? (size_t)(c - p) : strlen(p);
+            char part[REPO_NAME_MAX];
+            if (n && n < sizeof(part)) {
+                memcpy(part, p, n); part[n] = 0;
+                if (strcmp(part, name)) {                 // a group naming itself would never end
+                    int rc = fetch_install_once(part, last_try);
+                    if (rc == INSTALL_STALE) return rc;
+                    if (rc) worst = rc;
+                }
+            }
+            if (!c) break;
+            p = c + 1;
+        }
+        return worst;
+    }
+
     // Refuse what cannot run here BEFORE spending a download on it. A package
     // for the other architecture loads happily and then executes instructions
     // this chip does not have.
@@ -407,7 +432,7 @@ static bool upgrade_cb(void *ctx, const RepoEntry *e) {
     char have[24];
     if (!pkg_installed_version(e->name, have, sizeof(have))) {
         // Not installed. But a board that has a package this one replaces is offered it:
-        // browse became comet, and ask and websearch were folded in.
+        // browse became comet-web, and ask and websearch became comet-ask and comet-search.
         if (e->replaces[0]) replace_old(u, e);
         return true;
     }

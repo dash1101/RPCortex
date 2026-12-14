@@ -75,6 +75,11 @@ struct RepoEntry {
     // package. `pkg upgrade` installs it on a board that has any of them and removes
     // those. A string so firmware from before it skips the key, as above.
     char replaces[REPO_NEEDS_MAX];
+
+    // A group: a name that installs several packages ("comet-web,comet-search,comet-ask"),
+    // so a family can be one thing to ask for and still load apart. The entry has no
+    // file of its own. A string for the same reason as the keys above.
+    char parts[REPO_NEEDS_MAX];
 };
 
 // One build of a package, as repo_pick_build chose it.

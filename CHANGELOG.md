@@ -27,7 +27,7 @@ Summary:
 
 ### Changed
 
-- Fewer packages. `comet` is browse, ask and websearch in one (it was browse, renamed): `comet <url or words>`, and `browse`, `www`, `search`, `websearch`, `wiki` and `ask` still work. `hwkit` is gpio, i2cscan, ws2812, dht and pnp in one, with the same commands. `rpcmark` is bench, renamed (`bench` still works). `pkg upgrade` moves a board over: it installs the new package, then removes the ones it replaces. The merged packages hold the buffers of all their parts, so `search` or `ask` now loads about 47 KB of data where `search` alone was 2 KB: a Pico W has less room for them than before.
+- Fewer, better named packages. `comet` is the web from the shell: `pkg install comet` installs three parts, `comet-web` (`comet <url or words>`, `browse`, `www`), `comet-search` (`search`, `websearch`, `wiki`) and `comet-ask` (`ask`), which load apart, so using one never loads the others' buffers (`search` stays at 2 KB). `hwkit` is gpio, i2cscan, ws2812, dht and pnp in one package with the same commands. `rpcmark` is bench, renamed (`bench` still works). `pkg upgrade` moves a board over: it installs the new package, then removes the ones it replaces. The index has a new `parts` key for a name that installs several packages.
 - `driver scan` finds the pnp scan in hwkit (and still in the pnp package, for a board that has not upgraded yet).
 
 ### Known issues

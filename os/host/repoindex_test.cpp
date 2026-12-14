@@ -405,6 +405,21 @@ int main(void) {
            "replaces: a list that does not fit is dropped, the entry stays installable");
     }
 
+    // --- parts: a group names the packages it installs ---------------------------------------
+    {
+        const char *idx = "{\"packages\":[{\"name\":\"comet\",\"ver\":\"2.0\",\"url\":\"https://x/comet-web.app\","
+                          "\"parts\":\"comet-web,comet-search,comet-ask\"},"
+                          "{\"name\":\"plain\",\"ver\":\"1.0\",\"url\":\"https://x/plain.app\"},"
+                          "{\"name\":\"toolong\",\"ver\":\"1.0\",\"url\":\"https://x/t.app\","
+                          "\"parts\":\"aaaaaaaaaaaaaaaaaaaa,bbbbbbbbbbbbbbbbbbbb,cccccccccccccccccccc\"}]}";
+        RepoEntry e;
+        ok(repo_find(idx, (uint32_t)strlen(idx), "comet", &e) && !strcmp(e.parts, "comet-web,comet-search,comet-ask"),
+           "parts: read as written");
+        ok(repo_find(idx, (uint32_t)strlen(idx), "plain", &e) && e.parts[0] == 0, "parts: empty when absent");
+        ok(repo_find(idx, (uint32_t)strlen(idx), "toolong", &e) && e.parts[0] == 0,
+           "parts: a list that does not fit is dropped, not the entry");
+    }
+
     printf("  %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }
