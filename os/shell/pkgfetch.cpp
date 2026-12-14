@@ -207,31 +207,6 @@ static int fetch_install_once(const char *name, bool last_try) {
         return 1;
     }
 
-    // A group: a name for several packages (comet is comet-web, comet-search and comet-ask,
-    // each loading on its own). Each part goes through this same path, so each is checked
-    // for this board and the one that cannot run here is said, and the rest still install.
-    if (e.parts[0]) {
-        out_info("%s is %s", e.name, e.parts);
-        int worst = 0;
-        const char *p = e.parts;
-        while (*p) {
-            const char *c = strchr(p, ',');
-            size_t n = c ? (size_t)(c - p) : strlen(p);
-            char part[REPO_NAME_MAX];
-            if (n && n < sizeof(part)) {
-                memcpy(part, p, n); part[n] = 0;
-                if (strcmp(part, name)) {                 // a group naming itself would never end
-                    int rc = fetch_install_once(part, last_try);
-                    if (rc == INSTALL_STALE) return rc;
-                    if (rc) worst = rc;
-                }
-            }
-            if (!c) break;
-            p = c + 1;
-        }
-        return worst;
-    }
-
     // Refuse what cannot run here BEFORE spending a download on it. A package
     // for the other architecture loads happily and then executes instructions
     // this chip does not have.
@@ -308,6 +283,30 @@ static int fetch_install_once(const char *name, bool last_try) {
     return 0;
 }
 
+// A group is a name for several packages (comet is comet-web, comet-search and
+// comet-ask, which load apart). Copies its parts, comma separated, into `out`; false
+// when `name` is not a group, or is not in the list at all.
+static bool group_parts(const char *name, char *out, size_t cap) {
+    RepoEntry e;
+    if (!find_in_any_repo(name, &e) || !e.parts[0] || strlen(e.parts) >= cap) return false;
+    strcpy(out, e.parts);
+    return true;
+}
+
+// One package by name, refreshing the list once if it disagrees with the repository.
+static int install_with_refresh(const char *name, int first) {
+    for (int attempt = first; attempt < 2; attempt++) {
+        int rc = fetch_install_once(name, /*last_try*/ attempt == 1);
+        if (rc != INSTALL_STALE) return rc;
+        // A list that disagrees with the repository: fetch it and try once
+        // more. A fresh board used to stop here with "Checksum mismatch", from
+        // the catalogue its image shipped with, about a package that had been
+        // updated since.
+        if (pkg_fetch_update() != 0) return 1;
+    }
+    return 1;
+}
+
 int pkg_fetch_install(const char *name) {
     // No list yet (a new board, or one that has never run `pkg update`): fetch
     // it first rather than send the person away to type another command.
@@ -321,16 +320,35 @@ int pkg_fetch_install(const char *name) {
             first = 1;                   // just fetched: no second fetch below
         }
     }
-    for (int attempt = first; attempt < 2; attempt++) {
-        int rc = fetch_install_once(name, /*last_try*/ attempt == 1);
-        if (rc != INSTALL_STALE) return rc;
-        // A list that disagrees with the repository: fetch it and try once
-        // more. A fresh board used to stop here with "Checksum mismatch", from
-        // the catalogue its image shipped with, about a package that had been
-        // updated since.
-        if (pkg_fetch_update() != 0) return 1;
+    // A group installs each of its parts, one after the other and not nested, so a
+    // part that cannot run on this board is said and the rest still install. A part
+    // that is itself a group is refused: one level is all there is.
+    char parts[REPO_NEEDS_MAX];
+    if (group_parts(name, parts, sizeof(parts))) {
+        out_info("%s is %s.", name, parts);
+        int worst = 0;
+        const char *p = parts;
+        while (*p) {
+            const char *c = strchr(p, ',');
+            size_t n = c ? (size_t)(c - p) : strlen(p);
+            char part[REPO_NAME_MAX];
+            if (n && n < sizeof(part)) {
+                memcpy(part, p, n); part[n] = 0;
+                char inner[REPO_NEEDS_MAX];
+                if (!strcmp(part, name) || group_parts(part, inner, sizeof(inner))) {
+                    out_err("%s lists %s, which is a group; a group cannot hold one.", name, part);
+                    worst = 1;
+                } else {
+                    int rc = install_with_refresh(part, first);
+                    if (rc) worst = rc;
+                }
+            }
+            if (!c) break;
+            p = c + 1;
+        }
+        return worst;
     }
-    return 1;
+    return install_with_refresh(name, first);
 }
 
 struct UpCtx { int found; int done; int failed; };
