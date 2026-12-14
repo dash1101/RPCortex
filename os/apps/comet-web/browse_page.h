@@ -12,12 +12,24 @@
 #include <stdint.h>
 
 #define PAGE_TEXT      65535   // the laid-out text, every line end to end (in the store)
+// An RP2040 (a Pico W: about 60 KB of heap in all) keeps half of each, so the page
+// and a request fit together: a long page is cut, and says so, where it would
+// otherwise not open at all. The RP2350 and the computer keep the full sizes.
+#if defined(__ARM_ARCH_6M__)
+#define PAGE_WBUF      1024    // what is held in RAM before it goes to the store
+#define PAGE_LINES     800
+#define PAGE_SPANS     220     // links and fields on the lines, and bold runs
+#define PAGE_POOL      2560    // link targets, form actions, field names
+#define PAGE_FORMS     6
+#define PAGE_FIELDS    16
+#else
 #define PAGE_WBUF      2048    // what is held in RAM before it goes to the store
 #define PAGE_LINES     1600
 #define PAGE_SPANS     450     // links and fields on the lines, and bold runs
 #define PAGE_POOL      5120    // link targets, form actions, field names
 #define PAGE_FORMS     10
 #define PAGE_FIELDS    32
+#endif
 #define FIELD_VALUE    112
 #define PAGE_TITLE     96
 #define URL_MAX        512

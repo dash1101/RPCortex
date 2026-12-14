@@ -24,7 +24,7 @@
 
 // On demand: 78 KB while it runs (its code, when Nova D1 has the flash slot, and
 // the page), none the rest of the time.
-RPC_APP_VER_FLAGS("comet-web", "2.0", RPC_APP_F_ON_DEMAND);
+RPC_APP_VER_FLAGS("comet-web", "2.0", RPC_APP_F_ON_DEMAND | RPC_APP_HEAP_KB(40));
 
 #define BROWSE_FILE  "/tmp/browse.html"
 #define TEXT_FILE    "/tmp/browse.txt"    // the laid-out page (page_store)
@@ -44,12 +44,33 @@ static void append(char *dst, uint32_t cap, const char *s) {
     dst[n] = 0;
 }
 
-static Page g_pg;                         // the page on screen (~26 KB; its text is in a file)
+// The page (~26 KB) and the history (3 KB) come from the heap while the command runs,
+// not from the package's data block: a package's data has to be found in one piece
+// as it LOADS, which on a Pico W is the hardest moment to find 30 KB, and a load that
+// fails is a command nobody can run. Taken after the load, they can fail politely.
+static Page *g_pgp;
+#define g_pg (*g_pgp)
 static FwHttpRequest g_req;               // a request and its answer
 
 struct Hist { char url[URL_MAX]; int top, focus; };
-static Hist g_hist[HISTORY_N];
+static Hist *g_hist;
 static int  g_hist_n;
+
+// The addresses being worked on, from the heap with the page. On a Pico W a package
+// runs on the shell's own 8 KB stack, and the HTTPS handshake inside fw_http_request
+// runs on it too: with these 512-byte buffers in the frames above it, `comet -d` over
+// Wi-Fi ran off the end of the stack and restarted the board. Nothing is held in a
+// frame that is live during a fetch but a few pointers.
+struct Bufs {
+    char load_url[URL_MAX];   // load(): the address being fetched
+    char load_next[URL_MAX];  // load(): where a redirect goes
+    char typed[URL_MAX];      // what was typed after the command
+    char start[URL_MAX];      // the first address, made from it
+    char target[URL_MAX];     // a link, an address typed in, or one to go back to
+    char sub_url[URL_MAX];    // a form's address
+    char sub_note[120];
+};
+static Bufs *g_b;
 
 static char g_url[URL_MAX];               // the page on screen
 static char g_status[160];                // the bottom line, once
@@ -291,13 +312,28 @@ static void layout(const char *type) {
     page_end(&g_pg);
 }
 
+// The page is given back while a new one is fetched and taken again for it. The
+// answer goes to a file, so nothing reads the page in between, and its 12 KB on a
+// Pico W are the difference between the request finding a buffer and not.
+static bool page_take(void) {
+    if (g_pgp) return true;
+    g_pgp = (Page *)fw_malloc(sizeof(Page));
+    if (!g_pgp) return false;
+    memset(g_pgp, 0, sizeof(Page));
+    g_vis_ok = false;
+    return true;
+}
+
 // Fetch `url` (POST when `body` is given) and show it. False when nothing
-// arrived; the error is then the page.
+// arrived (the error is then the page), or when the page's memory could not be
+// had back (g_pgp is then null, and the command ends).
 static bool load(const char *url0, const char *body) {
-    char url[URL_MAX];
-    snprintf(url, sizeof(url), "%s", url0);
+    char *const url = g_b->load_url;
+    if (url0 != url) snprintf(url, URL_MAX, "%s", url0);
     snprintf(g_status, sizeof(g_status), "Loading %s ...", url);
     if (g_tui) draw();
+    fw_free(g_pgp);
+    g_pgp = nullptr;
     for (int hop = 0; hop < 4; hop++) {
         memset(&g_req, 0, sizeof(g_req));
         g_req.size = sizeof(g_req);
@@ -310,6 +346,7 @@ static bool load(const char *url0, const char *body) {
         g_req.max_bytes = BROWSE_CAP;
         int n = fw_http_request(&g_req);
         if (n < 0) {
+            if (!page_take()) return false;
             error_page(url, g_req.detail[0] ? g_req.detail : "The request failed.");
             snprintf(g_url, sizeof(g_url), "%s", url);
             g_status[0] = 0;
@@ -317,16 +354,17 @@ static bool load(const char *url0, const char *body) {
         }
         // A redirect that was not followed for us (a POST's 303): GET it.
         if (g_req.status >= 300 && g_req.status < 400 && g_req.location[0]) {
-            char next[URL_MAX];
+            char *const next = g_b->load_next;
             const char *base = g_req.final_url[0] ? g_req.final_url : url;
-            if (!url_resolve(base, g_req.location, next, sizeof(next))) break;
-            snprintf(url, sizeof(url), "%s", next);
+            if (!url_resolve(base, g_req.location, next, URL_MAX)) break;
+            snprintf(url, URL_MAX, "%s", next);
             body = nullptr;
             continue;
         }
         break;
     }
     snprintf(g_url, sizeof(g_url), "%s", g_req.final_url[0] ? g_req.final_url : url);
+    if (!page_take()) return false;
     layout(g_req.content_type_out);
     g_top = 0;
     focus_first_visible();
@@ -365,11 +403,13 @@ static void go(const char *url, const char *body) {
 
 static void back() {
     if (!g_hist_n) { status("Nothing to go back to."); return; }
-    Hist h = g_hist[--g_hist_n];
+    const Hist &h = g_hist[--g_hist_n];
+    const int top = h.top, focus = h.focus;
+    snprintf(g_b->target, URL_MAX, "%s", h.url);
     g_note[0] = 0;
-    if (load(h.url, nullptr)) {
-        g_top = h.top;
-        g_focus = (h.focus >= 0 && h.focus < (int)g_pg.nspans) ? h.focus : -1;
+    if (load(g_b->target, nullptr)) {
+        g_top = top;
+        g_focus = (focus >= 0 && focus < (int)g_pg.nspans) ? focus : -1;
         scroll_to(g_top);
     }
 }
@@ -408,9 +448,9 @@ static bool ask_address(char *out, uint32_t cap) {
 // --- acting on the focus -------------------------------------------------------------
 
 static void submit(int form, int pressed) {
-    char url[URL_MAX], note[120];
+    char *const url = g_b->sub_url, *const note = g_b->sub_note;
     static char body[1024];
-    int how = form_submit(&g_pg, g_url, form, pressed, url, sizeof(url), body, sizeof(body), note, sizeof(note));
+    int how = form_submit(&g_pg, g_url, form, pressed, url, URL_MAX, body, sizeof(body), note, sizeof(g_b->sub_note));
     if (!how) { status("This form could not be sent (too long, or no address)."); return; }
     go(url, how == 2 ? body : nullptr);
     if (note[0]) snprintf(g_note, sizeof(g_note), "%s", note);
@@ -426,8 +466,8 @@ static void activate() {
     if (g_focus < 0) return;
     const Span &s = g_pg.spans[g_focus];
     if (s.kind == SPAN_LINK) {
-        char url[URL_MAX];
-        if (!url_resolve(g_url, page_str(&g_pg, g_pg.links[s.ref]), url, sizeof(url))) {
+        char *const url = g_b->target;
+        if (!url_resolve(g_url, page_str(&g_pg, g_pg.links[s.ref]), url, URL_MAX)) {
             status("That link is not a web page (mail, a script, another kind of address).");
             return;
         }
@@ -487,8 +527,11 @@ static void page(int dir) {
 // browse -d: the page as text, then its links numbered, the way `lynx -dump`
 // prints one. For scripts, for a quick read, and for testing the whole path
 // without a screen to drive.
+static void dump_print(void);
+
 static int dump(int argc, char **argv) {
-    char typed[URL_MAX] = "";
+    char *const typed = g_b->typed;
+    typed[0] = 0;
     g_w = 80;
     for (int i = 2; i < argc; i++) {
         if (!strcmp(argv[i], "-w") && i + 1 < argc) {
@@ -497,15 +540,28 @@ static int dump(int argc, char **argv) {
             if (v >= 20 && v <= PAGE_WIDTH_MAX) g_w = v;
             continue;
         }
-        if (typed[0]) append(typed, sizeof(typed), " ");
-        append(typed, sizeof(typed), argv[i]);
+        if (typed[0]) append(typed, URL_MAX, " ");
+        append(typed, URL_MAX, argv[i]);
     }
     if (!typed[0]) { fw_printf("Usage: comet -d <url | words> [-w width]\n"); return 1; }
     g_tui = false;
     g_h = 24;
-    char url[URL_MAX];
-    url_from_input(typed, url, sizeof(url));
-    bool ok = load(url, nullptr);
+    url_from_input(typed, g_b->start, URL_MAX);
+    bool ok = load(g_b->start, nullptr);
+    if (!g_pgp) {
+        fw_printf("comet: no %u KB piece of memory to lay the page out in.\n",
+                  (unsigned)((sizeof(Page) + 1023) / 1024));
+        return 1;
+    }
+    dump_print();
+    fw_file_remove(BROWSE_FILE);
+    fw_file_remove(TEXT_FILE);
+    return ok ? 0 : 1;
+}
+
+// The page as text. Its own function, so its line buffers are not on the stack
+// while the page is being fetched.
+__attribute__((noinline)) static void dump_print(void) {
     if (g_pg.title[0]) fw_printf("%s\n", g_pg.title);
     fw_printf("%s\n\n", g_url);
     char line[PAGE_WIDTH_MAX + 1];
@@ -532,9 +588,6 @@ static int dump(int argc, char **argv) {
         }
     }
     if (g_status[0]) fw_printf("\n(%s)\n", g_status);
-    fw_file_remove(BROWSE_FILE);
-    fw_file_remove(TEXT_FILE);
-    return ok ? 0 : 1;
 }
 
 static void show_home(void) {
@@ -573,7 +626,27 @@ static void resized(int w, int h) {
 
 // --- the loop ----------------------------------------------------------------------
 
+static int browse_run(int argc, char **argv);
 static int browse_cmd(int argc, char **argv) {
+    g_pgp = (Page *)fw_malloc(sizeof(Page));
+    g_hist = (Hist *)fw_malloc(sizeof(Hist) * HISTORY_N);
+    g_b = (Bufs *)fw_malloc(sizeof(Bufs));
+    if (!g_pgp || !g_hist || !g_b) {
+        fw_printf("Not enough memory for a page (%u KB in one piece); 'meminfo' shows the largest.\n",
+                  (unsigned)((sizeof(Page) + 1023) / 1024));
+        fw_free(g_pgp); fw_free(g_hist); fw_free(g_b); g_pgp = nullptr; g_hist = nullptr; g_b = nullptr;
+        return 1;
+    }
+    memset(g_pgp, 0, sizeof(Page));
+    memset(g_hist, 0, sizeof(Hist) * HISTORY_N);
+    memset(g_b, 0, sizeof(Bufs));
+    g_hist_n = 0;
+    int rc = browse_run(argc, argv);
+    fw_free(g_pgp); fw_free(g_hist); fw_free(g_b); g_pgp = nullptr; g_hist = nullptr; g_b = nullptr;
+    return rc;
+}
+
+static int browse_run(int argc, char **argv) {
     // `comet web <address>` is `comet <address>`.
     if (argc > 1 && !strcmp(argv[1], "web")) { argv[1] = argv[0]; argv++; argc--; }
     page_store(store_write, store_read, nullptr);
@@ -594,21 +667,25 @@ static int browse_cmd(int argc, char **argv) {
     if (g_w > PAGE_WIDTH_MAX) g_w = PAGE_WIDTH_MAX;
     g_hist_n = 0; g_note[0] = 0; g_status[0] = 0; g_url[0] = 0; g_focus = -1; g_top = 0;
 
-    char start[URL_MAX];
+    char *const start = g_b->start;
     if (argc > 1) {
-        char typed[URL_MAX] = "";
+        char *const typed = g_b->typed;
+        typed[0] = 0;
         for (int i = 1; i < argc; i++) {
-            if (i > 1) append(typed, sizeof(typed), " ");
-            append(typed, sizeof(typed), argv[i]);
+            if (i > 1) append(typed, URL_MAX, " ");
+            append(typed, URL_MAX, argv[i]);
         }
-        url_from_input(typed, start, sizeof(start));
+        url_from_input(typed, start, URL_MAX);
         load(start, nullptr);
     } else {
         show_home();
         focus_first_visible();
     }
 
+    bool lost = false;
     for (;;) {
+        // A load that could not have the page's memory back ends the command.
+        if (!g_pgp) { lost = true; break; }
         draw();
         g_status[0] = 0;
         FwTuiEvent e;
@@ -644,8 +721,7 @@ static int browse_cmd(int argc, char **argv) {
         int k = e.key;
         if (k == 3) break;                                          // Ctrl+C
         if (k == 12) {                                              // Ctrl+L
-            char url[URL_MAX];
-            if (ask_address(url, sizeof(url))) go(url, nullptr);
+            if (ask_address(g_b->target, URL_MAX)) go(g_b->target, nullptr);
             continue;
         }
         if (k == FW_KEY_UP)   { move(-1); continue; }
@@ -670,14 +746,12 @@ static int browse_cmd(int argc, char **argv) {
         if (k == FW_KEY_HOME) { g_top = 0; focus_first_visible(); continue; }
         if (k == FW_KEY_END)  { g_top = (int)g_pg.nlines; scroll_to(g_top); focus_first_visible(); continue; }
         if (k == 'g') {
-            char url[URL_MAX];
-            if (ask_address(url, sizeof(url))) go(url, nullptr);
+            if (ask_address(g_b->target, URL_MAX)) go(g_b->target, nullptr);
             continue;
         }
         if (k == 'r' && strncmp(g_url, "about:", 6)) {
             int top = g_top;
-            load(g_url, nullptr);
-            g_top = top; scroll_to(g_top); focus_first_visible();
+            if (load(g_url, nullptr)) { g_top = top; scroll_to(g_top); focus_first_visible(); }
             continue;
         }
         if (k == 'u') { snprintf(g_status, sizeof(g_status), "%s", g_url); continue; }
@@ -685,6 +759,11 @@ static int browse_cmd(int argc, char **argv) {
     fw_tui_end();
     fw_file_remove(BROWSE_FILE);
     fw_file_remove(TEXT_FILE);
+    if (lost) {
+        fw_printf("comet: no %u KB piece of memory to lay the page out in.\n",
+                  (unsigned)((sizeof(Page) + 1023) / 1024));
+        return 1;
+    }
     return 0;
 }
 
