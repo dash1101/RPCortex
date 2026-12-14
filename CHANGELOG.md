@@ -43,7 +43,7 @@ Summary:
 
 - On the media-player Pico W image (`release.py image media-player`), HTTPS over Wi-Fi runs out of memory while the SSH server is on: the server's 8 KB is what the certificate check then lacks. SSH itself works, as does running packages over it. Packages install through RPC Studio's bridge, or with `sudo ssh server off` for the install. Plain HTTP over Wi-Fi works.
 - On a Pico W, `comet` cannot open an HTTPS page over Wi-Fi with the reader loaded (it says so). Through the bridge it can.
-- On a Pico 2 W running the tailnet node, `comet <address>` says "Not enough memory for a page": with 61 KB free, the loaded reader leaves too little for the larger heap it asks for, and its 23 KB page does not fit the 12 KB default. `comet search`, `comet wiki` and `comet ask` work there; `sudo tailnet down` makes room for the page reader.
+- On a Pico 2 W running the tailnet node, `comet <address>` says "Not enough memory for a page": with 61 KB free, the loaded reader leaves too little for the larger heap it asks for, and its 23 KB page does not fit the 12 KB default. `comet search`, `comet wiki` and `comet ask` work there.
 
 ## v2.0.1134-rc2, 2026-12-10
 
