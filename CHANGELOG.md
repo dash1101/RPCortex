@@ -41,6 +41,9 @@ Summary:
 
 ### Known issues
 
+- On the media-player Pico W image (`release.py image media-player`), HTTPS over Wi-Fi runs out of memory while the SSH server is on: the server's 8 KB is what the certificate check then lacks. SSH itself works, as does running packages over it. Packages install through RPC Studio's bridge, or with `sudo ssh server off` for the install. Plain HTTP over Wi-Fi works.
+- On a Pico W, `comet` cannot open an HTTPS page over Wi-Fi with the reader loaded (it says so). Through the bridge it can.
+
 ## v2.0.1134-rc2, 2026-12-10
 
 Summary: The second release candidate for the first stable release of Vela II, for the Pico, Pico W, Pico 2, Pico 2 W and ESP32-S3. Since the first, Nova D1 and the tailnet node run side by side on a Pico 2 W, the Pico and Pico W have 4 KB more firmware room, `gzip` and `tar` arrive as a package, and a package can say which RPCortex and which features it needs. The release notes list what the eight-hour soaks still show, and the stable release follows by the end of the month.

@@ -366,15 +366,40 @@ def esp_verdicts(outs, token, host_len=None):
     return res
 
 
+def fs_free_kb(port, user):
+    """The filesystem's free KB, from df; None when it cannot be read."""
+    rc, out = rpc(port, user, "exec", "df")
+    for ln in out.splitlines():
+        parts = ln.split()
+        if len(parts) >= 3 and parts[0] == "Free" and parts[1] == ":":
+            try:
+                return int(parts[2])
+            except ValueError:
+                return None
+    return None
+
+
 def link_check(port, user, say):
-    # The link: 128 KB there and back.
-    data = os.urandom(128 * 1024)
+    # The link: 128 KB there and back, or half the free space where that is less (a
+    # big-slot Pico W has 384 KB of filesystem and often under 128 KB of it free). A
+    # full filesystem is not the link failing, and used to read as DIFFERED.
+    size_kb = 128
+    free = fs_free_kb(port, user)
+    if free is not None and free // 2 < size_kb:
+        size_kb = max(8, free // 2)
+    data = os.urandom(size_kb * 1024)
     fd, local = tempfile.mkstemp(suffix=".bin", prefix="pretest-")
     with os.fdopen(fd, "wb") as f:
         f.write(data)
     t0 = time.monotonic()
     rc, out = rpc(port, user, "put", local, "/tmp/pretest.bin")
     t_put = time.monotonic() - t0
+    if rc != 0:
+        os.remove(local)
+        rpc(port, user, "exec", "rm /tmp/pretest.bin")
+        last = out.strip().splitlines()[-1] if out.strip() else "no answer"
+        say("link", False, "{} KB up did not go: {}".format(size_kb, last[-120:]))
+        return
     back = local + ".back"
     t0 = time.monotonic()
     rc2, out2 = rpc(port, user, "get", "/tmp/pretest.bin", back)
@@ -386,8 +411,8 @@ def link_check(port, user, say):
             os.remove(p)
     kb = len(data) / 1024
     say("link", rc == 0 and rc2 == 0 and same,
-        "128 KB up {:.1f} KB/s, down {:.1f} KB/s, {}".format(
-            kb / t_put if t_put else 0, kb / t_get if t_get else 0,
+        "{} KB up {:.1f} KB/s, down {:.1f} KB/s, {}".format(
+            size_kb, kb / t_put if t_put else 0, kb / t_get if t_get else 0,
             "identical both ways" if same else "DIFFERED"))
 
 
