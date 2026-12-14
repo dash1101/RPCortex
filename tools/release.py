@@ -1225,10 +1225,12 @@ def machine_checks(build, record, notes, boards=None, changed=None):
 # Named custom images, for `release.py image`: board, build.sh's --with and --without, and what
 # the image is for. Not variants: nothing here is published or offered by `update`.
 IMAGES = {
-    "media-player": ("pico_w", "btclassic,btaudio,drivers", "ssh,blelink",
-                     "Bluetooth audio, the display hub and microSD on a Pico W (1 KB of the slot left)"),
-    "media-player-nosd": ("pico_w", "btclassic,btaudio,drivers", "ssh,blelink,sd",
-                          "the same without microSD, 15 KB of the slot left"),
+    "media-player": ("pico_w", "btclassic,btaudio,drivers,bigslot", "blelink",
+                     "Bluetooth audio, the display hub, microSD and SSH on a Pico W, in the big "
+                     "slot: updated with rpc flash only"),
+    "media-player-ota": ("pico_w", "btclassic,btaudio,drivers", "ssh,blelink",
+                         "audio, display hub and microSD without SSH, in the normal slot (1 KB left), "
+                         "so it can still update itself from a file"),
 }
 
 

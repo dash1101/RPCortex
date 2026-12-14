@@ -373,6 +373,11 @@ bool update_apply_file(const char *path, const char *to_version, bool at_boot) {
         out_err("No image at %s.", path);
         return false;
     }
+    if (!storage_can_stage()) {
+        out_err("This board runs a big-slot image: the firmware fills the flash an update is "
+                "staged in, so it is updated from a computer only (rpc flash <file.uf2>, BOOTSEL).");
+        return false;
+    }
     if (size > storage_fw_slot_bytes()) {
         out_err("Image is %lu KB; the firmware slot is %lu KB.",
                 (unsigned long)(size / 1024),

@@ -265,7 +265,7 @@ target_include_directories(rpcortex_v2 PRIVATE
 set(RPC_FEATURE_OPTIONS
     RPC_FEATURE_WIFI RPC_FEATURE_BLUETOOTH RPC_FEATURE_BLELINK RPC_FEATURE_BT_CLASSIC RPC_FEATURE_BT_AUDIO
     RPC_SSH RPC_FEATURE_TUNNEL RPC_FEATURE_SD
-    RPC_FEATURE_PERIPHERALS RPC_FEATURE_TABS RPC_FEATURE_DRIVERS RPC_DEV_PACKAGES)
+    RPC_FEATURE_PERIPHERALS RPC_FEATURE_TABS RPC_FEATURE_DRIVERS RPC_FEATURE_BIGSLOT RPC_DEV_PACKAGES)
 set(_rpc_given "")
 foreach(_opt ${RPC_FEATURE_OPTIONS})
     if(DEFINED ${_opt})
@@ -1210,6 +1210,16 @@ else()
 endif()
 target_compile_definitions(rpcortex_v2 PRIVATE RPC_FW_RESERVE=${RPC_FW_RESERVE})
 file(WRITE ${CMAKE_BINARY_DIR}/fw_reserve.txt "${RPC_FW_RESERVE}")
+# The big slot (tools/features.py `bigslot`, Pico W only): the firmware runs from the
+# whole reserve, and the half an update is staged into is gone, with the USB drive
+# that borrows it (storage.cpp). The reserve itself does not change, so neither does
+# where the filesystem starts. build.sh and the tools read the slot from fw_slot.txt.
+if(RPC_FEATURE_BIGSLOT)
+    target_compile_definitions(rpcortex_v2 PRIVATE RPC_FW_BIGSLOT=1)
+    file(WRITE ${CMAKE_BINARY_DIR}/fw_slot.txt "${RPC_FW_RESERVE}")
+elseif(NOT PICO_RP2350)
+    file(REMOVE ${CMAKE_BINARY_DIR}/fw_slot.txt)
+endif()
 # Whether this board's filesystem can hold a firmware image at all. The Pico W's
 # 384 KB cannot hold its 830 KB image, so it never downloads one (`update install`
 # and `features add` name the .uf2 to flash instead) and the code that would is
@@ -1644,6 +1654,7 @@ rpc_add_app(rpcmark)
 rpc_add_app(comet-web)
 rpc_add_app(comet-search)
 rpc_add_app(comet-ask)
+rpc_add_app(tunes)
 rpc_add_app(speedtest)
 rpc_add_app(havoc)
 rpc_add_app(httpd)

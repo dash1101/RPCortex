@@ -640,13 +640,13 @@ class CustomImage(unittest.TestCase):
     def test_the_preset_is_the_build_that_was_flashed(self):
         code, calls, out = self.run_image(["media-player"])
         self.assertEqual(code, 0)
-        self.assertEqual(calls, [["./build.sh", "pico_w", "--with", "btclassic,btaudio,drivers",
-                                  "--without", "ssh,blelink"]])
+        self.assertEqual(calls, [["./build.sh", "pico_w", "--with", "btclassic,btaudio,drivers,bigslot",
+                                  "--without", "blelink"]])
         self.assertIn("Not published", out)
 
     def test_extra_features_are_added_to_a_preset(self):
         _, calls, _ = self.run_image(["media-player", "--without", "sd"])
-        self.assertIn("ssh,blelink,sd", calls[0])
+        self.assertIn("blelink,sd", calls[0])
 
     def test_any_board_and_a_bad_feature_is_refused_before_a_build(self):
         code, calls, _ = self.run_image(["pico2", "--with", "drivers"])

@@ -146,9 +146,18 @@ RpcLock g_fs_lock;
   #endif
 #endif
 
-// Where the firmware runs, and where an update is assembled.
+// Where the firmware runs, and where an update is assembled. A big-slot image
+// (os/CMakeLists.txt, Pico W only) runs from the whole reserve and has no staging
+// area: storage_stage_file_ex and the USB drive refuse, so nothing ever writes
+// over the back half of the running firmware.
+#if defined(RPC_FW_BIGSLOT) && RPC_FW_BIGSLOT
+#define RPC_FW_SLOT    (RPC_FW_RESERVE)
+#define RPC_NO_STAGE   1
+#else
 #define RPC_FW_SLOT    (RPC_FW_RESERVE / 2)
-#define RPC_STAGE_OFF  (RPC_FW_SLOT)
+#define RPC_NO_STAGE   0
+#endif
+#define RPC_STAGE_OFF  (RPC_FW_RESERVE / 2)
 
 // --- the region packages RUN from --------------------------------------------
 //
@@ -1122,6 +1131,7 @@ uint32_t storage_stage_file(const char *path, StorageProgressFn cb, void *ctx) {
 // ROM will not boot, never half an image it would.
 uint32_t storage_stage_file_ex(const char *path, const uint8_t *prefix, uint32_t prefix_len,
                                StorageProgressFn cb, void *ctx) {
+    if (RPC_NO_STAGE) return 0;                // the "staging area" is running firmware
     LockGuard _fs(&g_fs_lock);
     if (!g_mounted) return 0;
     if (prefix_len % FLASH_SECTOR_SIZE) return 0;
@@ -1242,7 +1252,8 @@ bool storage_ab_restore_idle_first(const uint8_t *sector) {
 // first rather than letting the two interleave, since an image half-overwritten
 // by a file drop is the one failure that does not end with a working board.
 uint32_t storage_usb_offset(void) { return storage_stage_offset(); }
-uint32_t storage_usb_bytes(void)  { return storage_fw_slot_bytes(); }
+uint32_t storage_usb_bytes(void)  { return RPC_NO_STAGE ? 0 : storage_fw_slot_bytes(); }
+bool     storage_can_stage(void)  { return !RPC_NO_STAGE; }
 
 bool storage_usb_read(uint32_t off, void *buf, uint32_t len) {
     if (off + len > storage_usb_bytes()) return false;

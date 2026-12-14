@@ -131,7 +131,8 @@ uint32_t storage_reserve_bytes(void);
 // neither survives the other, which is why `update` clears it deliberately
 // rather than writing over a volume the host may still have mounted.
 uint32_t storage_usb_offset(void);
-uint32_t storage_usb_bytes(void);
+uint32_t storage_usb_bytes(void);          // 0 on a big-slot image: no transfer area
+bool     storage_can_stage(void);          // false on a big-slot image (BOOTSEL updates only)
 
 // Raw access to that region. Reads are memory-mapped, so they cost nothing;
 // writes take a whole 4 KB erase block, because that is the unit flash erases

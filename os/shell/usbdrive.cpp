@@ -242,7 +242,8 @@ static int cmd_download(int argc, char **argv) {
         bool other = usbmsc_busy();        // lost a race to another session
         if (!other) usb_mode_leave(USB_MODE_STORAGE);
         out_err(other ? "The drive is already open in another 'download'."
-                      : "The transfer area could not be prepared.");
+                : !storage_usb_bytes() ? "This big-slot image has no USB transfer area (the firmware uses it)."
+                : "The transfer area could not be prepared.");
         return 1;
     }
 

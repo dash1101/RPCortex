@@ -120,7 +120,7 @@ static bool g_full;
 //
 // A drive that appears and disappears is also what the shell already tells
 // people happens, so this is the code catching up with the description.
-static bool usb_offered(void) { return g_open && g_formatted; }
+static bool usb_offered(void) { return g_open && g_formatted && storage_usb_bytes(); }
 
 // --- the block layer --------------------------------------------------------
 //
@@ -376,6 +376,7 @@ bool usbmsc_busy(void) {
 }
 
 bool usbmsc_open(void) {
+    if (!storage_usb_bytes()) return false;    // a big-slot image has no transfer area
     LockGuard _lk(&g_usb_lock);
     if (usbmsc_busy()) return false;
     g_open_pid = task_self();

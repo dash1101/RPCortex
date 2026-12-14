@@ -174,6 +174,17 @@ FEATURES = (
             "program, and the console on it), the driver command (drivers by class, install, "
             "use) and driver scan, which finds what is on an I2C bus and suggests its driver.",
             BOARDS, aliases=("driver", "display"), default=False),
+    # A Pico W whose firmware runs from the whole 1664 KB reserve instead of half of
+    # it. The other half is where an update is staged and the USB drive's transfer
+    # area lives, so an image with this has neither: it is updated by BOOTSEL (rpc
+    # flash) only. What it buys is room: Bluetooth audio, the display hub, microSD AND
+    # SSH in one image. The filesystem does not move, so a board keeps its files
+    # going to and from a standard image.
+    Feature("bigslot", "big", "RPC_FEATURE_BIGSLOT", "RPC_HAS_BIGSLOT", "Big firmware slot",
+            "Firmware runs from the whole flash reserve, twice the room. The price: no "
+            "staged updates and no USB drive, so the board is updated with rpc flash "
+            "(BOOTSEL) only.",
+            ("pico_w",), default=False, aliases=("big", "noupdate")),
     Feature("devpkgs", "dev", "RPC_DEV_PACKAGES", "RPC_DEV_PACKAGES", "Development packages",
             "rpcmark, probe, stress and havoc, baked into the image so a board can be tested "
             "before it has a network. For working on the OS; a release never has them.",
@@ -724,6 +735,10 @@ def image_numbers(board, tag):
     flash = os.path.getsize(binp)
     with open(os.path.join(os.path.dirname(elf), "fw_reserve.txt")) as fh:
         slot = int(fh.read().strip()) // 2
+    slotf = os.path.join(os.path.dirname(elf), "fw_slot.txt")    # A/B partitions, big slot
+    if os.path.exists(slotf):
+        with open(slotf) as fh:
+            slot = int(fh.read().strip())
     return {"flash": flash, "ram": static_ram("arm-none-eabi-size", elf, ARM_RAM), "slot": slot}
 
 
