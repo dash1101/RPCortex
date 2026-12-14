@@ -13,7 +13,7 @@ set(LFS    ${OS}/../littlefs)
 
 set(RPC_CORE
     path repoindex pkgcompat fatapp tui tuikey tuilist iostat rps cmdline interrupt advice stagesink featset
-    svcpolicy powerpolicy framebuf task latency lock logring crashlog idle residency pkgcache pktring sbxladder clockcfg
+    svcpolicy powerpolicy framebuf task latency lock logring crashlog idle residency pkgcache pktring sbxladder clockcfg bus
     secret protect blackbox phasetrace joblist detach perms sudo lineedit fmt civil scanint sysapps pkgindex wasmcheck
     textcore history sha256 sha512 ed25519 relsig imagecheck b64 linkreq updchan
     registry users ident persist out banner vmem arena mpu ptrcheck governor
@@ -91,6 +91,7 @@ else()
 endif()
 if(RPC_FEATURE_TUNNEL)
     list(APPEND RPC_SHELL netpkg)
+    list(APPEND RPC_CORE localdns)
 else()
     list(APPEND RPC_SHELL netpkg_off)
 endif()
