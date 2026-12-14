@@ -611,5 +611,53 @@ class Esp32Board(unittest.TestCase):
             self.assertIsNone(r.not_standard("esp32s3", p))
 
 
+class CustomImage(unittest.TestCase):
+    """`release.py image`: builds with build.sh, names the file features.py names, publishes nothing."""
+
+    def run_image(self, argv, rc=0):
+        import io
+        import contextlib
+        from types import SimpleNamespace
+        calls = []
+        real = r.subprocess.call
+        r.subprocess.call = lambda cmd, cwd=None: (calls.append(cmd), rc)[1]
+        out = io.StringIO()
+        try:
+            a = SimpleNamespace(what=argv[0] if argv else None, with_="", without="")
+            for k, v in zip(argv[1::2], argv[2::2]):
+                setattr(a, "with_" if k == "--with" else "without", v)
+            with contextlib.redirect_stdout(out):
+                code = r.cmd_image(a)
+        finally:
+            r.subprocess.call = real
+        return code, calls, out.getvalue()
+
+    def test_no_argument_lists_the_presets_and_builds_nothing(self):
+        code, calls, out = self.run_image([])
+        self.assertEqual((code, calls), (0, []))
+        self.assertIn("media-player", out)
+
+    def test_the_preset_is_the_build_that_was_flashed(self):
+        code, calls, out = self.run_image(["media-player"])
+        self.assertEqual(code, 0)
+        self.assertEqual(calls, [["./build.sh", "pico_w", "--with", "btclassic,btaudio,drivers",
+                                  "--without", "ssh,blelink"]])
+        self.assertIn("Not published", out)
+
+    def test_extra_features_are_added_to_a_preset(self):
+        _, calls, _ = self.run_image(["media-player", "--without", "sd"])
+        self.assertIn("ssh,blelink,sd", calls[0])
+
+    def test_any_board_and_a_bad_feature_is_refused_before_a_build(self):
+        code, calls, _ = self.run_image(["pico2", "--with", "drivers"])
+        self.assertEqual((code, calls[0][:2]), (0, ["./build.sh", "pico2"]))
+        code, calls, _ = self.run_image(["pico_w", "--with", "bogus"])
+        self.assertEqual((code, calls), (1, []))
+
+    def test_a_failed_build_is_a_failure(self):
+        code, _, _ = self.run_image(["media-player"], rc=2)
+        self.assertEqual(code, 1)
+
+
 if __name__ == "__main__":
     unittest.main()

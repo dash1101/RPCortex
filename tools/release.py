@@ -5,12 +5,25 @@
     tools/release.py notes                the release notes as GitHub will show them
     tools/release.py cut                  dry run: every step is printed, nothing changes
     tools/release.py cut --publish        build, write, commit, tag, push, create the release
+    tools/release.py image [preset|BOARD ...]  build one custom image for a board and stop: nothing
+                                          is published, tagged or written to releases/ (below)
     tools/release.py criteria             RELEASING.md's v2.0 stable list, with what can be
                                           checked by a program checked (out/check.json from
                                           ./check, releases/boards.json, the notes)
     tools/release.py label beta|rc|final  how finished the next release is: v2.0.640-beta, v2.0.702-rc, v2.0.731
     tools/release.py bump minor           v2.0 -> v2.1     (edits os/kernel/kernel.h)
     tools/release.py bump major "Name"    v2.1 -> v3.0     (new codename)
+
+CUSTOM IMAGES (`image`)
+-----------------------
+  tools/release.py image                       the presets, and what each leaves room for
+  tools/release.py image media-player          a Pico W with Bluetooth audio, the display hub and
+                                               microSD (no SSH, no Studio-over-Bluetooth link)
+  tools/release.py image pico_w --with btclassic,btaudio --without ssh,sd
+                                               any image, the way ./build.sh takes it
+It runs ./build.sh (so the host suites run), then prints the file to flash with `rpc flash`, its size,
+SHA-256 and the room left in the slot. A custom image is not offered by `update`; to publish one
+it has to be a VARIANTS entry first, which is a decision about every later release.
 
 WHERE THINGS COME FROM
 ----------------------
@@ -1209,6 +1222,66 @@ def machine_checks(build, record, notes, boards=None, changed=None):
     return res
 
 
+# Named custom images, for `release.py image`: board, build.sh's --with and --without, and what
+# the image is for. Not variants: nothing here is published or offered by `update`.
+IMAGES = {
+    "media-player": ("pico_w", "btclassic,btaudio,drivers", "ssh,blelink",
+                     "Bluetooth audio, the display hub and microSD on a Pico W (1 KB of the slot left)"),
+    "media-player-nosd": ("pico_w", "btclassic,btaudio,drivers", "ssh,blelink,sd",
+                          "the same without microSD, 15 KB of the slot left"),
+}
+
+
+def _csv(text):
+    return [x.strip() for x in (text or "").split(",") if x.strip()]
+
+
+def cmd_image(a):
+    """Build one custom image with ./build.sh and say where it is. Publishes nothing."""
+    sys.path.insert(0, HERE)
+    import features as F
+    if not a.what:
+        print("Presets (tools/release.py image <name>):")
+        for n, (board, w, wo, why) in sorted(IMAGES.items()):
+            print("  %-18s %s: %s" % (n, board, why))
+        print("Or any image: tools/release.py image <board> --with a,b --without c,d")
+        return 0
+    if a.what in IMAGES:
+        board, w, wo, _why = IMAGES[a.what]
+        with_, without = _csv(w) + _csv(a.with_), _csv(wo) + _csv(a.without)
+        without = [x for x in without if x not in _csv(a.with_)]
+    else:
+        board, with_, without = a.what, _csv(a.with_), _csv(a.without)
+    try:
+        chosen, notes = F.resolve(board, with_, without)
+    except F.FeatureError as e:
+        print("release.py image: %s" % e, file=sys.stderr)
+        return 1
+    for n in notes:
+        print("  note: " + n)
+    cmd = ["./build.sh", board]
+    if with_:
+        cmd += ["--with", ",".join(with_)]
+    if without:
+        cmd += ["--without", ",".join(without)]
+    print("Building: " + " ".join(cmd))
+    if subprocess.call(cmd, cwd=ROOT) != 0:
+        print("release.py image: the build failed (or the image is over its slot); see above.", file=sys.stderr)
+        return 1
+    tag = F.variant(board, chosen)
+    name = "rpcortex-v2-%s%s" % (board, ("-" + tag) if tag else "")
+    out = os.path.join(ROOT, "out")
+    for ext in (".uf2", ".bin"):
+        path = os.path.join(out, name + ext)
+        if os.path.exists(path):
+            data = open(path, "rb").read()
+            print("  %-48s %7d KB  sha256 %s" % (os.path.relpath(path, ROOT), len(data) // 1024,
+                                                hashlib.sha256(data).hexdigest()[:16] + "..."))
+    uf2 = os.path.join(out, name + ".uf2")
+    print("\nNot published. Put it on a board with:  rpc flash %s" % (uf2 if os.path.exists(uf2) else name))
+    return 0
+
+
 def cmd_criteria(_a):
     import check
     build = build_number()
@@ -1238,6 +1311,11 @@ def main():
     c.add_argument("--skip-build", action="store_true", help="use the images already in out/")
     c.add_argument("--jobs", type=int, default=3, help="images built at once (default 3)")
     c.set_defaults(fn=cmd_cut)
+    im = sub.add_parser("image", help="build one custom image and stop (nothing is published)")
+    im.add_argument("what", nargs="?", help="a preset (media-player) or a board (pico_w); none lists the presets")
+    im.add_argument("--with", dest="with_", default="", help="features to add, comma separated")
+    im.add_argument("--without", default="", help="features to leave out, comma separated")
+    im.set_defaults(fn=cmd_image)
     sub.add_parser("criteria", help="RELEASING.md's stable criteria, with the checkable ones checked"
                    ).set_defaults(fn=cmd_criteria)
     b = sub.add_parser("bump")
