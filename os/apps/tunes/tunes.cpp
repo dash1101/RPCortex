@@ -34,7 +34,10 @@ RPC_APP_VER_FLAGS("tunes", "1.0", RPC_APP_F_ON_DEMAND);
 #define KEY_PINS    "Apps.tunes.Pins"
 #define KEY_SPEAKER "Apps.tunes.Speaker"
 #define KEY_VOLUME  "Apps.tunes.Volume"
-#define DEF_PINS    "6 7 8 9 10"          // the pins chosen for the Pico W player board
+// Encoder A, B and push, then the back and play buttons. Clear of the OLED's I2C
+// (GP4, GP5) and of the SD card's defaults (CS GP9, SPI0 on GP16, GP18, GP19), so
+// the display, the card and the player all work without changing any pins.
+#define DEF_PINS    "6 7 8 10 11"
 
 static TunesUi g_ui;                       // 2.6 KB: the track list is most of it
 

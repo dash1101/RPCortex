@@ -628,9 +628,12 @@ static void resized(int w, int h) {
 
 static int browse_run(int argc, char **argv);
 static int browse_cmd(int argc, char **argv) {
-    g_pgp = (Page *)fw_malloc(sizeof(Page));
+    // The page last: blocks this size come from the top of the heap, so taken last it
+    // sits against the free space, and giving it back during a fetch hands that
+    // space back in one piece rather than leaving a hole between the other two.
     g_hist = (Hist *)fw_malloc(sizeof(Hist) * HISTORY_N);
     g_b = (Bufs *)fw_malloc(sizeof(Bufs));
+    g_pgp = (Page *)fw_malloc(sizeof(Page));
     if (!g_pgp || !g_hist || !g_b) {
         fw_printf("Not enough memory for a page (%u KB in one piece); 'meminfo' shows the largest.\n",
                   (unsigned)((sizeof(Page) + 1023) / 1024));
