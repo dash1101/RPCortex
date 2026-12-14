@@ -375,6 +375,12 @@ has: the release's `-drv` variant images do (`features available` lists them for
 board). Without it `fw_display_info` returns 0 and a driver's `fw_display_attach`
 returns -2.
 
+`os/apps/tunes` is a whole program built this way: screens drawn with `fw_fb_*` and
+shown on whatever 128x64 display is attached, an EC11 encoder decoded by a task of its
+own every 2 ms, two buttons, and Bluetooth audio (`fw_bta_*`). Its screens are kept in a
+file with no firmware calls but drawing, so `host/tunes_test.cpp` tests them on a
+computer.
+
 ```c
 #define FW_DISPLAY_MONO_VLSB  1      // the fw_fb_* layout: a byte is 8 pixels down, page-major
 
