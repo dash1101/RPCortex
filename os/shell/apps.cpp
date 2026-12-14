@@ -1822,6 +1822,14 @@ void apps_housekeep(void) {
 
 uint32_t apps_memory_report(void);                  // below; `freeup` prints it too
 
+bool apps_demand_has(const char *cmd) {
+    for (uint32_t i = 0; cmd && i < g_demand_n; i++) {
+        const DemandCmd *d = g_demand[i];
+        if (d && !strcmp(d->cmd, cmd)) return true;
+    }
+    return false;
+}
+
 int apps_demand_load(const char *cmd, char *pkg, uint32_t cap) {
     if (!cmd) return 0;
     char name[24] = "";

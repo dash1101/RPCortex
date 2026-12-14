@@ -60,6 +60,8 @@ bool apps_unload(const char *name);
 // 1: loaded (and counted in, so apps_use_end must follow). 0: not such a
 // command. -1: it is, and could not be loaded; the reason was already printed.
 int apps_demand_load(const char *cmd, char *pkg, uint32_t cap);
+// Whether an installed package registers this command (it need not be loaded now).
+bool apps_demand_has(const char *cmd);
 // The load for a command on this task was refused for want of a sandbox (and
 // the person was told): pkg.cpp does not then try the file after the slot.
 bool apps_load_refused(void);

@@ -896,6 +896,23 @@ static int run_one(char *seg, bool *sudo_ran) {
         argc = n - 1;
     }
 
+    // A package's command as a subcommand of another word: `comet search pico` runs the
+    // package command `comet-search` with `pico`, the way git finds git-<name>. Only a
+    // package's command is looked for, so no built-in's own subcommands can be shadowed
+    // (`ssh keygen` is not `ssh-keygen`), and only when that command exists. It lets one
+    // name stand for a family of packages that load apart (comet).
+    char subname[40];
+    if (argc >= 2 && ((argv[1][0] >= 'a' && argv[1][0] <= 'z') || (argv[1][0] >= 'A' && argv[1][0] <= 'Z')) &&
+        strlen(argv[0]) + strlen(argv[1]) + 2 <= sizeof(subname)) {
+        snprintf(subname, sizeof(subname), "%s-%s", argv[0], argv[1]);
+        CommandRef sref;
+        if (apps_demand_has(subname) || (cmd_resolve_copy(subname, &sref) && sref.cmd.owner)) {
+            argv[1] = subname;
+            argv++;
+            argc--;
+        }
+    }
+
     // A copy, not a pointer into the table: see cmd_resolve_copy.
     CommandRef ref;
     const Command *c = cmd_resolve_copy(argv[0], &ref) ? &ref.cmd : nullptr;

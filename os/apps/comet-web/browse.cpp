@@ -500,7 +500,7 @@ static int dump(int argc, char **argv) {
         if (typed[0]) append(typed, sizeof(typed), " ");
         append(typed, sizeof(typed), argv[i]);
     }
-    if (!typed[0]) { fw_printf("Usage: browse -d <url | words> [-w width]\n"); return 1; }
+    if (!typed[0]) { fw_printf("Usage: comet -d <url | words> [-w width]\n"); return 1; }
     g_tui = false;
     g_h = 24;
     char url[URL_MAX];
@@ -574,12 +574,15 @@ static void resized(int w, int h) {
 // --- the loop ----------------------------------------------------------------------
 
 static int browse_cmd(int argc, char **argv) {
+    // `comet web <address>` is `comet <address>`.
+    if (argc > 1 && !strcmp(argv[1], "web")) { argv[1] = argv[0]; argv++; argc--; }
     page_store(store_write, store_read, nullptr);
     g_vis_ok = false;
     if (argc > 1 && !strcmp(argv[1], "-d")) return dump(argc, argv);
     if (argc > 1 && (!strcmp(argv[1], "-h") || !strcmp(argv[1], "--help") || !strcmp(argv[1], "help"))) {
-        fw_printf("Usage: browse [address | site name | words to search for]\n"
-                  "       browse -d <address> [-w <width>]   print the page as text and exit\n"
+        fw_printf("Usage: comet [address | site name | words to search for]\n"
+                  "       comet -d <address> [-w <width>]   print the page as text and exit\n"
+                  "       comet search <words> | comet wiki <topic> | comet ask <question>\n"
                   "Full screen: g goes to an address, Up/Down move between links, Enter opens,\n"
                   "Left goes back, q quits. It needs a terminal; -d works without one.\n");
         return 0;
@@ -686,13 +689,14 @@ static int browse_cmd(int argc, char **argv) {
 }
 
 
-// comet is the web from the shell. This part is the pages as text (comet, browse, www);
+// comet is the web from the shell. This part is the pages as text (comet);
 // comet-search has the instant answers and Wikipedia and comet-ask has Claude, so that
 // someone who only wants one does not load the others' buffers. `pkg install comet`
 // installs all three.
 extern "C" int app_main(int) {
-    rpc_register_command("comet", "the web, as text: comet <url or words>", browse_cmd);
-    rpc_register_command("browse", "the web, as text (as comet)", browse_cmd);
-    rpc_register_command("www", "the web, as text (as comet)", browse_cmd);
+    // One command for the whole family: `comet <url or words>` is this part, and the shell
+    // finds the others as subcommands (`comet search`, `comet wiki`, `comet ask` run the
+    // package commands comet-search, comet-wiki and comet-ask).
+    rpc_register_command("comet", "the web: comet <url or words>, comet search|wiki|ask ...", browse_cmd);
     return 0;
 }

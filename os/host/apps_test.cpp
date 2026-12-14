@@ -353,6 +353,8 @@ int main(void) {
     // piece, and the packages holding the rest, not a bare "not enough memory?".
     {
         ck(apps_demand_add("zzcmd", "z", "zzpkg"), "a demand command registers");
+        ck(apps_demand_has("zzcmd") && !apps_demand_has("zzcmd-x") && !apps_demand_has(nullptr),
+           "apps_demand_has finds a package's command by exact name only (the shell's `comet search` rule)");
         g_heap_free = 146 * 1024; g_heap_largest = 58 * 1024;
         static char cap[4096];
         out_capture_begin_all(cap, sizeof(cap));
@@ -367,6 +369,7 @@ int main(void) {
         ck(strstr(cap, "Packages in memory") != nullptr, "it lists the packages holding memory");
         ck(strstr(cap, "restart") != nullptr, "it says what to do");
         apps_demand_forget("zzpkg");
+        ck(!apps_demand_has("zzcmd"), "and forgets it with its package");
         g_heap_free = 1000; g_heap_largest = 1000;
     }
 

@@ -257,7 +257,7 @@ static int ask_once(const char *question, bool keep, char *answer, unsigned acap
     unsigned kn = fw_file_read(kp, key, ASK_KEY_MAX);
     key[kn] = 0;
     while (kn && (key[kn - 1] == '\n' || key[kn - 1] == '\r' || key[kn - 1] == ' ')) key[--kn] = 0;
-    if (!kn) { snprintf(answer, acap, "No API key yet: 'ask key' sets one."); return 0; }
+    if (!kn) { snprintf(answer, acap, "No API key yet: 'comet ask key' sets one."); return 0; }
     reg("User.Ask_Model", model, sizeof(model), ASK_DEFAULT_MODEL);
     reg("User.Ask_Url", url, sizeof(url), ASK_DEFAULT_URL);
 
@@ -331,11 +331,11 @@ static int ask_once(const char *question, bool keep, char *answer, unsigned acap
 static int ask_cmd(int argc, char **argv) {
     static char answer[8192];
     if (argc >= 2 && (streq(argv[1], "-h") || streq(argv[1], "--help") || streq(argv[1], "help"))) {
-        fw_printf("ask <question>     one question, one answer\n");
-        fw_printf("ask                a conversation (/new starts over, /quit or an empty line ends it)\n");
-        fw_printf("ask key            set your API key (console.anthropic.com)\n");
-        fw_printf("ask model [id]     which model (default %s)\n", ASK_DEFAULT_MODEL);
-        fw_printf("ask status         what it is set to\n");
+        fw_printf("comet ask <question>     one question, one answer\n");
+        fw_printf("comet ask                a conversation (/new starts over, /quit or an empty line ends it)\n");
+        fw_printf("comet ask key            set your API key (console.anthropic.com)\n");
+        fw_printf("comet ask model [id]     which model (default %s)\n", ASK_DEFAULT_MODEL);
+        fw_printf("comet ask status         what it is set to\n");
         return 0;
     }
     if (argc >= 2 && streq(argv[1], "key")) {
@@ -361,7 +361,7 @@ static int ask_cmd(int argc, char **argv) {
         reg("User.Ask_Url", u, sizeof(u), ASK_DEFAULT_URL);
         key_path(kp, sizeof(kp));
         bool have = fw_file_read(kp, k, sizeof(k)) > 0;
-        fw_printf("Model    %s\nAPI      %s\nKey      %s\n", m, u, have ? kp : "not set ('ask key')");
+        fw_printf("Model    %s\nAPI      %s\nKey      %s\n", m, u, have ? kp : "not set ('comet ask key')");
         return 0;
     }
 
@@ -396,7 +396,8 @@ static int ask_cmd(int argc, char **argv) {
 }
 
 extern "C" int app_main(int) {
-    rpc_register_command("ask", "talk to Claude (ask key, then ask <question>)", ask_cmd);
+    // Run as `comet ask ...` (the shell finds it by this name).
+    rpc_register_command("comet-ask", "comet ask <question>: talk to Claude (comet ask key first)", ask_cmd);
     return 0;
 }
 

@@ -364,7 +364,7 @@ static int wiki_list(const char *query_encoded, char *buf, unsigned cap) {
     }
     fw_printf("\n  Articles:\n");
     for (int i = 0; i < n; i++) fw_printf("    %s\n", g_titles[i]);
-    fw_printf("\n  'wiki <title>' reads one.\n\n");
+    fw_printf("\n  'comet wiki <title>' reads one.\n\n");
     return 0;
 }
 
@@ -410,9 +410,9 @@ static int instant_answer(const char *query_encoded, char *buf, unsigned cap,
 
 static void usage(void) {
     fw_printf("Usage:\n");
-    fw_printf("  search <query>       an instant answer, or matching articles\n");
-    fw_printf("  search -w <query>    skip the answer, list articles\n");
-    fw_printf("  wiki <topic>         a one-paragraph summary\n");
+    fw_printf("  comet search <query>      an instant answer, or matching articles\n");
+    fw_printf("  comet search -w <query>   skip the answer, list articles\n");
+    fw_printf("  comet wiki <topic>        a one-paragraph summary\n");
 }
 
 static int search_cmd(int argc, char **argv) {
@@ -474,9 +474,8 @@ static int wiki_cmd(int argc, char **argv) {
 }
 
 extern "C" int app_main(int) {
-    rpc_register_command("search", "look something up over the network", search_cmd);
-    // The package's own name too: it is what someone who just installed it types.
-    rpc_register_command("websearch", "look something up over the network (as search)", search_cmd);
-    rpc_register_command("wiki", "read a one-paragraph summary", wiki_cmd);
+    // Run as `comet search ...` and `comet wiki ...` (the shell finds them by these names).
+    rpc_register_command("comet-search", "comet search <words>: look something up", search_cmd);
+    rpc_register_command("comet-wiki", "comet wiki <topic>: a one-paragraph summary", wiki_cmd);
     return 0;
 }
