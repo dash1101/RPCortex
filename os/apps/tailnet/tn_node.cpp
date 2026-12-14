@@ -176,7 +176,8 @@ static void publish_names(TnNode *n) {
     static_assert(sizeof(TnDnsName) == sizeof(FwDnsName), "the package's record is the firmware's");
     unsigned k = tnm_dns_names(&n->nm, names, sizeof names / sizeof names[0]);
     if (k > FW_DNS_LOCAL_MAX) k = FW_DNS_LOCAL_MAX;
-    fw_dns_local_set((const FwDnsName *)names, k);
+    n->dns_rc = (int16_t)fw_dns_local_set((const FwDnsName *)names, k);
+    n->dns_n = (uint16_t)k;
 }
 
 static void apply_map(TnNode *n) {

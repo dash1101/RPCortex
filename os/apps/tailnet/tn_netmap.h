@@ -77,6 +77,7 @@ struct TnNetmap {
     char     domain[48];
     bool     have_self;
     bool     magic_dns;        // DNSConfig.Proxied: the tailnet answers for its own names
+    uint16_t dns_values;       // values seen inside DNSConfig, for `tailnet status -v`
     // --- everyone else
     TnPeer   peers[TN_MAX_PEERS];
     uint32_t dropped_peers;    // did not fit

@@ -988,14 +988,18 @@ static int run_one(char *seg, bool *sudo_ran) {
     // code is where it stopped; "calling" without "entered" means it never got
     // there at all.
     char phase[40];
-    const char *prev_app = task_shell()->app;
+    char prev_app[sizeof(task_shell()->app)];
+    memcpy(prev_app, task_shell()->app, sizeof(prev_app));
     if (c->owner) {
         snprintf(phase, sizeof(phase), "calling package '%s'", c->name);
         bb_note_phase(phase);
         // Name the package for the duration of the CALL too. It was only set
         // around app_main, so a fault in a registered command reported
         // "in firmware" — which is exactly backwards.
-        task_shell()->app = c->name;
+        // By its package's name, which is what the bus and the resolver look the
+        // caller up by; a command may be named otherwise (comet-web's `comet`).
+        const char *pkg = apps_name_of(c->owner);
+        task_set_app(pkg ? pkg : c->name);
         // And protect it for the duration of the call, the same way app_main is
         // protected. A resident package spends nearly all of its life here
         // rather than in app_main, so covering only the load would have been
@@ -1019,7 +1023,7 @@ static int run_one(char *seg, bool *sudo_ran) {
         out_err("'%s' was unloaded before it could run.", c->name);
         rc = 1;
     }
-    task_shell()->app = prev_app;
+    task_set_app(prev_app);
     if (c->owner) {
         snprintf(phase, sizeof(phase), "'%s' returned", c->name);
         bb_note_phase(phase);

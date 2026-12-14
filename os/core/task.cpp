@@ -546,7 +546,7 @@ int task_spawn(const char *name, const char *path, TaskFn fn, void *arg,
         t->shell.intr_dom = parent->shell.intr_dom;
         t->shell.intr_detached = parent->shell.intr_detached;
         t->shell.elevated = parent->shell.elevated;
-        t->shell.app = parent->shell.app;          // a package's worker is that package
+        memcpy(t->shell.app, parent->shell.app, sizeof(t->shell.app));   // a package's worker is that package
     }
     t->live  = false;        // slots are reused; the memset above only clears info
     t->crit  = 0;
@@ -1271,7 +1271,12 @@ TaskShell *task_shell(void) {
 
 extern "C" const char *task_current_app(void) {
     Task *t = cur();
-    return t ? t->shell.app : nullptr;
+    return t && t->shell.app[0] ? t->shell.app : nullptr;
+}
+
+void task_set_app(const char *name) {
+    TaskShell *s = task_shell();
+    snprintf(s->app, sizeof(s->app), "%s", name ? name : "");
 }
 
 bool task_identity(int pid, bool *own, char *user, uint32_t cap) {

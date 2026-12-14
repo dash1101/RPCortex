@@ -114,6 +114,14 @@ const void *apps_running_image(void) {
     return nullptr;
 }
 
+// The name of the loaded package whose image this is, or null.
+const char *apps_name_of(const void *image) {
+    if (!image) return nullptr;
+    for (int i = 0; i < APPS_MAX; i++)
+        if (g_used[i] && g_apps[i].image == image) return g_apps[i].header.name;
+    return nullptr;
+}
+
 // The ABI minor a loaded package was built against, from its image; 0 when unknown.
 int apps_api_minor_of(const void *image) {
     if (!image) return 0;
@@ -1930,8 +1938,9 @@ static int launch_loaded(LoadedApp *appp, int arg, bool quiet, uint32_t before) 
     uint32_t refused_before = cmd_refused();
 
     api_set_current_app(app.image);
-    const char *prev_app = task_shell()->app;
-    task_shell()->app = app.header.name;
+    char prev_app[sizeof(task_shell()->app)];
+    memcpy(prev_app, task_shell()->app, sizeof(prev_app));
+    task_set_app(app.header.name);
     // The first jump into loaded code. If a crash report stops here the loader
     // produced something that does not execute, which is a very different
     // problem from a package with a bug in it.
@@ -1945,7 +1954,7 @@ static int launch_loaded(LoadedApp *appp, int arg, bool quiet, uint32_t before) 
     bool refused = false;
     int ret = app_run_checked(&app, app.entry, arg, &refused);
     bb_note_phase("app_main returned");
-    task_shell()->app = prev_app;
+    task_set_app(prev_app);
     api_set_current_app(nullptr);
     if (refused) {
         // No sandbox could be had and none was agreed to go without: app_main

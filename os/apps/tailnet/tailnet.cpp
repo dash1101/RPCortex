@@ -17,7 +17,7 @@
 #include <stdio.h>
 #include <string.h>
 
-RPC_APP_VER_FLAGS("tailnet", "0.2", RPC_APP_F_ON_DEMAND | RPC_APP_F_NO_HEAP);
+RPC_APP_VER_FLAGS("tailnet", "0.3", RPC_APP_F_ON_DEMAND | RPC_APP_F_NO_HEAP);
 
 #define DEFAULT_SERVER "https://controlplane.tailscale.com"
 
@@ -218,6 +218,8 @@ static int cmd_status(bool verbose) {
     if (n->nm.dropped_peers) fw_printf("  (%lu peers did not fit)\n", (unsigned long)n->nm.dropped_peers);
     if (!verbose) return 0;
     TnEngine *e = &n->eng;
+    fw_printf("  dns      MagicDNS %s (%u values in DNSConfig); %u names handed over, %d taken\n",
+              n->nm.magic_dns ? "on" : "off", (unsigned)n->nm.dns_values, (unsigned)n->dns_n, (int)n->dns_rc);
     fw_printf("  memory   %lu KB free before it started, %lu with the tunnel up, %lu with the relay, %lu now\n",
               (unsigned long)(n->heap_before / 1024), (unsigned long)(n->heap_up / 1024),
               (unsigned long)(n->heap_relay / 1024), (unsigned long)(fw_heap_free() / 1024));

@@ -464,6 +464,7 @@ static void on_value(TnJson *j, const char *key, TnjType t, const char *v, int l
         else if (!strcmp(key, "PacketFilter") && t == TNJ_NULL) { /* unchanged */ }
         return;
     }
+    if (d >= 2 && !strcmp(K(j, 1), "DNSConfig") && m->dns_values < 0xffff) m->dns_values++;
     if (d == 2 && key && !strcmp(K(j, 1), "DNSConfig") && !strcmp(key, "Proxied")) {
         m->magic_dns = t == TNJ_TRUE;
         m->changed |= TN_CHG_DNS;

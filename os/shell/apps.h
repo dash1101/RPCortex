@@ -117,6 +117,8 @@ uint32_t apps_commands_of(const char *name, char *out, uint32_t cap);
 // package. Freeing it there hands the heap back memory a task is about to
 // return into.
 int apps_busy_pid(const char *name);
+// The name of the loaded package whose image this is, or null.
+const char *apps_name_of(const void *image);
 
 // The image a resident package was loaded at, or null if it is not loaded.
 //

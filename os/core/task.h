@@ -534,7 +534,10 @@ struct TaskShell {
     // task a package spawns is reported as that package. It was one global for
     // the whole device, so a package call on the other core, or a built-in run
     // by a package, could blank or replace the name in someone else's report.
-    const char *app;
+    // A copy, not a pointer: the shell names a command from a copy of it on its
+    // own stack, and a worker that inherited the pointer lost its package as soon
+    // as that command returned. Set it with task_set_app.
+    char        app[24];
     // The image of the package whose app_main this task is running, for tagging
     // the commands it registers (api.cpp). Per task: two packages loading at
     // once on different tasks each tag their own.
@@ -563,6 +566,9 @@ TaskShell *task_shell(void);
 // The package the current task is running (TaskShell.app), or null. Reads only
 // the task table: safe from the fault handler.
 extern "C" const char *task_current_app(void);
+// Name the package the current task is running (null or "" for none), and the
+// whole of the name: the field is the task's own, so the caller's string may go.
+void task_set_app(const char *name);
 
 // The foreground command on the console has returned: every task still running
 // in the console's domain, other than the caller, is background from now on

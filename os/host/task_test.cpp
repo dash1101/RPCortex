@@ -354,13 +354,13 @@ int main(void) {
             task_yield();
             return 0;
         } static int other(void *) {
-            task_shell()->app = "other";
+            task_set_app("other");
             task_yield();
-            task_shell()->app = nullptr;      // leaving its package
+            task_set_app(nullptr);            // leaving its package
             seen_other = task_current_app();
             return 0;
         } };
-        task_shell()->app = "novad1";
+        task_set_app("novad1");
         int c = task_spawn("pkgworker", nullptr, P::child, nullptr, ST, AFFINITY_ANY);
         int o = task_spawn("other", nullptr, P::other, nullptr, ST, AFFINITY_ANY);
         for (int i = 0; i < 6; i++) task_yield();
@@ -368,8 +368,34 @@ int main(void) {
         ck(seen_other == nullptr, "a task's own name clears for it");
         ck(task_current_app() && !strcmp(task_current_app(), "novad1"),
            "another task leaving its package does not clear this one's");
-        task_shell()->app = nullptr;
+        task_set_app(nullptr);
         task_reap(c); task_reap(o);
+    }
+    // The name a worker inherits is its own copy. The shell names a package's
+    // command from a copy of the command on its own stack, and a worker that kept
+    // a pointer to it lost its package the moment that command returned, so the
+    // calls that ask which package is calling (the message bus, MagicDNS) refused
+    // every package's background task.
+    {
+        static const char *late_seen;
+        static char late_buf[24];
+        struct L { static int late(void *) {
+            for (int i = 0; i < 3; i++) task_yield();     // the command has returned
+            late_seen = task_current_app();
+            if (late_seen) { snprintf(late_buf, sizeof late_buf, "%s", late_seen); late_seen = late_buf; }
+            return 0;
+        } };
+        char cmdcopy[24];
+        snprintf(cmdcopy, sizeof cmdcopy, "tailnet");
+        task_set_app(cmdcopy);
+        int w = task_spawn("tailnet", nullptr, L::late, nullptr, ST, AFFINITY_ANY);
+        task_set_app(nullptr);
+        memset(cmdcopy, 'x', sizeof cmdcopy - 1);         // the stack it pointed at, reused
+        cmdcopy[sizeof cmdcopy - 1] = 0;
+        for (int i = 0; i < 8; i++) task_yield();
+        ck(late_seen && !strcmp(late_seen, "tailnet"),
+           "a worker keeps its package's name after the command that started it returns");
+        task_reap(w);
     }
 
     // --- reaping ------------------------------------------------------------

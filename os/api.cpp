@@ -225,7 +225,7 @@ extern "C" int rpc_register_command(const char *name, const char *help,
         // itself, which the built-in top always refused by being there first; with
         // top a package that is not loaded, htop would take it, and typing top
         // opened a full screen (or, through rpc exec, waited on one for ever).
-        const char *app = task_shell()->app;
+        const char *app = task_current_app();
         if (app && strcmp(app, s->pkg) != 0) return 0;
         c.level = (CmdLevel)s->level;
         c.forms = s->forms;

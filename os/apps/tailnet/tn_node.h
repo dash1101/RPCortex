@@ -17,6 +17,8 @@ struct TnNode {
     TnNetmap  nm;
     TnEngine  eng;
     char      url[128];            // the control server, as given
+    int16_t   dns_rc;              // what fw_dns_local_set last returned
+    uint16_t  dns_n;               // and how many names it was given
     bool      have_keys;
     uint64_t  tai_saved;           // the TAI64 seconds high-water mark on flash
     volatile bool stop;            // asked to stop (tailnet down)

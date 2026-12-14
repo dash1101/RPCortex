@@ -24,6 +24,8 @@ Summary:
 ### Improved
 
 ### Fixed
+- A package's background task (one it starts with `fw_task_spawn`) lost track of its package as soon as the command that started it returned, so the message bus and the MagicDNS name table refused every call it made. The task held a pointer to the command's name in a copy on the shell's stack; each task keeps its own copy of the name now, and it is the package's name, so a command named differently from its package (`comet`) is credited to the package too.
+- **tailnet 0.3**: MagicDNS works. `ping dash-pc` and `nslookup dash-pc.<tailnet>.ts.net` resolve to tailnet addresses (needs this firmware: with the old one the names were refused, as above). The package in the index had been built before MagicDNS was added to it. `tailnet status -v` shows whether the tailnet has MagicDNS on and how many names the board answers for.
 
 - `comet` (the page reader) loads and reads pages on a Pico W: its page and history come from the heap while it runs rather than from the package's data block, which had to be found in one 30 KB piece at load and often was not, and on an RP2040 the page keeps half as many lines and links (a long page is cut, and says so).
 - `comet` no longer restarts a Pico W that is on Wi-Fi. Its addresses were held on the stack, which on an RP2040 is the shell's own 8 KB, and the HTTPS handshake underneath ran off its end. They come from the heap now, and the page is given back while the next one is fetched; with the handshake reaching the certificate's signature check, the shell's stack now peaks at 6 of its 8 KB. The page itself still does not open over Wi-Fi on a Pico W (see Known issues); through RPC Studio's bridge, and over plain HTTP, it does.
