@@ -29,7 +29,7 @@ set(RPC_SHELL
     httpclient pkgfetch update_net
     # The stand-ins a Pico image without the feature uses: the commands exist
     # and say why they cannot run (imagefeatures.cpp, RPC_PORT_PENDING).
-    bt_off btaudio_off sd_off periph_off)
+    bt_off blelink_off btaudio_off sd_off periph_off)
 
 # --- the features (tools/features.py decides; build.sh passes them) -------------
 #
@@ -40,7 +40,7 @@ set(RPC_SHELL
 # network files go and net_off.cpp/radio_off.cpp stand in; without SSH,
 # ssh_off.cpp.
 set(_rpc_given "")
-foreach(_opt RPC_FEATURE_WIFI RPC_FEATURE_BLUETOOTH RPC_FEATURE_BT_CLASSIC RPC_FEATURE_BT_AUDIO
+foreach(_opt RPC_FEATURE_WIFI RPC_FEATURE_BLUETOOTH RPC_FEATURE_BLELINK RPC_FEATURE_BT_CLASSIC RPC_FEATURE_BT_AUDIO
              RPC_SSH RPC_FEATURE_TUNNEL RPC_FEATURE_SD RPC_FEATURE_PERIPHERALS RPC_FEATURE_TABS
              RPC_FEATURE_DRIVERS RPC_DEV_PACKAGES)
     if(DEFINED ${_opt})
@@ -193,9 +193,9 @@ target_compile_definitions(${COMPONENT_LIB} PRIVATE
 
     # Nothing with a radio, a card or an add-on driver yet. The stand-ins say so
     # in these words rather than "built without" (imagefeatures.cpp).
-    RPC_HAS_BLUETOOTH=0 RPC_HAS_BT_CLASSIC=0 RPC_HAS_BT_AUDIO=0
+    RPC_HAS_BLUETOOTH=0 RPC_HAS_BLELINK=0 RPC_HAS_BT_CLASSIC=0 RPC_HAS_BT_AUDIO=0
     RPC_HAS_SD=0 RPC_HAS_PERIPHERALS=0
-    RPC_CAN_WIFI=${RPC_CAN_WIFI} RPC_CAN_BLUETOOTH=${RPC_CAN_BLUETOOTH}
+    RPC_CAN_WIFI=${RPC_CAN_WIFI} RPC_CAN_BLUETOOTH=${RPC_CAN_BLUETOOTH} RPC_CAN_BLELINK=${RPC_CAN_BLELINK}
     RPC_CAN_BT_CLASSIC=${RPC_CAN_BT_CLASSIC} RPC_CAN_BT_AUDIO=${RPC_CAN_BT_AUDIO}
     RPC_CAN_SSH=${RPC_CAN_SSH} RPC_CAN_SD=${RPC_CAN_SD} RPC_CAN_PERIPHERALS=${RPC_CAN_PERIPHERALS}
     RPC_STD_SSH=${RPC_STD_SSH}

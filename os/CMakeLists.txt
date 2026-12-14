@@ -263,7 +263,7 @@ target_include_directories(rpcortex_v2 PRIVATE
 # the features. A custom image saves slot headroom and RAM, never filesystem,
 # so moving a board between a standard and a custom image keeps its files.
 set(RPC_FEATURE_OPTIONS
-    RPC_FEATURE_WIFI RPC_FEATURE_BLUETOOTH RPC_FEATURE_BT_CLASSIC RPC_FEATURE_BT_AUDIO
+    RPC_FEATURE_WIFI RPC_FEATURE_BLUETOOTH RPC_FEATURE_BLELINK RPC_FEATURE_BT_CLASSIC RPC_FEATURE_BT_AUDIO
     RPC_SSH RPC_FEATURE_TUNNEL RPC_FEATURE_SD
     RPC_FEATURE_PERIPHERALS RPC_FEATURE_TABS RPC_FEATURE_DRIVERS RPC_DEV_PACKAGES)
 set(_rpc_given "")
@@ -596,10 +596,7 @@ set(RPC_WIFI_SOURCES
     ${OS_ROOT}/core/httpdetail.cpp)
 set(RPC_BLUETOOTH_SOURCES
     ${OS_ROOT}/shell/bt.cpp
-    ${OS_ROOT}/core/btname.cpp
-    ${OS_ROOT}/shell/blelink.cpp
-    ${OS_ROOT}/core/blechan.cpp
-    ${OS_ROOT}/core/btcred.cpp)
+    ${OS_ROOT}/core/btname.cpp)
 
 if(PICO_CYW43_SUPPORTED)
     target_compile_definitions(rpcortex_v2 PRIVATE RPC_HAS_CYW43=1)
@@ -731,8 +728,16 @@ if(RPC_FEATURE_BLUETOOTH)
     # reach, so a media player is a v2 thing and was never a v1 one.
     target_sources(rpcortex_v2 PRIVATE ${RPC_BLUETOOTH_SOURCES})
     # The Bluetooth link's GATT service (shell/blelink_db.gatt), compiled to
-    # blelink_db.h by btstack's own tool at build time.
-    pico_btstack_make_gatt_header(rpcortex_v2 PRIVATE ${OS_ROOT}/shell/blelink_db.gatt)
+    # blelink_db.h by btstack's own tool at build time. Without the blelink feature
+    # none of it is built and blelink_off.cpp stands in (the ATT server and the
+    # service's tables are some 16 KB).
+    if(RPC_FEATURE_BLELINK)
+        target_sources(rpcortex_v2 PRIVATE
+            ${OS_ROOT}/shell/blelink.cpp
+            ${OS_ROOT}/core/blechan.cpp
+            ${OS_ROOT}/core/btcred.cpp)
+        pico_btstack_make_gatt_header(rpcortex_v2 PRIVATE ${OS_ROOT}/shell/blelink_db.gatt)
+    endif()
     target_link_libraries(rpcortex_v2
         pico_btstack_ble
         pico_btstack_cyw43
@@ -779,6 +784,11 @@ if(RPC_FEATURE_BLUETOOTH)
     set_property(TARGET pico_btstack_flash_bank PROPERTY INTERFACE_SOURCES ${_bank_srcs})
 else()
     target_sources(rpcortex_v2 PRIVATE ${OS_ROOT}/shell/bt_off.cpp)
+endif()
+# The Bluetooth link's stand-ins: an image without Bluetooth, and one with it but
+# without the link, both answer as having none.
+if(NOT RPC_FEATURE_BLUETOOTH OR NOT RPC_FEATURE_BLELINK)
+    target_sources(rpcortex_v2 PRIVATE ${OS_ROOT}/shell/blelink_off.cpp)
 endif()
 
 if(RPC_FEATURE_WIFI)
@@ -986,6 +996,7 @@ message(STATUS "Features: ${_rpc_list} (image: ${_rpc_variant})")
 target_compile_definitions(rpcortex_v2 PRIVATE
     RPC_HAS_WIFI=${_rpc_has_WIFI}
     RPC_HAS_BLUETOOTH=${_rpc_has_BLUETOOTH}
+    RPC_HAS_BLELINK=${_rpc_has_BLELINK}
     RPC_HAS_BT_CLASSIC=${_rpc_has_BT_CLASSIC}
     RPC_HAS_BT_AUDIO=${_rpc_has_BT_AUDIO}
     RPC_HAS_SSH=${_rpc_has_SSH}
@@ -996,6 +1007,7 @@ target_compile_definitions(rpcortex_v2 PRIVATE
     RPC_HAS_DRIVERS=${_rpc_has_DRIVERS}
     RPC_CAN_WIFI=${RPC_CAN_WIFI}
     RPC_CAN_BLUETOOTH=${RPC_CAN_BLUETOOTH}
+    RPC_CAN_BLELINK=${RPC_CAN_BLELINK}
     RPC_CAN_BT_CLASSIC=${RPC_CAN_BT_CLASSIC}
     RPC_CAN_BT_AUDIO=${RPC_CAN_BT_AUDIO}
     RPC_CAN_SSH=${RPC_CAN_SSH}

@@ -190,7 +190,7 @@ publishes. README.md, "What each board has", is the table of it.
   in os/CMakeLists.txt (`RPC_WIFI_SOURCES`, `RPC_BLUETOOTH_SOURCES`,
   `RPC_SD_SOURCES`, `RPC_PERIPHERALS_SOURCES`, `RPC_SSH_SOURCES`) and its libraries
   are linked only with it. When it is off, a stand-in file is compiled instead:
-  `net_off.cpp`, `bt_off.cpp`, `sd_off.cpp`, `periph_off.cpp`, and `radio_off.cpp`
+  `net_off.cpp`, `bt_off.cpp`, `blelink_off.cpp`, `sd_off.cpp`, `periph_off.cpp`, and `radio_off.cpp`
   when neither radio is in. A stand-in registers the same command names, help
   lines, levels and aliases, has each answer through `feature_missing()`
   (os/shell/imagefeatures.h: "This image was built without Wi-Fi.", or "This board

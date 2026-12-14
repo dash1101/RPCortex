@@ -16,9 +16,9 @@ def run(*args):
 
 class Standard(unittest.TestCase):
     def test_every_board_gets_what_it_can_have(self):
-        self.assertEqual(F.standard("pico2_w"), ["wifi", "bluetooth", "btclassic", "btaudio", "ssh", "tunnel", "sd", "peripherals", "tabs"])
+        self.assertEqual(F.standard("pico2_w"), ["wifi", "bluetooth", "blelink", "btclassic", "btaudio", "ssh", "tunnel", "sd", "peripherals", "tabs"])
         # The Pico W has SSH and Bluetooth LE, and leaves Bluetooth Classic out to make room.
-        self.assertEqual(F.standard("pico_w"), ["wifi", "bluetooth", "ssh", "sd"])
+        self.assertEqual(F.standard("pico_w"), ["wifi", "bluetooth", "blelink", "ssh", "sd"])
         self.assertEqual(F.standard("pico2"), ["sd", "peripherals", "tabs"])
         # microSD on every board; the Pico leaves the add-on drivers out (the smallest slot).
         self.assertEqual(F.standard("pico"), ["sd"])
@@ -323,9 +323,9 @@ class BuildConf(unittest.TestCase):
         self.assertNotIn("Bluetooth Classic?", out)
 
     def test_adding_classic_on_a_pico_w(self):
-        # board; keep Wi-Fi; keep Bluetooth; add Classic; keep SSH; no package networking;
-        # no drivers; no dev; do not build
-        cmd, _ = self.answers("pico_w\n\n\ny\n\n\n\n\nn\n")
+        # board; keep Wi-Fi; keep Bluetooth; keep the Studio link; add Classic; keep SSH;
+        # no package networking; no drivers; no dev; do not build
+        cmd, _ = self.answers("pico_w\n\n\n\ny\n\n\n\n\nn\n")
         self.assertEqual(cmd, "./build.sh pico_w --with btclassic")
 
     def test_an_image_that_will_not_fit_is_not_offered(self):
@@ -335,7 +335,7 @@ class BuildConf(unittest.TestCase):
             "variants": {"btc": {"flash": 852 * k, "ram": 0, "fits": False}}}}}
         # Pico W with Classic added; nothing else changed. No "Build it now?" answer
         # is given, and none is needed: it is not offered.
-        cmd, out = self.answers("pico_w\n\n\ny\n\n\n\n", sizes=sizes, rc=1)
+        cmd, out = self.answers("pico_w\n\n\n\ny\n\n\n\n", sizes=sizes, rc=1)
         self.assertEqual(cmd, "./build.sh pico_w --with btclassic")
         self.assertIn("will refuse it", out)
         self.assertNotIn("Build it now?", out)

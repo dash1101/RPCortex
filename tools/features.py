@@ -90,6 +90,16 @@ FEATURES = (
             "Bluetooth link to RPC Studio. Classic is a feature of its own, below. It runs "
             "on the radio chip's driver, which comes with Wi-Fi.",
             RADIO, requires=("wifi",), aliases=("bt",)),
+    # The Bluetooth link to RPC Studio (os/shell/blelink.cpp: the GATT service, the secure
+    # channel's session and `bt link`) apart from the rest of Bluetooth, about 16 KB: what
+    # lets a Pico W have Bluetooth audio and the display hub in one image. Scanning,
+    # advertising and Classic do not need it. Left out, Studio finds no Bluetooth link
+    # (HELLO says ble=0) and uses USB, SSH or Wi-Fi as before.
+    Feature("blelink", "ble", "RPC_FEATURE_BLELINK", "RPC_HAS_BLELINK", "Studio over Bluetooth",
+            "The Bluetooth link to RPC Studio: pairing a browser or the phone app and "
+            "talking to the board over Bluetooth LE (`bt link`). The rest of Bluetooth "
+            "does not need it.",
+            RADIO, requires=("bluetooth",), aliases=("btlink", "studiolink")),
     # Classic (BR/EDR), then the audio player on it, as two features. Everything RPC
     # Studio's Bluetooth link, LE scanning and advertising need is LE. Together they
     # were ~45 KB of the Pico W's slot, which is why its standard image has neither;

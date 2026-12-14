@@ -64,6 +64,7 @@ bool feature_board_can(Feature f) {
     switch (f) {
     case FEAT_WIFI:        return RPC_CAN_WIFI;
     case FEAT_BLUETOOTH:   return RPC_CAN_BLUETOOTH;
+    case FEAT_BLELINK:     return RPC_CAN_BLELINK;
     case FEAT_BT_CLASSIC:  return RPC_CAN_BT_CLASSIC;
     case FEAT_BT_AUDIO:    return RPC_CAN_BT_AUDIO;
     case FEAT_SSH:         return RPC_CAN_WIFI;
@@ -91,7 +92,7 @@ int feature_missing(Feature f) {
         out_err("This board's Bluetooth is LE only; it has no Bluetooth Classic.");
         return 1;
     }
-    if (f == FEAT_BLUETOOTH || f == FEAT_SD || f == FEAT_PERIPHERALS) {
+    if (f == FEAT_BLUETOOTH || f == FEAT_BLELINK || f == FEAT_SD || f == FEAT_PERIPHERALS) {
         out_err("%s", RPC_PORT_PENDING);
         return 1;
     }
@@ -106,6 +107,12 @@ int feature_missing(Feature f) {
         why = RPC_CAN_BLUETOOTH ? "This image was built without Bluetooth."
                                 : "This board has no Bluetooth hardware.";
         break;
+    case FEAT_BLELINK:
+        why = !RPC_CAN_BLELINK ? "This board has no Bluetooth hardware."
+            : !RPC_HAS_BLUETOOTH ? "This image was built without Bluetooth."
+            : "This image was built without the Bluetooth link to RPC Studio, for room "
+              "(./build.sh pico_w --with blelink builds it in).";
+        break;
     case FEAT_BT_CLASSIC:
         why = !RPC_CAN_BT_CLASSIC ? "This board has no Bluetooth hardware."
             : "This image has Bluetooth LE but not Bluetooth Classic, which classic scans "
@@ -115,8 +122,8 @@ int feature_missing(Feature f) {
     case FEAT_BT_AUDIO:
         why = !RPC_CAN_BT_AUDIO ? "This board has no Bluetooth hardware."
             : "This image was built without Bluetooth audio (A2DP), which btaudio needs. "
-              "On a Pico W it fits only without the microSD driver: ./build.sh pico_w "
-              "--with btaudio --without sd.";
+              "On a Pico W it fits only without SSH and the microSD driver: ./build.sh "
+              "pico_w --with btclassic,btaudio --without ssh,sd.";
         break;
     case FEAT_SSH:
         why = !RPC_CAN_WIFI ? "This board has no wireless hardware, so it has no SSH."
