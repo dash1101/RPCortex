@@ -22,6 +22,7 @@ Summary:
 - `tools/pkgbuild.py` prints how much RAM each build takes while it runs (data, bss, stack, heap) and warns when a target goes over what it is advised to stay under.
 
 ### Improved
+- `features` opens with the flash in one line: the firmware's size against its slot, what is left, and the filesystem's size. RPC Studio's image view reads it.
 
 ### Fixed
 - A package's background task (one it starts with `fw_task_spawn`) lost track of its package as soon as the command that started it returned, so the message bus and the MagicDNS name table refused every call it made. The task held a pointer to the command's name in a copy on the shell's stack; each task keeps its own copy of the name now, and it is the package's name, so a command named differently from its package (`comet`) is credited to the package too.

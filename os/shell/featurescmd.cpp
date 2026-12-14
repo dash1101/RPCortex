@@ -135,6 +135,15 @@ static void build_args(FeatMask m, char *out, size_t cap) {
 
 static void list_features(void) {
     out_multi("  Image %s%s%s (%s). Each feature's cost:", C_CYAN, running_variant(), C_RESET, FEATTAB_BOARD);
+    // The whole of this board's flash use in one line, for a computer to read too
+    // (RPC Studio's image view): the image against its slot, and the files.
+    {
+        uint32_t fw = storage_firmware_bytes(), slot = storage_fw_slot_bytes();
+        out_multi("  Firmware %lu KB of a %lu KB slot (%lu KB free); files %lu KB.",
+                  (unsigned long)(fw / 1024), (unsigned long)(slot / 1024),
+                  (unsigned long)(slot > fw ? (slot - fw) / 1024 : 0),
+                  (unsigned long)(storage_total_bytes() / 1024));
+    }
     out_multi("  %-12s %-4s %7s %6s", "", "", "flash", "RAM");
     for (int i = 0; i < kTable.n; i++) {
         const FeatRow &r = kRows[i];
