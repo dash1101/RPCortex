@@ -218,6 +218,12 @@ static int fetch_install_once(const char *name, bool last_try) {
     // name on a board is DEVICE-UNCONFIRMED until the repository publishes one.
     RepoBuild b;
     if (!repo_pick_build(&e, MY_ARCH, arch_runs_here(e.arch), &b)) {
+        // The list may predate a build for this board (a WebAssembly one added
+        // for the ESP32-S3, say): fetch it once before saying no.
+        if (!last_try) {
+            out_info("No build of '%s' for this board in its package list; fetching the latest.", name);
+            return INSTALL_STALE;
+        }
         out_err("%s is built for %s; this board is %s.", e.name, e.arch, MY_ARCH);
         out_multi("  A package can list several architectures, or target one deliberately.");
         return 1;

@@ -12,6 +12,7 @@ Summary:
 
 ### New
 
+- **Eight packages for the ESP32-S3.** greet, calc, rpcmark, gzip (with gunzip, zcat and tar), tuidemo, comet-search, backup and fileexp are built from their unchanged sources as WebAssembly too, and the repository lists that build beside the ARM ones (`packages/wasm/`), so `pkg install calc` on an ESP32-S3 installs it; the Picos keep their native builds. On the ESP32-S3 a package's other commands are its first argument (`gzip tar czf ...`). Installed from the repository and run on the board: calc, greet, rpcmark, gzip.
 - **The clock sets itself.** A board with Wi-Fi asks `System.NTP_Server` (pool.ntp.org unless set) right after the boot join, quietly, and logs how it went; `System.Clock_Auto false` turns it off. A board without Wi-Fi gets its time from RPC Studio: the link's HELLO now says `time=` (the board's clock, Unix seconds), and Studio sets the clock when it is more than a minute out. Every board's clock was wrong before this (between two weeks and a year out). Seen on all five boards.
 - Packages can take the place of others: an index entry may say `replaces` (a renamed or merged package), and `pkg upgrade` installs it on a board that has any of them, then removes those. The old ones stay until the new one is in.
 - Package API 1.38: **Bluetooth audio** for packages (`fw_bta_*`: find a speaker, connect, play a WAV to it, pause, volume, status), the code the `btaudio` command runs, which now also has `btaudio disconnect`; and a **message bus** (`fw_bus_*`) so packages can send each other small messages on named topics without knowing of each other. Not yet tried with a speaker.
@@ -28,6 +29,7 @@ Summary:
 - `features` opens with the flash in one line: the firmware's size against its slot, what is left, and the filesystem's size. RPC Studio's image view reads it.
 
 ### Fixed
+- `pkg install` fetches the package list once more before saying a package is not built for this board: a list from before a build for it was published (the ESP32-S3's WebAssembly builds) gave that answer about a package it could install.
 - A WebAssembly app given a relative file name now finds it from the shell's working directory, as a native command does; before, every relative name was looked for under `/` (the runtime resolves it, `.` and `..` included). Seen with gzip on the ESP32-S3 (the runtime: built in on the ESP32-S3, the `wasm` package 1.1 on the Picos).
 - `gzip --help` and `tar --help` print the usage instead of "unknown option", and `--` ends gzip's options (gzip 1.1).
 - Nova D1 1.8.2: with no screen wired, its GUI service gave up but left the knob-reading task running, which kept the whole package (83 KB) in memory. On a Pico 2 W with tailnet that left the largest free block at 16 KB, and the next package could not start. The task now stops with the failed start; the same board keeps a 56 KB block.
