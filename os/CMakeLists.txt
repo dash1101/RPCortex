@@ -1518,7 +1518,7 @@ else()
     set(RPC_NATIVE_TARGET armv8m)
 endif()
 
-# rpc_add_app(name [PIC] [GC] [TARGETS t...] [C_SOURCES ...] [FLAGS ...] [FAST ...])
+# rpc_add_app(name [PIC] [GC] [WASM] [TARGETS t...] [C_SOURCES ...] [FLAGS ...] [FAST ...])
 #
 # PIC opts one package into position-independent code: .text and .rodata carry no
 # absolute address, so they can run from the RP2350's flash slot and only
@@ -1538,14 +1538,34 @@ endif()
 #                       file of the package, C and C++.
 #   FAST <files>        of the C_SOURCES, the ones compiled at -O2 rather than
 #                       -Os: the hot loop of an interpreter, say.
+#   WASM                the same sources also built as a WebAssembly app
+#                       (tools/pkgwasm.py, wasm-sdk/c/rpc_app_wasm.h), carried in
+#                       the fat file as its third slice for the boards that run
+#                       no native code (the ESP32-S3). Only where a wasm32 clang
+#                       is found (wasi-sdk at WASI_SDK_PATH, or clang and wasm-ld)
+#                       when the build is configured; without one the fat file has
+#                       the native slices alone, and the thin files are the same
+#                       either way.
 #   GC                  drop what nothing reaches. Every function and object is
 #                       compiled into a section of its own, the objects are
 #                       partially linked with --gc-sections rooted at app_main
 #                       (apps_gc.ld keeps the header), and that result is folded
 #                       into four sections as usual. Worth it only for a package
 #                       that carries a library it uses part of: WAMR loses 14 KB.
+execute_process(COMMAND python3 ${OS_ROOT}/../tools/pkgwasm.py --have-compiler
+                RESULT_VARIABLE rpc_wasm_cc_rc OUTPUT_QUIET ERROR_QUIET)
+if(rpc_wasm_cc_rc EQUAL 0)
+    set(RPC_WASM_SLICES ON)
+    # The compiler found now is the one used at build time too, whatever the
+    # environment then.
+    set(RPC_WASM_ENV ${CMAKE_COMMAND} -E env "WASI_SDK_PATH=$ENV{WASI_SDK_PATH}")
+    message(STATUS "Packages marked WASM carry a WebAssembly slice (a wasm32 clang was found)")
+else()
+    set(RPC_WASM_SLICES OFF)
+endif()
+
 function(rpc_add_app name)
-    cmake_parse_arguments(ARG "PIC;GC" "" "C_SOURCES;FLAGS;FAST;TARGETS" ${ARGN})
+    cmake_parse_arguments(ARG "PIC;GC;WASM" "" "C_SOURCES;FLAGS;FAST;TARGETS" ${ARGN})
     file(GLOB app_srcs CONFIGURE_DEPENDS ${OS_ROOT}/apps/${name}/*.cpp)
     # Its own headers too, or a change to one rebuilds nothing.
     file(GLOB_RECURSE app_hdrs CONFIGURE_DEPENDS ${OS_ROOT}/apps/${name}/*.h)
@@ -1625,6 +1645,27 @@ function(rpc_add_app name)
         list(APPEND slices "${t}=${out}")
         list(APPEND outs ${out})
     endforeach()
+    if(ARG_WASM AND RPC_WASM_SLICES)
+        set(wasm_out ${CMAKE_BINARY_DIR}/apps/wasm/${name}.wasm)
+        set(wasm_args --src ${app_srcs} -o ${wasm_out})
+        if(ARG_C_SOURCES)
+            list(APPEND wasm_args --c-src ${ARG_C_SOURCES})
+        endif()
+        if(ARG_FLAGS)
+            list(APPEND wasm_args --flags ${fl})
+        endif()
+        add_custom_command(
+            OUTPUT ${wasm_out}
+            COMMAND ${RPC_WASM_ENV} python3 ${OS_ROOT}/../tools/pkgwasm.py ${wasm_args}
+            COMMAND python3 ${OS_ROOT}/../tools/wasmcheck.py ${wasm_out}
+            DEPENDS ${app_srcs} ${app_hdrs} ${ARG_C_SOURCES} ${OS_ROOT}/include/rpc_app.h
+                    ${OS_ROOT}/../tools/pkgwasm.py ${OS_ROOT}/../tools/wasmcheck.py
+                    ${OS_ROOT}/../wasm-sdk/c/rpc_app_wasm.cpp ${OS_ROOT}/../wasm-sdk/c/rpc_app_wasm.h
+                    ${OS_ROOT}/../wasm-sdk/c/rpc.h ${OS_ROOT}/apps/wasm/imports.cpp
+            VERBATIM)
+        list(APPEND slices "wasm=${wasm_out}")
+        list(APPEND outs ${wasm_out})
+    endif()
     set(fat ${CMAKE_BINARY_DIR}/apps/fat/${name}.app)
     add_custom_command(
         OUTPUT ${fat}
@@ -1634,7 +1675,7 @@ function(rpc_add_app name)
     add_custom_target(app_${name} ALL DEPENDS ${outs} ${fat})
 endfunction()
 
-rpc_add_app(calc)
+rpc_add_app(calc WASM)
 # gpio, i2cscan, ws2812, dht and the pnp scan behind `driver scan`: the small hardware
 # tools, one package (apps/hwkit).
 rpc_add_app(hwkit)
@@ -1650,20 +1691,20 @@ rpc_add_app(probe)
 # claimant keeps it, so a worked example that saves 416 bytes by taking it
 # would cost novad1 the 112 KB the slot is there for. greet proves the loader
 # on the ordinary path, which is the path nearly every package uses.
-rpc_add_app(greet)
-rpc_add_app(tuidemo)
+rpc_add_app(greet WASM)
+rpc_add_app(tuidemo WASM)
 rpc_add_app(stress)
-rpc_add_app(rpcmark)
+rpc_add_app(rpcmark WASM)
 # The web from the shell: three packages, installed together as the group "comet".
 rpc_add_app(comet-web)
-rpc_add_app(comet-search)
+rpc_add_app(comet-search WASM)
 rpc_add_app(comet-ask)
 rpc_add_app(tunes)
 rpc_add_app(speedtest)
 rpc_add_app(havoc)
 rpc_add_app(httpd)
-rpc_add_app(backup)
-rpc_add_app(fileexp)
+rpc_add_app(backup WASM)
+rpc_add_app(fileexp WASM)
 rpc_add_app(sysmon)
 rpc_add_app(selftest)
 rpc_add_app(htop)
@@ -1685,7 +1726,7 @@ rpc_add_app(oled)
 # gzip, gunzip, zcat and tar (apps/gzip): its own compressor and uzlib's inflater,
 # the static-Huffman writer and the checksums (MicroPython's lib/uzlib, 2023).
 set(RPC_GZIP_DIR ${OS_ROOT}/apps/gzip)
-rpc_add_app(gzip C_SOURCES ${RPC_GZIP_DIR}/gzcore.c ${RPC_GZIP_DIR}/gzdeflate.c ${RPC_GZIP_DIR}/tarcore.c
+rpc_add_app(gzip WASM C_SOURCES ${RPC_GZIP_DIR}/gzcore.c ${RPC_GZIP_DIR}/gzdeflate.c ${RPC_GZIP_DIR}/tarcore.c
             ${RPC_GZIP_DIR}/uzlib/tinflate.c ${RPC_GZIP_DIR}/uzlib/crc32.c ${RPC_GZIP_DIR}/uzlib/header.c
             ${RPC_GZIP_DIR}/uzlib/adler32.c
             FLAGS -I${RPC_GZIP_DIR} -DNDEBUG)
