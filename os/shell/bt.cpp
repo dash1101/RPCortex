@@ -231,10 +231,13 @@ struct BtSeen {
     char     name[BT_NAME_MAX];
     int      rssi;
     bool     classic;      // found by inquiry rather than by LE scan
+    uint8_t  psrm;         // inquiry: page scan repetition mode and clock offset,
+    uint16_t clock;        // what a name request needs to reach the device quickly
 };
 
 static BtSeen g_seen[BT_MAX_SEEN];
 static uint32_t g_n_seen;
+static volatile bool g_name_wait;    // a remote name request is out
 
 static void seen_add(const uint8_t *addr, const char *name, int rssi, bool classic) {
     // Dedupe by address and keep the strongest sighting, the same way the WiFi
@@ -289,6 +292,8 @@ static void hci_handler(uint8_t type, uint16_t, uint8_t *packet, uint16_t) {
         case GAP_EVENT_INQUIRY_RESULT: {
             bd_addr_t addr;
             gap_event_inquiry_result_get_bd_addr(packet, addr);
+            uint8_t psrm = gap_event_inquiry_result_get_page_scan_repetition_mode(packet);
+            uint16_t clock = gap_event_inquiry_result_get_clock_offset(packet);
             char name[BT_NAME_MAX] = {0};
             if (gap_event_inquiry_result_get_name_available(packet)) {
                 int n = gap_event_inquiry_result_get_name_len(packet);
@@ -299,12 +304,28 @@ static void hci_handler(uint8_t type, uint16_t, uint8_t *packet, uint16_t) {
             int rssi = gap_event_inquiry_result_get_rssi_available(packet)
                      ? (int8_t)gap_event_inquiry_result_get_rssi(packet) : 0;
             seen_add(addr, name, rssi, /*classic*/true);
+            for (uint32_t i = 0; i < g_n_seen; i++)
+                if (!memcmp(g_seen[i].addr, addr, 6)) { g_seen[i].psrm = psrm; g_seen[i].clock = clock; }
             break;
         }
 
         case GAP_EVENT_INQUIRY_COMPLETE:
             g_scanning = false;
             break;
+
+        case HCI_EVENT_REMOTE_NAME_REQUEST_COMPLETE: {
+            bd_addr_t addr;
+            hci_event_remote_name_request_complete_get_bd_addr(packet, addr);
+            if (hci_event_remote_name_request_complete_get_status(packet) == 0) {
+                char name[BT_NAME_MAX];
+                snprintf(name, sizeof(name), "%s", hci_event_remote_name_request_complete_get_remote_name(packet));
+                for (uint32_t i = 0; i < g_n_seen; i++)
+                    if (!memcmp(g_seen[i].addr, addr, 6) && !g_seen[i].name[0])
+                        snprintf(g_seen[i].name, sizeof(g_seen[i].name), "%s", name);
+            }
+            g_name_wait = false;
+            break;
+        }
 #endif
 
         default:
@@ -332,6 +353,12 @@ static bool bt_up(void) {
 
     g_hci_cb.callback = &hci_handler;
     hci_add_event_handler(&g_hci_cb);
+#if RPC_HAS_BT_CLASSIC
+    // An inquiry answers with the signal and the extended data, which carries the
+    // device's name for most speakers. The default mode reports neither, so every
+    // speaker showed as an address. Read once, while the stack starts.
+    hci_set_inquiry_mode(INQUIRY_MODE_RSSI_AND_EIR);
+#endif
     hci_power_control(HCI_POWER_ON);
 
     // The stack comes up asynchronously; it is not usable until it says so.
@@ -575,6 +602,35 @@ static void print_seen(void) {
     }
 }
 
+#if RPC_HAS_BT_CLASSIC
+// Devices whose inquiry answer carried no name are asked for it, one at a time (the
+// controller takes one request at a time), within 12 s in all. Without it a speaker
+// is an address, and a list of addresses is no use for picking one.
+static void ask_names(uint32_t gen) {
+    uint32_t give_up = task_now_ms() + 12000;
+    for (uint32_t i = 0; i < g_n_seen && task_now_ms() < give_up; i++) {
+        if (!g_seen[i].classic || g_seen[i].name[0]) continue;
+        net_op_acquire();
+        bool ok = net_core_ok() && net_radio_gen() == gen && net_radio_is_up();
+        if (ok) {
+            g_name_wait = true;
+            ok = gap_remote_name_request(g_seen[i].addr, g_seen[i].psrm,
+                                         (uint16_t)(g_seen[i].clock | 0x8000)) == 0;
+            if (!ok) g_name_wait = false;
+        }
+        net_op_release();
+        if (!ok) return;
+        // The controller gives up on its own after its page timeout (about 5 s).
+        uint32_t until = task_now_ms() + 6000;
+        while (g_name_wait && task_now_ms() < until && task_now_ms() < give_up) {
+            if (net_radio_gen() != gen) return;
+            task_sleep_ms(50);
+        }
+        if (g_name_wait) return;      // still out: a second request would be refused
+    }
+}
+#endif
+
 // The scan itself. `quiet` is for a package asking through the API: it prints nothing
 // and the caller reads the result with bt_classic_collect.
 static int bt_scan_core(bool classic, unsigned seconds, bool quiet) {
@@ -639,6 +695,9 @@ static int bt_scan_core(bool classic, unsigned seconds, bool quiet) {
     }
     g_scanning = false;
     net_op_release();
+#if RPC_HAS_BT_CLASSIC
+    if (classic) ask_names(gen);
+#endif
     if (!quiet) print_seen();
     return 0;
 }
