@@ -933,7 +933,15 @@ bool begin(void) {
     // device that failed to find its screen once could never be told to look
     // again without a reboot — and looking again after fixing the wiring is
     // exactly what somebody does next.
-    if (!panel) g_claimed = false;
+    //
+    // The input task goes with it. It was started above, before anyone knew there
+    // was no panel, and left running it kept the whole package loaded: a Pico 2 W
+    // whose service gave up at boot still held 83 KB three hours later, and the next
+    // package could not find room for its sandbox.
+    if (!panel) {
+        input().stop();
+        g_claimed = false;
+    }
     return panel;
 }
 

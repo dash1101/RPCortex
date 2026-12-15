@@ -25,7 +25,7 @@
 // help` and `novad1 info` — and three copies of a number that must agree is a
 // version that eventually disagrees with itself in a way nobody notices until a
 // bug report quotes the wrong one.
-#define NOVAD1_VER "1.8.1"
+#define NOVAD1_VER "1.8.2"
 
 // No heap. Every task a package starts gets a sandbox heap of its own for as long
 // as it runs, 12 KB unless the package says it never allocates; the screen and

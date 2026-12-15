@@ -388,6 +388,7 @@ static void test_no_panel(void) {
     g_panel_present = false;
     ok(!gui::begin(), "no panel means no start");
     ok(!gui::started(), "and the claim is released, not held");
+    ok(!input().running(), "and the input task it started is stopped, so the package can unload");
     g_panel_present = true;
     ok(gui::begin(), "so it can be started again once the wiring is fixed");
 }
