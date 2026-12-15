@@ -107,6 +107,14 @@ int fw_time_get(struct FwTime *t) {
 }
 unsigned long fw_random(void) { return 4; }
 int fw_board(char *out, unsigned cap) { snprintf(out, cap, "esp32s3"); return 7; }
+// The shell's working directory, as `pwd` prints it: the runtime asks once per
+// run for a relative path (imports.cpp, rpcw_abs).
+static std::string g_pwd = "/";
+int fw_shell_run(const char *line, char *out, uint32_t cap) {
+    if (strcmp(line, "pwd") != 0) return -1;
+    snprintf(out, cap, "%s\n", g_pwd.c_str());
+    return 0;
+}
 
 int fw_file_exists(const char *p) { return g_files.count(p) || g_dirs.count(p); }
 uint32_t fw_file_size(const char *p) { return g_files.count(p) ? (uint32_t)g_files[p].size() : 0; }
@@ -329,10 +337,20 @@ static void test_gzip(void) {
     rc = run("gzip", {"tar", "tzf", "/home/me/d.tar.gz"});
     ck(rc == 0 && has(g_out, "notes.txt") && has(g_out, "b.txt.gz"), "tar: lists it", g_out);
 
-    // A relative name: there is no working directory, so it is taken from /.
+    // A relative name is taken from the shell's working directory, as a native
+    // command's is; "." and ".." work, and the name is shown as it was typed.
+    g_pwd = "/home/me/docs";
+    rc = run("gzip", {"-k", "notes.txt"});
+    ck(rc == 0 && g_files.count("/home/me/docs/notes.txt.gz") && has(g_out, "notes.txt.gz") &&
+       !has(g_out, "./"), "gzip: a relative name is taken from the working directory", g_out);
+    rc = run("gzip", {"zcat", "../docs/./notes.txt.gz"});
+    ck(rc == 0 && has(g_out, g_files["/home/me/docs/notes.txt"].c_str()), "zcat: with . and ..", g_out);
+    g_pwd = "/";
     g_files["/r.txt"] = "root file\n";
     rc = run("gzip", {"r.txt"});
-    ck(rc == 0 && g_files.count("/r.txt.gz"), "gzip: a relative name is taken from /", g_out);
+    ck(rc == 0 && g_files.count("/r.txt.gz"), "gzip: from /, a relative name is under /", g_out);
+    rc = run("gzip", {"--help"});
+    ck(rc == 0 && has(g_out, "Usage: gzip") && !has(g_out, "unknown option"), "gzip --help", g_out);
 }
 
 static void test_rpcmark(void) {

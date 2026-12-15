@@ -28,6 +28,8 @@ Summary:
 - `features` opens with the flash in one line: the firmware's size against its slot, what is left, and the filesystem's size. RPC Studio's image view reads it.
 
 ### Fixed
+- A WebAssembly app given a relative file name now finds it from the shell's working directory, as a native command does; before, every relative name was looked for under `/` (the runtime resolves it, `.` and `..` included). Seen with gzip on the ESP32-S3.
+- `gzip --help` and `tar --help` print the usage instead of "unknown option", and `--` ends gzip's options (gzip 1.1).
 - Nova D1 1.8.2: with no screen wired, its GUI service gave up but left the knob-reading task running, which kept the whole package (83 KB) in memory. On a Pico 2 W with tailnet that left the largest free block at 16 KB, and the next package could not start. The task now stops with the failed start; the same board keeps a 56 KB block.
 - On the Pico 2 and Pico 2 W, HTTPS to sites on Cloudflare's SSL.com certificate chain (example.com among them) is trusted: SSL.com TLS ECC Root CA 2022 joins the built-in roots. The Pico and Pico W keep their shorter list, which has no slot to spare; those sites work there through RPC Studio's bridge, or with the root added to `/os/ca.pem`.
 - A package's background task (one it starts with `fw_task_spawn`) lost track of its package as soon as the command that started it returned, so the message bus and the MagicDNS name table refused every call it made. The task held a pointer to the command's name in a copy on the shell's stack; each task keeps its own copy of the name now, and it is the package's name, so a command named differently from its package (`comet`) is credited to the package too.

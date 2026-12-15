@@ -27,7 +27,7 @@ extern "C" {
 #include "tarcore.h"
 }
 
-RPC_APP_VER_FLAGS("gzip", "1.0", RPC_APP_F_ON_DEMAND | RPC_APP_HEAP_KB(48));
+RPC_APP_VER_FLAGS("gzip", "1.1", RPC_APP_F_ON_DEMAND | RPC_APP_HEAP_KB(48));
 
 #define PATH_MAX_ 192
 
@@ -56,6 +56,8 @@ static bool abs_path(const char *in, char *out, unsigned cap) {
 // A path as the user would type it from the working directory.
 static const char *shown(const char *path) {
     size_t n = strlen(g_cwd);
+    // "." is the WebAssembly build's working directory (rpc_app_wasm.cpp, pwd).
+    if (n == 1 && g_cwd[0] == '.' && path[0] == '.' && path[1] == '/') return path + 2;
     if (n == 1 && g_cwd[0] == '/' && path[0] == '/' && path[1]) return path + 1;
     if (n > 1 && !strncmp(path, g_cwd, n) && path[n] == '/') return path + n + 1;
     return path;
@@ -246,11 +248,23 @@ static int unpack_one(const char *arg, bool keep, bool force, bool to_console) {
     return 0;
 }
 
+static int gz_usage(const char *name, int rc) {
+    fw_printf("Usage: %s [-k] [-f] <file>...\n", name);
+    fw_printf("  gzip f      compress to f.gz (the original goes; -k keeps it)\n");
+    fw_printf("  gunzip f.gz back to f (gzip -d is the same); zcat f.gz prints it\n");
+    fw_printf("  -f replaces an output that already exists\n");
+    return rc;
+}
+
 static int gz_cmd(int argc, char **argv) {
     bool unzip = !strcmp(argv[0], "gunzip"), cat = !strcmp(argv[0], "zcat");
     bool keep = cat, force = false;
     int first = 1;
     for (; first < argc && argv[first][0] == '-' && argv[first][1]; first++) {
+        if (!strcmp(argv[first], "--")) { first++; break; }       // the rest are names
+        if (!strcmp(argv[first], "--help") || !strcmp(argv[first], "-h"))
+            return gz_usage(argv[0], 0);
+        if (argv[first][1] == '-') { fw_printf("[!] unknown option %s\n", argv[first]); return 2; }
         for (const char *o = argv[first] + 1; *o; o++) {
             if (*o == 'k') keep = true;
             else if (*o == 'f') force = true;
@@ -259,13 +273,7 @@ static int gz_cmd(int argc, char **argv) {
             else { fw_printf("[!] unknown option -%c\n", *o); return 2; }
         }
     }
-    if (first >= argc) {
-        fw_printf("Usage: %s [-k] [-f] <file>...\n", argv[0]);
-        fw_printf("  gzip f      compress to f.gz (the original goes; -k keeps it)\n");
-        fw_printf("  gunzip f.gz back to f (gzip -d is the same); zcat f.gz prints it\n");
-        fw_printf("  -f replaces an output that already exists\n");
-        return 2;
-    }
+    if (first >= argc) return gz_usage(argv[0], 2);
     if (!load_cwd()) { fw_printf("[!] could not read the working directory\n"); return 1; }
     int bad = 0;
     if (unzip || cat) {
@@ -543,6 +551,7 @@ static int tar_usage(void) {
 }
 
 static int tar_cmd(int argc, char **argv) {
+    if (argc >= 2 && (!strcmp(argv[1], "--help") || !strcmp(argv[1], "-h"))) { tar_usage(); return 0; }
     if (argc < 3) return tar_usage();
     const char *m = argv[1][0] == '-' ? argv[1] + 1 : argv[1];
     char mode = 0; bool z = false, f = false;

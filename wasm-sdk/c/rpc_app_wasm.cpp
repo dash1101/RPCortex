@@ -347,7 +347,11 @@ void fw_reboot(void) {
 
 int fw_shell_run(const char *line, char *out, uint32_t cap) {
     if (line && !strcmp(line, "pwd")) {
-        if (out && cap) snprintf(out, cap, "/\n");
+        // "." rather than a real directory: the runtime takes every relative
+        // path from the shell's working directory itself (imports.cpp,
+        // rpcw_abs), so a package that joins its arguments onto this gets
+        // "./name", which lands where the user meant.
+        if (out && cap) snprintf(out, cap, ".\n");
         return 0;
     }
     if (out && cap) snprintf(out, cap, "not available to a WebAssembly app\n");

@@ -79,6 +79,14 @@ int fw_line_read(char *buf, int cap) { snprintf(buf, cap, "typed"); return 5; }
 int fw_time_get(struct FwTime *t) { memset(t, 0, sizeof(*t)); t->year = 2026; return 1; }
 unsigned long fw_random(void) { return 4; }
 int fw_board(char *out, unsigned cap) { snprintf(out, cap, "host"); return 1; }
+// The shell's working directory, as `pwd` prints it: the runtime asks once per
+// run for a relative path (imports.cpp, rpcw_abs).
+static std::string g_pwd = "/";
+int fw_shell_run(const char *line, char *out, uint32_t cap) {
+    if (strcmp(line, "pwd") != 0) return -1;
+    snprintf(out, cap, "%s\n", g_pwd.c_str());
+    return 0;
+}
 int fw_file_exists(const char *p) { g_file_calls++; return g_files.count(p) ? 1 : 0; }
 uint32_t fw_file_size(const char *p) { g_file_calls++; return g_files.count(p) ? (uint32_t)g_files[p].size() : 0; }
 uint32_t fw_file_read(const char *p, void *buf, uint32_t cap) {

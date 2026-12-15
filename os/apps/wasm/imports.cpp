@@ -70,6 +70,57 @@ static bool cstr(wasm_exec_env_t env, uint32_t off, uint32_t len, char *out, uin
 
 // A string argument pair (index i, i+1) as a path. On a bad pointer returns
 // from the native (the trap is already set); on a bad length returns -1.
+// A relative path is taken from the shell's working directory, as a native
+// command's would be: an app has no working directory of its own, and before
+// this every relative name it was given was looked for under /. The directory
+// is asked for once per run (rpcw_imports_begin forgets it), on first need.
+static char   g_cwd[PATH_CAP];
+static int8_t g_cwd_state;          // 0 not asked yet, 1 known, -1 could not ask: /
+
+// Appends the segments of src to out (o bytes used), taking out "." and ".."
+// and folding runs of "/". False when it would not fit.
+static bool add_segments(char *out, size_t cap, size_t *o, const char *src) {
+    for (const char *q = src; *q;) {
+        while (*q == '/') q++;
+        const char *e = q;
+        while (*e && *e != '/') e++;
+        size_t len = (size_t)(e - q);
+        if (len == 0 || (len == 1 && q[0] == '.')) {
+        } else if (len == 2 && q[0] == '.' && q[1] == '.') {
+            while (*o && out[*o - 1] != '/') (*o)--;
+            if (*o) (*o)--;
+        } else {
+            if (*o + 1 + len >= cap) return false;
+            out[(*o)++] = '/';
+            memcpy(out + *o, q, len);
+            *o += len;
+        }
+        q = e;
+    }
+    return true;
+}
+
+static bool rpcw_abs(char *path, uint32_t cap) {
+    if (path[0] == '/') return true;
+    if (g_cwd_state == 0) {
+        g_cwd_state = -1;
+        if (fw_shell_run("pwd", g_cwd, sizeof(g_cwd)) == 0) {
+            size_t n = strlen(g_cwd);
+            while (n && (g_cwd[n - 1] == '\n' || g_cwd[n - 1] == '\r' || g_cwd[n - 1] == ' ')) g_cwd[--n] = 0;
+            if (n && g_cwd[0] == '/') g_cwd_state = 1;
+        }
+    }
+    char out[PATH_CAP];
+    size_t o = 0;
+    if (g_cwd_state == 1 && !add_segments(out, sizeof(out), &o, g_cwd)) return false;
+    if (!add_segments(out, sizeof(out), &o, path)) return false;
+    if (!o) out[o++] = '/';
+    out[o] = 0;
+    if (o >= cap) return false;
+    memcpy(path, out, o + 1);
+    return true;
+}
+
 #define GET_PATH(var, i, what)                                                   \
     char var[PATH_CAP];                                                          \
     do {                                                                         \
@@ -79,6 +130,7 @@ static bool cstr(wasm_exec_env_t env, uint32_t off, uint32_t len, char *out, uin
             if (too_long_) RET_I32(-1);                                          \
             return;                                                              \
         }                                                                        \
+        if (!rpcw_abs(var, sizeof(var))) { RET_I32(-1); return; }                \
     } while (0)
 
 // --- the console -------------------------------------------------------------
@@ -526,6 +578,7 @@ bool rpcw_imports_register(void) {
 
 void rpcw_imports_begin(RpcwRun *run) {
     g_run = run;
+    g_cwd_state = 0;
     rpcw_poll_countdown = RPCW_POLL_EVERY;
     g_last_yield = fw_millis();
 }
