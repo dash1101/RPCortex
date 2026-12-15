@@ -820,18 +820,21 @@ The name, version and fw_malloc arena come from the package's `RPC_APP_VER_FLAGS
 - `__wasm__` is defined for the rare part of a package that has to differ:
   `backup` refuses a restore, which would need the reboot.
 
-Built this way, with an 8 KB C stack (the instruction set and exports as above):
+Built this way, with an 8 KB C stack (the instruction set and exports as above).
+The peak is the host suite's, on a 64-bit computer with AddressSanitizer, and
+overstates what a board needs (a hello that peaks at 14 KB on a Pico reads 27 KB
+there); it is for comparing the packages with each other:
 
 | Package | .wasm | Peak, host run | What it lacks |
 |---|---|---|---|
 | greet | 4 KB | 27 KB | |
 | calc | 13 KB | 42 KB | |
 | rpcmark | 6 KB | 44 KB | its scores measure the interpreter, not the chip |
-| gzip (gunzip, zcat, tar) | 28 KB | 126 KB | relative names are taken from `/`; its 48 KB arena puts it past what a Pico gives an app |
+| gzip (gunzip, zcat, tar) | 28 KB | 126 KB | relative names are taken from `/`; its 48 KB arena is more than a Pico gives an app (a Pico takes the native slice) |
 | tuidemo | 14 KB | 43 KB | |
 | comet-search (comet-wiki) | 9 KB | 50 KB | |
 | backup | 11 KB | 40 KB | `restore` (it ends in a reboot) |
-| fileexp (files, fm, explorer) | 18 KB | 64 KB | opening a file in `edit`, copy and move, installing a package: each runs a shell command |
+| fileexp (files, fm, explorer) | 18 KB | 64 KB | opening a file (Enter runs `edit`: the screen closes and comes back with nothing done), copy and move, installing a package: each runs a shell command |
 
 `os/host/wasmapps_test.cpp` builds these (when there is a wasm32 clang) and runs
 each under the real runtime with a smoke check of what it is for. None has been
