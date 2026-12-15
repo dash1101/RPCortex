@@ -983,11 +983,17 @@ static volatile bool g_rejoining;       // a rejoin task is running
 static uint32_t      g_watch_next_ms;   // when the link is next looked at
 static uint32_t      g_rejoin_at_ms;    // 0, or when to rejoin a link found down
 
+void net_clock_autosync(void);     // netapps.cpp
+
 static int autoconnect_task(void *) {
     bool ok = wifi_autoconnect(/*quiet*/true, /*persist*/true) == 0;
     g_join_ok = ok;
     g_join_done = true;
     g_watching = true;
+    // The clock, on this task while it still has the radio's attention: a few
+    // hundred milliseconds normally, 7.5 s at most when no server answers, and
+    // nothing printed either way (netapps.cpp, net_clock_autosync).
+    if (ok) net_clock_autosync();
     return ok ? 0 : 1;
 }
 

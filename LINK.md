@@ -279,6 +279,11 @@ percent-encoded (a space is `%20`, a percent sign `%25`) so that every field is
 one `key=value` word. Fields may be added in later versions; a host ignores keys
 it does not know.
 
+`time` (firmware from 2026-12-15) is the board's clock in Unix seconds, UTC; it is
+left out while the clock is not running. Boards have no battery-backed clock, so a
+host may put it right with `EXEC date set YYYY-MM-DD HH:MM:SS` (UTC, an admin's
+command) when it is off. RPC Studio does that when it is more than a minute out.
+
 ### PING
 
 ```

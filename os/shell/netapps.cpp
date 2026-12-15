@@ -26,6 +26,7 @@
 #include "task.h"
 #include "netown.h"
 #include "civil.h"
+#include "logring.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -413,15 +414,15 @@ static void ntp_recv(void *, struct udp_pcb *, struct pbuf *p,
     pbuf_free(p);
 }
 
-static int ntp_sync(const char *server, bool set_clock) {
-    if (!require_network()) return 1;
+static int ntp_sync(const char *server, bool set_clock, bool quiet = false) {
+    if (!net_is_connected()) { if (!quiet) out_err("Not connected. Use 'wifi connect <ssid>' first."); return 1; }
 
     // As for ping: one owner, from the resolve to the socket being removed.
     NetOwn own;
-    if (!own.ok) { out_err("Could not reach the wireless chip from this task."); return 1; }
+    if (!own.ok) { if (!quiet) out_err("Could not reach the wireless chip from this task."); return 1; }
 
     ip_addr_t addr;
-    if (!resolve_host(server, &addr)) { out_err("Could not resolve '%s'.", server); return 1; }
+    if (!resolve_host(server, &addr)) { if (!quiet) out_err("Could not resolve '%s'.", server); return 1; }
 
     struct udp_pcb *pcb;
     {
@@ -429,10 +430,10 @@ static int ntp_sync(const char *server, bool set_clock) {
         pcb = udp_new_ip_type(IPADDR_TYPE_ANY);
         if (pcb) udp_recv(pcb, ntp_recv, nullptr);
     }
-    if (!pcb) { out_err("Could not open a UDP socket."); return 1; }
+    if (!pcb) { if (!quiet) out_err("Could not open a UDP socket."); return 1; }
 
     g_ntp.got = false;
-    out_info("Querying %s (%s)...", server, ipaddr_ntoa(&addr));
+    if (!quiet) out_info("Querying %s (%s)...", server, ipaddr_ntoa(&addr));
 
     bool sent = false;
     for (int attempt = 0; attempt < 3 && !g_ntp.got; attempt++) {
@@ -452,15 +453,15 @@ static int ntp_sync(const char *server, bool set_clock) {
 
     { LwipLock lk; udp_remove(pcb); }
 
-    if (!sent)      { out_err("Could not send the request."); return 1; }
-    if (!g_ntp.got) { out_err("No reply from %s.", server); return 1; }
+    if (!sent)      { if (!quiet) out_err("Could not send the request."); return 1; }
+    if (!g_ntp.got) { if (!quiet) out_err("No reply from %s.", server); return 1; }
 
     struct tm utc_tm;
     civil_tm((int64_t)g_ntp.unix_secs, &utc_tm);
     const struct tm *utc = &utc_tm;
 
     if (!set_clock) {
-        out_multi("  %04d-%02d-%02d %02d:%02d:%02d UTC",
+        if (!quiet) out_multi("  %04d-%02d-%02d %02d:%02d:%02d UTC",
                   utc->tm_year + 1900, utc->tm_mon + 1, utc->tm_mday,
                   utc->tm_hour, utc->tm_min, utc->tm_sec);
         return 0;
@@ -468,18 +469,34 @@ static int ntp_sync(const char *server, bool set_clock) {
 
     struct tm t = *utc;
     t.tm_isdst = 0;
-    if (!aon_timer_set_time_calendar(&t)) { out_err("Could not set the clock."); return 1; }
+    if (!aon_timer_set_time_calendar(&t)) { if (!quiet) out_err("Could not set the clock."); return 1; }
     // The clock is now trustworthy, which is what lets file timestamps be
     // recorded — the same flag `date set` writes.
     reg_set("System.Clock_Set", "true");
     clock_persist();        // remember it, so a cold boot comes up near here
 
     int off = (int)reg_get_int("System.TZ_Offset", 0);
-    out_ok("Clock synced.");
-    out_multi("  %04d-%02d-%02d %02d:%02d:%02d UTC%s",
+    if (!quiet) out_ok("Clock synced.");
+    if (!quiet) out_multi("  %04d-%02d-%02d %02d:%02d:%02d UTC%s",
               t.tm_year + 1900, t.tm_mon + 1, t.tm_mday,
               t.tm_hour, t.tm_min, t.tm_sec, off ? "  (offset applied on display)" : "");
     return 0;
+}
+
+
+// The clock after a join, with nobody asking. A board has no battery-backed
+// clock: it comes up at whatever clock_persist() last saved, which on a board
+// left unplugged for a week is a week behind, and nothing corrected it unless
+// somebody typed `ntp`. Called by the boot join's own task once it has joined
+// (net.cpp, autoconnect_task), so it runs where the radio already belongs and
+// prints nothing; the log says how it went. `System.Clock_Auto false` turns it off.
+void net_clock_autosync(void) {
+    if (!strcmp(reg_get("System.Clock_Auto", "true"), "false")) return;
+    const char *server = reg_get("System.NTP_Server", "pool.ntp.org");
+    if (ntp_sync(server, /*set*/true, /*quiet*/true) == 0)
+        log_addf(LOG_K_INFO, "clock: synced from %s after joining Wi-Fi", server);
+    else
+        log_addf(LOG_K_WARN, "clock: no answer from %s after joining Wi-Fi; 'ntp' tries again", server);
 }
 
 static int cmd_ntp(int argc, char **argv) {

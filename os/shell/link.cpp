@@ -27,6 +27,9 @@
 #include "logring.h"
 #include "httproute.h"
 #include "bridge.h"
+#include "civil.h"
+#include "pico/aon_timer.h"
+#include <time.h>
 #include "blelink.h"
 
 #include <stdarg.h>
@@ -239,9 +242,17 @@ static void hello(LinkState *st) {
 #else
     const char *arch = "armv8m";
 #endif
-    frame(st, "HELLO proto=%d os=%s build=%s board=%s arch=%s user=%s cwd=%s chunk=%d exec_max=%d bridge=%d ble=%d",
+    // time=: the board's clock in Unix seconds (UTC), so a host can put it right
+    // (a board has no battery-backed clock, and one without Wi-Fi has nothing
+    // else to correct it). Left out while the clock is not running. A key a host
+    // does not know is ignored, so this needs no protocol bump (LINK.md).
+    char clock[24] = "";
+    struct tm now;
+    if (aon_timer_get_time_calendar(&now))
+        snprintf(clock, sizeof(clock), " time=%lld", (long long)civil_epoch(&now));
+    frame(st, "HELLO proto=%d os=%s build=%s board=%s arch=%s user=%s cwd=%s chunk=%d exec_max=%d bridge=%d ble=%d%s",
           LINK_PROTO, RPC_OS_VERSION, RPC_OS_BUILD, PICO_BOARD, arch, u ? u : "", cwd,
-          LINK_CHUNK, LINK_EXEC_MAX, bridge_available() ? 1 : 0, blelink_available() ? 1 : 0);
+          LINK_CHUNK, LINK_EXEC_MAX, bridge_available() ? 1 : 0, blelink_available() ? 1 : 0, clock);
 }
 
 // An EXEC's output goes to the computer AS IT IS PRINTED, from the printing
