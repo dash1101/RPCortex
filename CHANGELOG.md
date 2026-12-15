@@ -22,6 +22,7 @@ Summary:
 - `tools/pkgbuild.py` prints how much RAM each build takes while it runs (data, bss, stack, heap) and warns when a target goes over what it is advised to stay under.
 
 ### Improved
+- Boards with Bluetooth have about 7 KB more firmware room: Bluetooth's AES-128 now runs on the AES that TLS already carries, instead of a second copy with its own tables. The Pico W has 14 KB of its slot left, the Pico 2 W 13 KB.
 - `features` opens with the flash in one line: the firmware's size against its slot, what is left, and the filesystem's size. RPC Studio's image view reads it.
 
 ### Fixed

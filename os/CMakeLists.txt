@@ -742,6 +742,10 @@ if(RPC_FEATURE_BLUETOOTH)
         pico_btstack_ble
         pico_btstack_cyw43
         pico_btstack_run_loop_async_context)
+    # btstack's AES-128 on mbedtls's, so rijndael.c and its tables drop out (core/btaes.c).
+    target_sources(rpcortex_v2 PRIVATE ${OS_ROOT}/core/btaes.c)
+    target_link_options(rpcortex_v2 PRIVATE
+        -Wl,--wrap=rijndaelSetupEncrypt -Wl,--wrap=rijndaelEncrypt)
     # Classic, and the audio player on it (tools/features.py, btclassic and
     # btaudio). Without Classic btstack_config.h leaves ENABLE_CLASSIC out; without
     # audio btaudio_off.cpp says why. The classic library lists A2DP and the rest,

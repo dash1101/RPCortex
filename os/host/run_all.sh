@@ -298,6 +298,9 @@ SRC[ed25519_test]="$CORE/ed25519.cpp $CORE/sha512.cpp $OUT/libmbed.a"
 FLAGS[ed25519_test]="$SSH_FLAGS"
 # The Bluetooth link's channel (LINK.md "Over Bluetooth"): vectors made on
 # WebCrypto, every bad record and handshake, framing, and a short fuzz.
+# btstack's AES-128 on mbedtls (core/btaes.c) against rijndael.c, which it replaces.
+SRC[btaes_test]="$CORE/btaes.c $SDK_DIR/lib/btstack/3rd-party/rijndael/rijndael.c $OUT/libmbed.a"
+FLAGS[btaes_test]="$SSH_FLAGS -I$SDK_DIR/lib/btstack/3rd-party/rijndael"
 SRC[blechan_test]="$CORE/blechan.cpp $CORE/sha256.cpp $OUT/libmbed.a"
 FLAGS[blechan_test]="$SSH_FLAGS"
 # The TLS pump's yield points (shell/tlspump.cpp): Mbed TLS as the firmware builds
@@ -326,7 +329,7 @@ if [ "$MBED_OK" -eq 1 ]; then
 fi
 SRC[tlsyield_test]="$OUT/libmbed_plain.a"
 FLAGS[tlsyield_test]="-O2 $SSH_FLAGS ${TLSYIELD_WRAP--Wl,--wrap=mbedtls_mpi_mul_mpi -Wl,--wrap=mbedtls_mpi_exp_mod -Wl,--wrap=mbedtls_mpi_exp_mod_unsafe}"
-NEEDS_MBED="ssh_test ssh_fuzz_test ed25519_test blechan_test tlsyield_test"
+NEEDS_MBED="ssh_test ssh_fuzz_test ed25519_test blechan_test tlsyield_test btaes_test"
 # help's packed records (tools_helppack.py): unpacked with the firmware's uzlib,
 # byte for byte the compiler's table, with and without the longer pages.
 python3 ../tools_helppack.py ../shell/help_db.inc 1 "$OUT/helppack1.h" kFullPacked
