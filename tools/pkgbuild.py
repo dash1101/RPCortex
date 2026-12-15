@@ -31,7 +31,9 @@ belong to the app go in pkgbuild.json there, so they travel with it:
       "c_sources": ["lib/x.c"],     C files, relative to the app directory
       "fast": ["lib/x.c"],          of those, the ones compiled at -O2
       "flags": ["-DFOO=1"],         extra compiler flags for every file
-      "wasm": "myapp.wasm"          a WebAssembly build to carry in the fat file
+      "wasm": "myapp.wasm"          a WebAssembly build to carry in the fat file,
+                                    or true: build one from these sources
+                                    (tools/pkgwasm.py; needs wasi-sdk)
     }
 
 Command-line options override the file. The firmware's own packages are built by
@@ -358,6 +360,13 @@ def build_app(app_dir, out_dir=None, targets=None, wasm=None, jobs=None, fat=Tru
         for t, f in futs.items():
             results[t] = f.result()
     wasm = wasm or cfg.get("wasm")
+    if wasm is True:
+        import pkgwasm
+        try:
+            wasm = pkgwasm.build_wasm(None, sources, os.path.join(out_dir, "wasm", name + ".wasm"),
+                                      c_sources=[p for p, _ in c_sources], flags=cfg.get("flags", []))
+        except pkgwasm.BuildError as e:
+            raise BuildError(str(e))
     if wasm:
         wasm = os.path.join(app_dir, wasm) if not os.path.isabs(wasm) else wasm
         if open(wasm, "rb").read(4) != b"\0asm":

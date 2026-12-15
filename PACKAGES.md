@@ -127,7 +127,8 @@ each build is a `.dbg`, the same object with its symbol names, for `objdump` and
 directory: `name`, `targets` (to leave one out: `["armv6m"]`), `pic`, `gc`,
 `c_sources`, `fast`, `flags`, and `wasm`, a WebAssembly build of the same app to
 carry in the fat file as a third slice (`--wasm x.wasm` on the command line does
-the same), for the boards that run no native code. `tools/pkgbuild.py --help`
+the same), for the boards that run no native code; `true` builds it from the
+package's own sources ("A native package, built for WebAssembly", below). `tools/pkgbuild.py --help`
 lists the options.
 
 **In this tree**, the firmware's own packages are built by the same tool:
@@ -777,6 +778,67 @@ for more than the 12 KB arena: put it beside the other flags in
 board can spare, leaving 24 KB of the heap free and two 8 KB blocks to be had
 (a full-screen app's grids), and never less than 12 KB. It is a request: check what `fw_malloc` returns.
 Older firmware ignores it, and on an RP2040 it changes nothing.
+
+### A native package, built for WebAssembly
+
+The same source can also be a WebAssembly app, for the boards that run no
+native code. `wasm-sdk/c/rpc_app_wasm.cpp` implements the `fw_*` calls a package
+makes on top of the `rpc` module, and `tools/pkgwasm.py` compiles the package,
+unchanged, with it:
+
+```
+tools/pkgwasm.py path/to/myapp -o myapp.wasm        every .cpp in the directory
+tools/pkgwasm.py path/to/myapp --c-src lib/x.c --flags =-Ilib
+```
+
+`"wasm": true` in `pkgbuild.json` has `tools/pkgbuild.py` do the same and carry
+the result in the fat file as its third slice; in this tree `rpc_add_app(<name>
+WASM)` does it, when the build was configured with a wasm32 clang (wasi-sdk at
+`WASI_SDK_PATH`) and otherwise leaves the fat file with the native slices alone.
+The name, version and fw_malloc arena come from the package's `RPC_APP_VER_FLAGS`
+(`RPC_APP_HEAP_KB`, else 12 KB), and the help line from its first command.
+`wasm-sdk/c/rpc_app_wasm.h` is the full list of what maps; in short:
+
+- **The same:** console output (`fw_printf`, `snprintf`, `vsnprintf`: integers,
+  strings and characters with width, precision and flags; no floating point),
+  `fw_malloc`/`fw_free` (a static arena, so the app is given only the memory it
+  uses), files and directories (`fw_file_copy` streamed through read and append),
+  the registry, the time, the board's name, `fw_line_read`, the full screen and
+  `rpc_tui.h`, `fw_http_get`, sleeping and `fw_task_should_stop`.
+- **Commands:** the app is installed under the package's name and runs the
+  command of that name, or the first one registered. The others are reached as
+  its first argument: `gzip gunzip x.gz`, `gzip tar tzf x.tgz`, `comet-search
+  comet-wiki topic`.
+- **Not there, with the native failure value:** `fw_shell_run` (-1; `pwd` alone
+  answers `/`, since an app has no working directory and a relative name is taken
+  from the root), `fw_reboot` (says so and ends the app with status 1),
+  `fw_net_connected` (answers 1, so a failed fetch reports the request's own
+  failure), `fw_progress` (does nothing). A call that is in neither list does not
+  link: the package needs the native build.
+- **Settings** are the app's own (`Wasm.<app>.<key>`), not shared with the native
+  build of the same package.
+- `__wasm__` is defined for the rare part of a package that has to differ:
+  `backup` refuses a restore, which would need the reboot.
+
+Built this way, with an 8 KB C stack (the instruction set and exports as above).
+The peak is the host suite's, on a 64-bit computer with AddressSanitizer, and
+overstates what a board needs (a hello that peaks at 14 KB on a Pico reads 27 KB
+there); it is for comparing the packages with each other:
+
+| Package | .wasm | Peak, host run | What it lacks |
+|---|---|---|---|
+| greet | 4 KB | 27 KB | |
+| calc | 13 KB | 42 KB | |
+| rpcmark | 6 KB | 44 KB | its scores measure the interpreter, not the chip |
+| gzip (gunzip, zcat, tar) | 28 KB | 126 KB | relative names are taken from `/`; its 48 KB arena is more than a Pico gives an app (a Pico takes the native slice) |
+| tuidemo | 14 KB | 43 KB | |
+| comet-search (comet-wiki) | 9 KB | 50 KB | |
+| backup | 11 KB | 40 KB | `restore` (it ends in a reboot) |
+| fileexp (files, fm, explorer) | 18 KB | 64 KB | opening a file (Enter runs `edit`: the screen closes and comes back with nothing done), copy and move, installing a package: each runs a shell command |
+
+`os/host/wasmapps_test.cpp` builds these (when there is a wasm32 clang) and runs
+each under the real runtime with a smoke check of what it is for. None has been
+run on a board yet (DEVICE-UNCONFIRMED).
 
 ### Testing without a board
 

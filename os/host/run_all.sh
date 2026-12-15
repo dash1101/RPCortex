@@ -443,7 +443,7 @@ FLAGS[gzip_test]="-I$GZ_DIR"
 WAMR_CORE=../wamr/core
 WAMR_INC="-include ../apps/wasm/platform/rpc_wamr_config.h -I../apps/wasm/platform -I$WAMR_CORE/shared/platform/include -I$WAMR_CORE/shared/utils -I$WAMR_CORE/shared/mem-alloc -I$WAMR_CORE/iwasm/include -I$WAMR_CORE/iwasm/common -I$WAMR_CORE/iwasm/interpreter -I$WAMR_CORE"
 WAMR_OK=0
-if want wasmrt_test; then
+if want wasmrt_test || want wasmapps_test; then
     mkdir -p "$OUT/wamr"
     WAMR_CC="gcc -c -std=gnu11 -g -O1 -w -fsanitize=address,undefined -fno-sanitize=alignment --param asan-use-after-return=0 $WAMR_INC"
     WAMR_OK=1
@@ -454,6 +454,28 @@ if want wasmrt_test; then
 fi
 SRC[wasmrt_test]="../apps/wasm/imports.cpp ../apps/wasm/wasmrt.cpp ../apps/wasm/wamr_platform.cpp $CORE/wasmcheck.cpp $OUT/libwamr.a"
 FLAGS[wasmrt_test]="-DRPCW_HOST_TEST -fno-sanitize=alignment $WAMR_INC"
+
+# Native packages built as WebAssembly apps (tools/pkgwasm.py and the layer in
+# wasm-sdk/c/rpc_app_wasm.cpp), run under the same runtime, built as the ESP32-S3
+# has it. The modules are built here from the packages' sources; with no wasm32
+# clang (wasi-sdk at WASI_SDK_PATH, or clang and wasm-ld) the suite is skipped.
+WASMAPPS_OK=0
+if want wasmapps_test && python3 ../../tools/pkgwasm.py --have-compiler; then
+    WASMAPPS_OK=1
+    rm -rf "$OUT/wasmapps"; mkdir -p "$OUT/wasmapps"
+    for a in greet calc rpcmark tuidemo comet-search backup fileexp wasmapps/fmtcheck; do
+        d=../apps/$a; [ -d "$d" ] || d=$a
+        python3 ../../tools/pkgwasm.py "$d" -o "$OUT/wasmapps/$(basename $a).wasm" \
+            >>"$OUT/wasmapps/gen.out" 2>&1 || WASMAPPS_OK=2
+    done
+    python3 ../../tools/pkgwasm.py $GZ_DIR -o "$OUT/wasmapps/gzip.wasm" \
+        --c-src gzcore.c gzdeflate.c tarcore.c uzlib/tinflate.c uzlib/crc32.c uzlib/header.c uzlib/adler32.c \
+        --flags =-I$GZ_DIR =-DNDEBUG >>"$OUT/wasmapps/gen.out" 2>&1 || WASMAPPS_OK=2
+    [ "$WASMAPPS_OK" -eq 1 ] && { python3 ../../tools/wasmcheck.py "$OUT"/wasmapps/*.wasm \
+        >>"$OUT/wasmapps/gen.out" 2>&1 || WASMAPPS_OK=2; }
+fi
+SRC[wasmapps_test]="${SRC[wasmrt_test]}"
+FLAGS[wasmapps_test]="-DRPCW_HOST_TEST -DRPC_WASM_BUILTIN=1 -DWASMAPPS_DIR=\"$OUT/wasmapps\" -fno-sanitize=alignment $WAMR_INC"
 
 # Power cuts (powercut_test): the real storage layer and littlefs over a pretend
 # flash chip, rebuilt at every erase and program a scenario made. littlefs is C
@@ -507,6 +529,17 @@ for t in "${!SRC[@]}"; do
     if [ "$t" = wasmrt_test ] && [ "$WAMR_OK" -ne 1 ]; then
         echo "FAILED (compiling WAMR)"; sed 's/^/      /' "$OUT/wamr/gen.out" | tail -8
         fail=$((fail+1)); continue
+    fi
+    if [ "$t" = wasmapps_test ]; then
+        if [ "$WASMAPPS_OK" -eq 0 ]; then
+            echo "SKIPPED (no wasm32 clang: wasi-sdk at WASI_SDK_PATH)"
+            skip=$((skip+1)); continue
+        fi
+        if [ "$WASMAPPS_OK" -ne 1 ] || [ "$WAMR_OK" -ne 1 ]; then
+            echo "FAILED (building the apps, or WAMR)"
+            sed 's/^/      /' "$OUT/wasmapps/gen.out" "$OUT/wamr/gen.out" 2>/dev/null | tail -12
+            fail=$((fail+1)); continue
+        fi
     fi
     if [ "$t" = fwstream_test ] && [ "$FW_OK" -ne 1 ]; then
         if [ "$FW_OK" -eq 0 ]; then

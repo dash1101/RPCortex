@@ -272,6 +272,14 @@ static int bk_restore(const char *name, int confirmed) {
         return 1;
     }
 
+#ifdef __wasm__
+    // Built as a WebAssembly app (tools/pkgwasm.py) there is no fw_reboot, and a
+    // restore that cannot end in one would be written back over by the running
+    // configuration (below). Refused before anything is copied.
+    fw_printf("A restore ends by restarting the board, which a WebAssembly app cannot do.\n"
+              "Restore '%s' with the native backup package.\n", name);
+    return 1;
+#endif
     // Say what would happen before it happens. There is no way for a package to
     // read a line from the console, so the confirmation is an argument rather
     // than a question - which has the side benefit of being scriptable.
