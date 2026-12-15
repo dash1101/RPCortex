@@ -30,7 +30,7 @@
 // On an RP2350 this package runs sandboxed and its heap is an arena: 72 KB of
 // one is the 64 KB an app may have (RPCW_BUDGET_MAX) and the bookkeeping. See
 // RPC_APP_HEAP_KB in rpc_app.h.
-RPC_APP_VER_FLAGS("wasm", "1.0", RPC_APP_F_ON_DEMAND | RPC_APP_HEAP_KB(72));
+RPC_APP_VER_FLAGS("wasm", "1.1", RPC_APP_F_ON_DEMAND | RPC_APP_HEAP_KB(72));
 #endif
 
 #define PKG_DIR "/os/pkg"
