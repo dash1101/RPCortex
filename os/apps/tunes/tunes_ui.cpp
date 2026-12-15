@@ -81,6 +81,9 @@ static void keep_visible(TunesUi *u) {
 
 TunesAct tunes_ui_event(TunesUi *u, int ev, const FwBtaStatus *st) {
     if (ev == TE_QUIT) return act(TA_QUIT, 0);
+    // On the speakers screen, play is the natural button to press on a speaker: it
+    // does what the push does there (with nothing playing).
+    if (ev == TE_PLAY && u->screen == TS_SPK && !is_playing(st)) ev = TE_PUSH;
     if (ev == TE_PLAY) return play_toggle(u, st);
     if (ev == TE_PUSH_HOLD) {
         // Held on the speakers screen it scans again; elsewhere it opens that screen.

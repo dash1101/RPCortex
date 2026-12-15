@@ -75,6 +75,7 @@ static btstack_sbc_encoder_bluedroid_t g_sbc_state;
 static const btstack_sbc_encoder_t    *g_sbc;
 
 static bool     g_connected;
+static volatile uint8_t g_connect_status;   // a failed connect's HCI status, 0 while none
 static bool     g_streaming;
 static char     g_peer[24];
 static char     g_track[64];
@@ -215,6 +216,15 @@ static void a2dp_handler(uint8_t type, uint16_t, uint8_t *packet, uint16_t) {
         case A2DP_SUBEVENT_SIGNALING_CONNECTION_ESTABLISHED: {
             bd_addr_t addr;
             a2dp_subevent_signaling_connection_established_get_bd_addr(packet, addr);
+            // The event also reports a FAILED connect, with a status: taking every one
+            // as a success called a speaker that refused "connected".
+            uint8_t status = a2dp_subevent_signaling_connection_established_get_status(packet);
+            if (status != ERROR_CODE_SUCCESS) {
+                log_addf(LOG_K_WARN, "btaudio: %02X:%02X:%02X:%02X:%02X:%02X did not connect (HCI status 0x%02X)",
+                         addr[0], addr[1], addr[2], addr[3], addr[4], addr[5], status);
+                g_connect_status = status;
+                break;
+            }
             g_a2dp_cid = a2dp_subevent_signaling_connection_established_get_a2dp_cid(packet);
             g_connected = true;
             snprintf(g_peer, sizeof(g_peer), "%02X:%02X:%02X:%02X:%02X:%02X",
@@ -252,6 +262,32 @@ static void a2dp_handler(uint8_t type, uint16_t, uint8_t *packet, uint16_t) {
     }
 }
 
+// Pairing. btstack leaves a Secure Simple Pairing confirmation to the program
+// (ssp_auto_accept is 0), and nothing here answered it, so a speaker that had not
+// paired before waited out the connect and it failed. This player has no screen of
+// its own to show a code on, so it accepts, as btstack's A2DP source example does. An
+// old speaker that asks for a PIN gets 0000, the one nearly all of them use.
+static btstack_packet_callback_registration_t g_pair_cb;
+
+static void pair_handler(uint8_t type, uint16_t, uint8_t *packet, uint16_t) {
+    if (type != HCI_EVENT_PACKET) return;
+    bd_addr_t addr;
+    switch (hci_event_packet_get_type(packet)) {
+        case HCI_EVENT_USER_CONFIRMATION_REQUEST:
+            hci_event_user_confirmation_request_get_bd_addr(packet, addr);
+            gap_ssp_confirmation_response(addr);
+            log_add(LOG_K_INFO, "btaudio: pairing accepted");
+            break;
+        case HCI_EVENT_PIN_CODE_REQUEST:
+            hci_event_pin_code_request_get_bd_addr(packet, addr);
+            gap_pin_code_response(addr, "0000");
+            log_add(LOG_K_INFO, "btaudio: speaker asked for a PIN, sent 0000");
+            break;
+        default:
+            break;
+    }
+}
+
 static bool source_ready(void) {
     static bool inited;
     if (inited) return true;
@@ -275,6 +311,11 @@ static bool source_ready(void) {
                      44100,
                      53,                        // bitpool
                      SBC_CHANNEL_MODE_JOINT_STEREO);
+
+    g_pair_cb.callback = &pair_handler;
+    hci_add_event_handler(&g_pair_cb);
+    // A speaker reconnecting is asked to let this side lead, as btstack's example does.
+    hci_set_master_slave_policy(0);
 
     a2dp_source_init();
     a2dp_source_register_packet_handler(&a2dp_handler);
@@ -326,12 +367,20 @@ int bta_connect(const uint8_t addr[6]) {
     if (!addr) return BTA_E_ARG;
     if (g_connected) return BTA_E_STATE;
     memcpy(g_target, addr, 6);
+    g_connect_status = 0;
     net_op_acquire();
-    bool ok = net_core_ok() && source_ready();
-    if (ok) ok = (a2dp_source_establish_stream(g_target, &g_a2dp_cid) == ERROR_CODE_SUCCESS);
+    bool ready = net_core_ok() && source_ready();
+    uint8_t rc = ready ? a2dp_source_establish_stream(g_target, &g_a2dp_cid) : 0;
     net_op_release();
-    if (!ok) return BTA_E_FAIL;
-    for (int i = 0; i < 100 && !g_connected; i++) task_sleep_ms(100);
+    if (!ready || rc != ERROR_CODE_SUCCESS) {
+        log_addf(LOG_K_WARN, "btaudio: could not start a connect (%s, 0x%02X)", ready ? "refused" : "radio not ready", rc);
+        return BTA_E_FAIL;
+    }
+    log_addf(LOG_K_INFO, "btaudio: connecting to %02X:%02X:%02X:%02X:%02X:%02X",
+             addr[0], addr[1], addr[2], addr[3], addr[4], addr[5]);
+    // Pairing a new speaker takes a few seconds more than reconnecting a known one.
+    for (int i = 0; i < 150 && !g_connected && !g_connect_status; i++) task_sleep_ms(100);
+    if (!g_connected && !g_connect_status) log_add(LOG_K_WARN, "btaudio: the speaker did not answer in 15 s");
     return g_connected ? BTA_OK : BTA_E_FAIL;
 }
 

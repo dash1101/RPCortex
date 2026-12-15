@@ -29,7 +29,7 @@
 #include <stdio.h>
 #include <string.h>
 
-RPC_APP_VER_FLAGS("tunes", "1.1", RPC_APP_F_ON_DEMAND);
+RPC_APP_VER_FLAGS("tunes", "1.2", RPC_APP_F_ON_DEMAND);
 
 #define KEY_PINS    "Apps.tunes.Pins"
 #define KEY_SPEAKER "Apps.tunes.Speaker"

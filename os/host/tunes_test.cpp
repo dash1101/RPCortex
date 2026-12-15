@@ -126,6 +126,8 @@ int main() {
     ck(u.spk_sel == 2, "turning stops at the last speaker");
     a = tunes_ui_event(&u, TE_PUSH, &idle);
     ck(a.kind == TA_CONNECT && a.arg == 1, "push connects the one selected");
+    a = tunes_ui_event(&u, TE_PLAY, &idle);
+    ck(a.kind == TA_CONNECT && a.arg == 1, "so does play, on this screen");
     tunes_ui_begin(&u, TB_CONNECT, a.arg, 0);
     ck(!strcmp(u.busy_name, "AA:00:00:00:00:00"), "an unnamed speaker is shown by its address");
     tunes_ui_connect_done(&u, false, 0);
