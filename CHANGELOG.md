@@ -29,6 +29,7 @@ Summary:
 - `features` opens with the flash in one line: the firmware's size against its slot, what is left, and the filesystem's size. RPC Studio's image view reads it.
 
 ### Fixed
+- **tunes 1.1: the speakers screen no longer freezes the player.** Scanning (6 s) and connecting (up to 10 s) stopped every control and left the screen as it was, so a press looked ignored. They run in the background now: the screen counts the seconds, the knob and buttons keep working, and back leaves at any time. The list starts with "Scan again" (holding the push there scans too), for a speaker switched on after the first scan. Play with no speaker connected says "Connecting..." before it connects the saved one, and with none saved opens the speakers screen. Tried on a Pico W with an OLED, an EC11 and two buttons.
 - `pkg install` fetches the package list once more before saying a package is not built for this board: a list from before a build for it was published (the ESP32-S3's WebAssembly builds) gave that answer about a package it could install.
 - A WebAssembly app given a relative file name now finds it from the shell's working directory, as a native command does; before, every relative name was looked for under `/` (the runtime resolves it, `.` and `..` included). Seen with gzip on the ESP32-S3 (the runtime: built in on the ESP32-S3, the `wasm` package 1.1 on the Picos).
 - `gzip --help` and `tar --help` print the usage instead of "unknown option", and `--` ends gzip's options (gzip 1.1).

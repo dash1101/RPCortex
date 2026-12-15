@@ -3,7 +3,7 @@
 // Three screens on a 128x64 panel, eight text rows of 21 characters:
 //   library   "Speakers" then the tracks; turn to move, push to play
 //   playing   the track, its progress and the volume; turn for volume
-//   speakers  a scan's results; push to connect (and remember it)
+//   speakers  "Scan again", then a scan's results; push to connect (and remember it)
 // Button 2 plays and stops on every screen; button 1 goes back, and held, quits.
 #include "tunes_ui.h"
 
@@ -83,8 +83,10 @@ TunesAct tunes_ui_event(TunesUi *u, int ev, const FwBtaStatus *st) {
     if (ev == TE_QUIT) return act(TA_QUIT, 0);
     if (ev == TE_PLAY) return play_toggle(u, st);
     if (ev == TE_PUSH_HOLD) {
+        // Held on the speakers screen it scans again; elsewhere it opens that screen.
+        bool again = u->screen == TS_SPK;
         u->screen = TS_SPK;
-        return u->nspk ? act(TA_NONE, 0) : act(TA_SCAN, 0);
+        return (u->busy || (u->nspk && !again)) ? act(TA_NONE, 0) : act(TA_SCAN, 0);
     }
     switch (u->screen) {
     case TS_LIB:
@@ -93,7 +95,7 @@ TunesAct tunes_ui_event(TunesUi *u, int ev, const FwBtaStatus *st) {
         else if (ev == TE_PUSH) {
             if (u->sel == 0) {
                 u->screen = TS_SPK;
-                return u->nspk ? act(TA_NONE, 0) : act(TA_SCAN, 0);
+                return (u->nspk || u->busy) ? act(TA_NONE, 0) : act(TA_SCAN, 0);
             }
             u->screen = TS_NOW;
             return act(TA_PLAY, u->sel - 1);
@@ -108,10 +110,16 @@ TunesAct tunes_ui_event(TunesUi *u, int ev, const FwBtaStatus *st) {
         }
         break;
     case TS_SPK:
-        if (ev == TE_CW && u->spk_sel + 1 < u->nspk) u->spk_sel++;
-        else if (ev == TE_CCW && u->spk_sel > 0)    u->spk_sel--;
-        else if (ev == TE_PUSH) return u->nspk ? act(TA_CONNECT, u->spk_sel) : act(TA_SCAN, 0);
-        else if (ev == TE_BACK) u->screen = TS_LIB;
+        // Row 0 is "Scan again", then the speakers found. Back always leaves, even while
+        // a scan or a connect runs; it finishes in the background.
+        if (ev == TE_BACK) { u->screen = TS_LIB; break; }
+        if (u->busy) break;
+        if (ev == TE_CW && u->spk_sel < u->nspk) u->spk_sel++;
+        else if (ev == TE_CCW && u->spk_sel > 0) u->spk_sel--;
+        else if (ev == TE_PUSH) {
+            if (u->spk_sel == 0 || !u->nspk) return act(TA_SCAN, 0);
+            return act(TA_CONNECT, u->spk_sel - 1);
+        }
         break;
     }
     return act(TA_NONE, 0);
@@ -128,6 +136,35 @@ TunesAct tunes_ui_tick(TunesUi *u, const FwBtaStatus *st, uint32_t now_ms) {
         if (u->playing + 1 < u->ntracks) return act(TA_PLAY, u->playing + 1);
     }
     return act(TA_NONE, 0);
+}
+
+void tunes_ui_begin(TunesUi *u, int busy, int spk, uint32_t now_ms) {
+    u->busy = busy;
+    u->busy_since = now_ms;
+    u->busy_name[0] = 0;
+    if (busy == TB_CONNECT && spk >= 0 && spk < u->nspk) {
+        const FwBtaDevice *d = &u->spk[spk];
+        if (d->name[0]) copy(u->busy_name, sizeof(u->busy_name), d->name);
+        else snprintf(u->busy_name, sizeof(u->busy_name), "%02X:%02X:%02X:%02X:%02X:%02X",
+                      d->addr[0], d->addr[1], d->addr[2], d->addr[3], d->addr[4], d->addr[5]);
+    }
+}
+
+void tunes_ui_scan_done(TunesUi *u, const FwBtaDevice *found, int n, const char *why, uint32_t now_ms) {
+    u->busy = TB_NONE;
+    if (n < 0) { tunes_ui_note(u, why ? why : "Scan failed", now_ms); return; }
+    if (n > TUNES_MAX_SPK) n = TUNES_MAX_SPK;
+    if (n) memcpy(u->spk, found, (unsigned)n * sizeof(FwBtaDevice));
+    u->nspk = n;
+    u->spk_sel = n ? 1 : 0;                     // the first speaker, not "Scan again"
+    tunes_ui_note(u, n ? "Push to connect" : "Nothing found", now_ms);
+}
+
+void tunes_ui_connect_done(TunesUi *u, bool ok, uint32_t now_ms) {
+    u->busy = TB_NONE;
+    if (!ok) { tunes_ui_note(u, "Could not connect", now_ms); return; }
+    tunes_ui_note(u, "Connected, saved", now_ms);
+    if (u->screen == TS_SPK) u->screen = TS_LIB;
 }
 
 // --- drawing -------------------------------------------------------------------
@@ -209,28 +246,52 @@ static void draw_now(const TunesUi *u, FwFrameBuf *fb, const FwBtaStatus *st) {
     fw_fb_text(fb, v, fb->w - fw_fb_text_width(v) - 1, 48, 1);
 }
 
-static void draw_spk(const TunesUi *u, FwFrameBuf *fb, const FwBtaStatus *st) {
+static void draw_spk(const TunesUi *u, FwFrameBuf *fb, const FwBtaStatus *st, uint32_t now_ms) {
     title_bar(fb, "Speakers", spk_state(st));
+    if (u->busy) {
+        char t[24];
+        unsigned secs = (unsigned)((now_ms - u->busy_since) / 1000);
+        if (u->busy == TB_SCAN) {
+            snprintf(t, sizeof(t), "Scanning... %us", secs);
+            fw_fb_text(fb, t, 2, 2 * ROW_H, 1);
+            fw_fb_text(fb, "Speaker on, and in", 2, 4 * ROW_H, 1);
+            fw_fb_text(fb, "pairing mode.", 2, 5 * ROW_H, 1);
+        } else {
+            fw_fb_text(fb, "Connecting to", 2, 2 * ROW_H, 1);
+            copy(t, sizeof(t), u->busy_name);
+            fw_fb_text(fb, t, 2, 3 * ROW_H, 1);
+            snprintf(t, sizeof(t), "%us", secs);
+            fw_fb_text(fb, t, 2, 4 * ROW_H, 1);
+        }
+        fw_fb_text(fb, "Back: leave it", 2, 6 * ROW_H, 1);
+        return;
+    }
     if (!u->nspk) {
         fw_fb_text(fb, "None found yet.", 2, 2 * ROW_H, 1);
         fw_fb_text(fb, "Push to scan.", 2, 3 * ROW_H, 1);
         return;
     }
+    // Row 0 "Scan again", then the speakers.
+    int rows = u->nspk + 1;
     int top = u->spk_sel >= LIST_ROWS ? u->spk_sel - LIST_ROWS + 1 : 0;
-    for (int i = 0; i < LIST_ROWS && top + i < u->nspk; i++) {
-        const FwBtaDevice *d = &u->spk[top + i];
+    for (int i = 0; i < LIST_ROWS && top + i < rows; i++) {
+        int r = top + i;
         char t[24];
-        if (d->name[0]) copy(t, sizeof(t), d->name);
-        else snprintf(t, sizeof(t), "%02X:%02X:%02X:%02X:%02X:%02X",
-                      d->addr[0], d->addr[1], d->addr[2], d->addr[3], d->addr[4], d->addr[5]);
-        row(fb, 1 + i, t, top + i == u->spk_sel);
+        if (r == 0) copy(t, sizeof(t), "[Scan again]");
+        else {
+            const FwBtaDevice *d = &u->spk[r - 1];
+            if (d->name[0]) copy(t, sizeof(t), d->name);
+            else snprintf(t, sizeof(t), "%02X:%02X:%02X:%02X:%02X:%02X",
+                          d->addr[0], d->addr[1], d->addr[2], d->addr[3], d->addr[4], d->addr[5]);
+        }
+        row(fb, 1 + i, t, r == u->spk_sel);
     }
 }
 
 void tunes_ui_draw(const TunesUi *u, FwFrameBuf *fb, const FwBtaStatus *st, uint32_t now_ms) {
     fw_fb_fill(fb, 0);
     if (u->screen == TS_NOW) draw_now(u, fb, st);
-    else if (u->screen == TS_SPK) draw_spk(u, fb, st);
+    else if (u->screen == TS_SPK) draw_spk(u, fb, st, now_ms);
     else draw_lib(u, fb, st);
     if (u->note[0] && (int32_t)(u->note_until - now_ms) > 0) {
         fw_fb_rect(fb, 0, 7 * ROW_H, fb->w, ROW_H, 0, 1);

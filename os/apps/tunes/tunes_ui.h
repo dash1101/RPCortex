@@ -53,7 +53,13 @@ struct TunesUi {
     char note[40];               // one line at the bottom, for a while
     uint32_t note_until;
     uint8_t last_state;          // FwBtaStatus.state at the last tick
+    int  busy;                   // a Bluetooth job running in the background: TB_*
+    uint32_t busy_since;
+    char busy_name[24];          // the speaker being connected to
 };
+
+// A scan or a connect runs in the background so the controls keep working.
+enum TunesBusy { TB_NONE = 0, TB_SCAN, TB_CONNECT };
 
 void tunes_ui_init(TunesUi *u);
 // Adds a track (a full path); false when the list is full or the path too long.
@@ -64,6 +70,13 @@ void tunes_ui_note(TunesUi *u, const char *text, uint32_t now_ms);
 TunesAct tunes_ui_event(TunesUi *u, int ev, const FwBtaStatus *st);
 // Called every loop with the current state: the end of a track starts the next one.
 TunesAct tunes_ui_tick(TunesUi *u, const FwBtaStatus *st, uint32_t now_ms);
+
+// The glue started the job an event asked for (TA_SCAN, or TA_CONNECT with its speaker).
+void tunes_ui_begin(TunesUi *u, int busy, int spk, uint32_t now_ms);
+// A scan ended: `n` speakers (negative: the scan failed, `why` says how).
+void tunes_ui_scan_done(TunesUi *u, const FwBtaDevice *found, int n, const char *why, uint32_t now_ms);
+// A connect ended.
+void tunes_ui_connect_done(TunesUi *u, bool ok, uint32_t now_ms);
 
 void tunes_ui_draw(const TunesUi *u, FwFrameBuf *fb, const FwBtaStatus *st, uint32_t now_ms);
 

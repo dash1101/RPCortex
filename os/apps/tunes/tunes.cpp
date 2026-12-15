@@ -29,7 +29,7 @@
 #include <stdio.h>
 #include <string.h>
 
-RPC_APP_VER_FLAGS("tunes", "1.0", RPC_APP_F_ON_DEMAND);
+RPC_APP_VER_FLAGS("tunes", "1.1", RPC_APP_F_ON_DEMAND);
 
 #define KEY_PINS    "Apps.tunes.Pins"
 #define KEY_SPEAKER "Apps.tunes.Speaker"
@@ -306,37 +306,85 @@ static int key_event(int k) {
 
 static uint8_t g_fbmem[128 * 64 / 8];
 
-static void do_scan(uint32_t now) {
-    tunes_ui_note(&g_ui, "Scanning 6 s...", now);
-    g_ui.nspk = fw_bta_scan(g_ui.spk, TUNES_MAX_SPK, 6);
-    if (g_ui.nspk < 0) {
-        tunes_ui_note(&g_ui, g_ui.nspk == FW_BTA_UNAVAILABLE ? "No BT audio here" : "Scan failed", fw_millis());
-        g_ui.nspk = 0;
+// Scanning takes 6 s and connecting up to 10 s, so they run in a task of their own and
+// the controls keep working. One job at a time; the loop picks up the result.
+struct BtJob {
+    volatile int kind;                 // TB_SCAN, TB_CONNECT; 0 when idle
+    volatile bool done;
+    int rc;
+    uint8_t addr[6];
+    FwBtaDevice found[TUNES_MAX_SPK];
+};
+static BtJob g_job;
+
+static void job_body(void) {
+    if (g_job.kind == TB_SCAN) g_job.rc = fw_bta_scan(g_job.found, TUNES_MAX_SPK, 6);
+    else g_job.rc = fw_bta_connect(g_job.addr);
+    g_job.done = true;
+}
+
+static int job_task(void *) { job_body(); return 0; }
+
+static void start_job(int kind, int spk) {
+    if (g_job.kind) return;
+    g_job.kind = kind;
+    g_job.done = false;
+    if (kind == TB_CONNECT) memcpy(g_job.addr, g_ui.spk[spk].addr, 6);
+    tunes_ui_begin(&g_ui, kind, spk, fw_millis());
+    // The firmware's Bluetooth calls run on this stack, so it is not a small one.
+    if (fw_task_spawn("tunesbt", job_task, nullptr, 4096) < 0) job_body();   // inline, the old way
+}
+
+// Applies a finished job. True when there was one.
+static bool finish_job(void) {
+    if (!g_job.kind || !g_job.done) return false;
+    uint32_t now = fw_millis();
+    if (g_job.kind == TB_SCAN) {
+        tunes_ui_scan_done(&g_ui, g_job.found, g_job.rc,
+                           g_job.rc == FW_BTA_UNAVAILABLE ? "No BT audio here" : "Scan failed", now);
     } else {
-        g_ui.spk_sel = 0;
-        tunes_ui_note(&g_ui, g_ui.nspk ? "Push to connect" : "Nothing found", fw_millis());
+        bool ok = g_job.rc >= 0;
+        if (ok) { char s[24]; fmt_addr(g_job.addr, s, sizeof(s)); fw_reg_set(KEY_SPEAKER, s); }
+        tunes_ui_connect_done(&g_ui, ok, now);
     }
+    g_job.kind = 0;
+    return true;
+}
+
+// The player's panel, so a slow step can put a note up before it starts.
+static FwFrameBuf *g_fb;
+
+static void show_note_now(const char *text) {
+    uint32_t now = fw_millis();
+    tunes_ui_note(&g_ui, text, now);
+    if (!g_fb) return;
+    FwBtaStatus st;
+    bool have = status(&st);
+    tunes_ui_draw(&g_ui, g_fb, have ? &st : nullptr, now);
+    fw_display_show(g_fb);
 }
 
 static void run_action(TunesAct a) {
     char why[96];
     uint32_t now = fw_millis();
     switch (a.kind) {
-    case TA_PLAY:
-        if (play_track(a.arg, why, sizeof(why)) < 0) { tunes_ui_note(&g_ui, why, now); fw_printf("%s\n", why); }
-        break;
-    case TA_STOP:   fw_bta_pause(); break;
-    case TA_VOLUME: set_volume_delta(a.arg); break;
-    case TA_SCAN:   do_scan(now); break;
-    case TA_CONNECT: {
-        const FwBtaDevice *d = &g_ui.spk[a.arg];
-        char s[24];
-        fmt_addr(d->addr, s, sizeof(s));
-        int r = fw_bta_connect(d->addr);
-        if (r < 0) tunes_ui_note(&g_ui, "Could not connect", fw_millis());
-        else { fw_reg_set(KEY_SPEAKER, s); tunes_ui_note(&g_ui, "Connected, saved", fw_millis()); g_ui.screen = TS_LIB; }
+    case TA_PLAY: {
+        if (g_job.kind) { tunes_ui_note(&g_ui, "Bluetooth busy", now); break; }
+        FwBtaStatus st;
+        // Not connected: play connects the saved speaker first, which takes a while.
+        if (status(&st) && st.state < 2) show_note_now("Connecting...");
+        int r = play_track(a.arg, why, sizeof(why));
+        if (r < 0) {
+            fw_printf("%s\n", why);
+            tunes_ui_note(&g_ui, r == -3 ? "No speaker: pick one" : why, fw_millis());
+            if (r == -3) { g_ui.screen = TS_SPK; if (!g_ui.nspk) start_job(TB_SCAN, -1); }
+        }
         break;
     }
+    case TA_STOP:   fw_bta_pause(); break;
+    case TA_VOLUME: set_volume_delta(a.arg); break;
+    case TA_SCAN:    start_job(TB_SCAN, -1); break;
+    case TA_CONNECT: start_job(TB_CONNECT, a.arg); break;
     default: break;
     }
 }
@@ -348,6 +396,7 @@ static int player(void) {
     bool screen = fw_display_info(&di) == 1 && di.width == 128 && di.height == 64;
     FwFrameBuf fb = { g_fbmem, 128, 64 };
 
+    g_fb = screen ? &fb : nullptr;
     char why[96];
     bool knobs = input_start(why, sizeof(why));
     fw_printf("tunes: %d track%s. %s\n", g_ui.ntracks, g_ui.ntracks == 1 ? "" : "s",
@@ -372,13 +421,14 @@ static int player(void) {
             dirty = true;
         }
         if (quit) break;
+        if (finish_job()) dirty = true;
         have = status(&st);
         run_action(tunes_ui_tick(&g_ui, have ? &st : nullptr, fw_millis()));
         uint32_t now = fw_millis();
         // Redrawn on input at once, and twice a second for the clock.
         if (screen && (dirty || now - last_draw >= 500)) {
             tunes_ui_draw(&g_ui, &fb, have ? &st : nullptr, now);
-            if (fw_display_show(&fb) == -2) { screen = false; fw_printf("Another program has the display.\n"); }
+            if (fw_display_show(&fb) == -2) { screen = false; g_fb = nullptr; fw_printf("Another program has the display.\n"); }
             last_draw = now;
             dirty = false;
         }
@@ -391,8 +441,19 @@ static int player(void) {
         }
         fw_task_sleep_ms(20);
     }
+    // The job's task runs this package's code: it has to end before the command does.
+    if (g_job.kind) {
+        if (screen) {
+            fw_fb_fill(&fb, 0);
+            fw_fb_text(&fb, "Finishing...", 2, 3 * 8, 1);
+            fw_display_show(&fb);
+        }
+        while (!g_job.done) fw_task_sleep_ms(50);
+        finish_job();
+    }
     if (knobs) input_stop();
     if (screen) fw_display_release();
+    g_fb = nullptr;
     return 0;
 }
 
