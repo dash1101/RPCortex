@@ -61,6 +61,8 @@
 // deepest path the server has.
 #include "ed25519.h"
 
+#include <stdlib.h>
+#include <string.h>
 #include "sha512.h"   // its own: images without Wi-Fi have no mbedTLS
 
 // Three of TweetNaCl's functions kept out of line, by declaration only (their
@@ -446,17 +448,29 @@ static NOINLINE bool hash_k(u8 h[64], const u8 *r, const u8 *a, const u8 *m, siz
 // A decoded, k, and then [S]B - [k]A as crypto_sign_open computes it,
 // compared with R. Cofactorless (step 3): [S]B = R + [k]A. R was decoded
 // already and both encodings are canonical, so equal bytes are an equal point.
+//
+// The two points (1 KB) come from the heap. In this frame they sat under the
+// deepest part of the verify (scalarmult, add), which runs on whatever stack
+// called it: the release-list check under `update install` peaked at 7.7 KB of
+// the shell's 8 KB, and 400 bytes more in a caller overflowed it (STKOF).
 static NOINLINE bool equation(const u8 sig[64], const u8 *msg, size_t n, const u8 pk[32]) {
-    gf p[4], q[4];
+    struct Pts { gf p[4], q[4]; };
+    Pts *w = (Pts *)malloc(sizeof(Pts));
+    if (!w) return false;                          // refused, never accepted
+    gf *p = w->p, *q = w->q;
     u8 h[64], t[32];
-    if (!decode_neg(q, pk)) return false;          // q = -A
-    if (!hash_k(h, sig, pk, msg, n)) return false;
-    reduce(h);
-    scalarmult(p, q, h);
-    scalarbase(q, sig + 32);
-    add(p, q);
-    pack(t, p);
-    return crypto_verify_32(sig, t) == 0;
+    bool ok = false;
+    if (decode_neg(q, pk) && hash_k(h, sig, pk, msg, n)) {     // q = -A
+        reduce(h);
+        scalarmult(p, q, h);
+        scalarbase(q, sig + 32);
+        add(p, q);
+        pack(t, p);
+        ok = crypto_verify_32(sig, t) == 0;
+    }
+    memset(w, 0, sizeof(Pts));
+    free(w);
+    return ok;
 }
 
 bool ed25519_verify(const uint8_t sig[64], const uint8_t *msg, size_t n, const uint8_t pk[32]) {
