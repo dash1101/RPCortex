@@ -40,6 +40,7 @@
 #include "update.h"
 #include "updchan.h"
 #include "imagecheck.h"
+#include "blackbox.h"
 #include "rpc_pico_compat.h"
 
 #include <stdio.h>
@@ -219,6 +220,41 @@ static bool other_firmware(const esp_partition_t **part, char *ver, size_t vcap)
     // can be read without scanning the partition.
     snprintf(ver, vcap, "%s", d.version);
     return true;
+}
+
+bool update_other_app(char *ver, size_t vcap, char *label, size_t lcap) {
+    const esp_partition_t *o = nullptr;
+    if (!other_firmware(&o, ver, vcap)) return false;
+    if (label && lcap) snprintf(label, lcap, "%s", o->label);
+    return true;
+}
+
+// The recovery ladder's firmware rung (kernel.cpp: the fourth start in a row that
+// did not reach a shell). The other app partition holds the firmware this board
+// ran before the last update, or the one it was rolled back from: start that.
+// This was a stub that returned false, so the ladder said "no saved firmware"
+// with a working rc2 sitting in ota_0, and `update rollback --now` would start it.
+bool rollback_try_at_boot(void) {
+    const esp_partition_t *o = nullptr;
+    char ver[40] = "";
+    if (!other_firmware(&o, ver, sizeof(ver))) return false;
+    out_blank();
+    out_warn("This device has failed to start three times.");
+    out_multi("  The firmware in %s (%s) is the one it ran before. Switching to it.", o->label, ver);
+    out_blank();
+    if (esp_ota_set_boot_partition(o) != ESP_OK) return false;
+    reg_set("System.Update_From", RPC_OS_LONG);
+    reg_set("System.Update_To", "the previous firmware");
+    reg_set("System.Update_Part", o->label);
+    persist_save_registry();
+    log_addf(LOG_K_WARN, "ladder: switching to the firmware in %s (%s)", o->label, ver);
+    // A new start for the firmware it switches to, not a fifth strike against it.
+    kboot_clear_strikes();
+    kboot_expect_reboot();
+    bb_note_clean_exit();
+    sleep_ms(120);
+    watchdog_reboot(0, 0, 0);
+    while (true) {}
 }
 
 static int cmd_rollback(int argc, char **argv) {

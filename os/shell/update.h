@@ -6,6 +6,7 @@
 #define RPC_UPDATE_H
 
 #include <stdint.h>
+#include <stddef.h>
 
 // Where a download is staged as a file, and where the manifest it came with is
 // kept. update_report_boot removes both once the new firmware has started.
@@ -32,6 +33,12 @@ bool update_ab_switch_back(bool at_boot);
 struct StageStream;
 StageStream *update_stream_begin(void);
 bool update_apply_streamed(uint32_t size, const char *to_version);
+#endif
+
+#ifdef ESP_PLATFORM
+// The other app partition, when it holds a firmware that would start: its version
+// ("build N") and partition label. What the ladder's firmware rung starts.
+bool update_other_app(char *ver, size_t vcap, char *label, size_t lcap);
 #endif
 
 // update check, and update install [--force] [--yes] [--unsigned].

@@ -515,6 +515,12 @@ static int cmd_failboot(int argc, char **argv) {
 #else
         bool ab = false;
 #endif
+#ifdef ESP_PLATFORM
+        char label[17] = "";
+        if (update_other_app(ver, sizeof(ver), label, sizeof(label)))
+            out_multi("    the firmware restore — %s, in %s, would be started again.", ver, label);
+        else
+#endif
         if (ab)
             out_multi("    the firmware restore — %s, in partition %c, would be started again.",
                       ver, 'A' + part);

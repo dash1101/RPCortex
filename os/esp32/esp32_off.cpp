@@ -67,10 +67,9 @@ extern "C" bool fault_stack_overflowed(int) { return false; }
 extern "C" int fault_report_contained(void) { return 0; }
 
 // --- the recovery ladder's firmware rung -----------------------------------------
-// No saved firmware to go back to: kernel.cpp then starts with nothing loaded,
-// which is the ladder's other rung.
+// No saved copy as a file: the firmware to go back to is the other app partition,
+// and rollback_try_at_boot (update_esp32.cpp) starts it.
 bool rollback_read(RollbackInfo *) { return false; }
-bool rollback_try_at_boot(void) { return false; }
 
 // --- clocks -----------------------------------------------------------------------
 uint32_t clock_base_hz(void) { return clock_get_hz(clk_sys); }
