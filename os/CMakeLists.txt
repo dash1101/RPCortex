@@ -181,6 +181,7 @@ add_executable(rpcortex_v2
     ${OS_ROOT}/shell/help.cpp
     ${OS_ROOT}/shell/imagefeatures.cpp
     ${OS_ROOT}/shell/iostatcmd.cpp
+    ${OS_ROOT}/shell/buscmd.cpp
     # The HTTP client and everything on top of it, in every image: without Wi-Fi
     # a request goes through the bridge (shell/bridge.cpp) instead of lwIP.
     ${OS_ROOT}/shell/httpclient.cpp

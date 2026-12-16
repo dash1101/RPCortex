@@ -2647,6 +2647,30 @@ extern "C" int fw_bus_recv(int id, char *topic, void *buf, unsigned cap, uint32_
     }
 }
 
+// The same calls for `bus` at the shell (shell/buscmd.cpp), under the same lock,
+// for an owner the shell names rather than a package's image.
+int api_bus_sub_as(const void *owner, const char *pattern) {
+    LockGuard g(&g_bus_lock);
+    return bus_sub(owner, pattern);
+}
+int api_bus_unsub_as(const void *owner, int id) {
+    LockGuard g(&g_bus_lock);
+    return bus_unsub(owner, id);
+}
+int api_bus_poll_as(const void *owner, int id, char *topic, void *buf, unsigned cap) {
+    LockGuard g(&g_bus_lock);
+    return bus_poll(owner, id, topic, buf, cap);
+}
+int api_bus_pub(const char *topic, const void *data, unsigned len) {
+    LockGuard g(&g_bus_lock);
+    return bus_pub(topic, data, len);
+}
+int api_bus_list(BusSubInfo *out, int max, BusStats *st) {
+    LockGuard g(&g_bus_lock);
+    bus_stats(st);
+    return bus_list(out, max);
+}
+
 #include "tui.h"
 #include "tuiterm.h"
 

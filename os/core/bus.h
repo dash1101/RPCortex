@@ -69,6 +69,17 @@ int  bus_poll(const void *owner, int id, char *topic, void *buf, uint32_t cap);
 int  bus_pending(const void *owner, int id, uint32_t *dropped);
 
 void bus_stats(BusStats *out);
+
+// The subscriptions there are now, for `bus` at the shell: up to `max` into `out`,
+// in id order. The number written.
+struct BusSubInfo {
+    int         id;
+    const void *owner;
+    char        pattern[BUS_TOPIC_MAX + 1];
+    uint8_t     pending;
+    uint32_t    dropped;
+};
+int  bus_list(BusSubInfo *out, int max);
 // Every subscription gone and every queue returned. For tests, and a reset.
 void bus_reset(void);
 

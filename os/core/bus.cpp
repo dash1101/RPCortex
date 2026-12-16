@@ -151,6 +151,21 @@ int bus_pending(const void *owner, int id, uint32_t *dropped) {
 
 void bus_stats(BusStats *out) { *out = g_stats; }
 
+int bus_list(BusSubInfo *out, int max) {
+    int n = 0;
+    for (int i = 0; i < BUS_SUBS_MAX && n < max; i++) {
+        const Queue *q = g_q[i];
+        if (!q) continue;
+        BusSubInfo *o = &out[n++];
+        o->id = i;
+        o->owner = q->owner;
+        memcpy(o->pattern, q->pattern, sizeof(o->pattern));
+        o->pending = q->count;
+        o->dropped = q->dropped;
+    }
+    return n;
+}
+
 void bus_reset(void) {
     for (int i = 0; i < BUS_SUBS_MAX; i++) { free(g_q[i]); g_q[i] = nullptr; }
     memset(&g_stats, 0, sizeof(g_stats));

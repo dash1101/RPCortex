@@ -83,6 +83,7 @@ void usbdrive_register(void);
 void ssh_register(void);           // sshc.cpp, or ssh_off.cpp
 void swap_register(void);          // swap.cpp
 void iostat_register(void);        // iostatcmd.cpp
+void bus_register(void);           // buscmd.cpp
 void tabs_register(void);          // tabs.cpp
 void hid_register(void);
 void stock_register(void);
@@ -781,6 +782,7 @@ void shell_register_builtins(void) {
     http_register();        // wget
     sysapps_register();     // the system packages' aliases (top, fetch, settings: core/sysapps.h)
     iostat_register();      // iostat — how busy the storage is
+    bus_register();         // bus — the message bus at the shell
     tabs_register();        // tabs — several shells in one terminal
     ps_register();          // ps / kill — the task manager
     log_register();         // logdump

@@ -109,6 +109,25 @@ int main(void) {
         ck(bus_poll(oa, -1, nullptr, nullptr, 0) == BUS_E_NOSUB && bus_poll(oa, 99, nullptr, nullptr, 0) == BUS_E_NOSUB,
            "ids out of range");
     }
+    // bus_list: what `bus` shows at the shell.
+    {
+        bus_reset();
+        int a = 1, b = 2;
+        const void *oa = &a, *ob = &b;
+        BusSubInfo l[BUS_SUBS_MAX];
+        ck(bus_list(l, BUS_SUBS_MAX) == 0, "an empty bus lists nothing");
+        int s0 = bus_sub(oa, "gps/*"), s1 = bus_sub(ob, "bt/state"), s2 = bus_sub(oa, "x");
+        bus_unsub(oa, s2);
+        for (int i = 0; i < BUS_QUEUE + 3; i++) bus_pub("gps/fix", "f", 1);
+        bus_pub("bt/state", "on", 2);
+        int n = bus_list(l, BUS_SUBS_MAX);
+        ck(n == 2, "a freed subscription is not listed");
+        ck(l[0].id == s0 && l[0].owner == oa && !strcmp(l[0].pattern, "gps/*") &&
+           l[0].pending == BUS_QUEUE && l[0].dropped == 3, "the first: its owner, pattern, a full queue and what it lost");
+        ck(l[1].id == s1 && l[1].owner == ob && !strcmp(l[1].pattern, "bt/state") &&
+           l[1].pending == 1 && l[1].dropped == 0, "the second, in id order");
+        ck(bus_list(l, 1) == 1 && l[0].id == s0, "no more than asked for");
+    }
     bus_reset();
 
     printf("  %d checks, %d failed\n", checks, fails);

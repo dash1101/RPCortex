@@ -161,6 +161,11 @@ H("top", "t", "taskmgr task manager monitor memory usage live processes",
   "Memory (used, free, largest block, cached), the packages holding it, flash "
   "activity and the busiest tasks, redrawn in place. No full screen, so it runs "
   "where htop has no room.", "top 5", "ps meminfo iostat")
+H("bus", "t", "message bus publish subscribe topic pubsub listen packages",
+  "bus\tcounters, and every subscription\nbus pub <topic> <text>\tup to 64 bytes\nbus sub <pattern> [secs]\tuntil Ctrl+C, or for secs",
+  "Packages talk over the bus: small messages on named topics (gps/fix), copied into "
+  "each subscriber's queue of eight. A pattern may end in /* to take everything under "
+  "it. A message that is not text prints as hex.", "bus sub gps/*", "ps")
 H("kill", "t", "end terminate process", "kill <pid> [pid...]",
   "The task stops at its next yield point, where it is not part-way through "
   "a write. One that never yields cannot be stopped.", "", "ps")
