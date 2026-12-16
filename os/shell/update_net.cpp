@@ -558,10 +558,17 @@ static int stream_sink(void *ctx, const uint8_t *d, uint32_t n) {
     return storage_stage_stream_write(s->st, d, n) ? 0 : -1;
 }
 
-static int install_streamed(const RepoEntry &e, bool yes, bool unsigned_ok) {
+// From the heap, and never inlined: update_online calls this with the release
+// list's signature already checked below it, and that check (ed25519) runs close
+// to the end of the shell's 8 KB stack. Inlined, these structures grew
+// update_online's frame from 888 to 1316 bytes, and the check overflowed the
+// stack (STKOF, seen on a Pico 2 W) before a byte was downloaded.
+struct StreamJob { HttpTransport t; FetchResult r; FetchOpts o; StreamSink s; };
+
+static __attribute__((noinline)) int streamed_run(StreamJob *j, const RepoEntry &e, bool yes,
+                                                  bool unsigned_ok) {
     char part = (char)('A' + (1 - storage_ab_part()));
-    HttpTransport t;
-    HttpVia via = http_route(&t);
+    HttpVia via = http_route(&j->t);
     if (!via) { http_no_route(); return 1; }
     if (!http_https_ready(e.url, via)) return 1;
 
@@ -573,38 +580,36 @@ static int install_streamed(const RepoEntry &e, bool yes, bool unsigned_ok) {
     StageStream *st = update_stream_begin();
     if (!st) { out_err("Could not open partition %c for the update.", part); return 1; }
 
-    StreamSink s{st, {}};
-    sha256_init(&s.sha);
-    FetchOpts o{};
-    o.poll = poll_intr;
-    o.progress = progress;
-    o.max_bytes = storage_fw_slot_bytes();
+    j->s.st = st;
+    sha256_init(&j->s.sha);
+    j->o.poll = poll_intr;
+    j->o.progress = progress;
+    j->o.max_bytes = storage_fw_slot_bytes();
     out_info("Downloading %s (%lu KB) into partition %c...", e.ver,
              (unsigned long)(e.size / 1024), part);
-    FetchResult r{};
-    bool good = http_fetch(&t, e.url, stream_sink, &s, &o, &r);
+    bool good = http_fetch(&j->t, e.url, stream_sink, &j->s, &j->o, &j->r);
     out_progress_done();
-    g_last_status = r.status;
+    g_last_status = j->r.status;
     if (!good) {
         storage_stage_stream_close(st);
-        http_report_failure(&r);
+        http_report_failure(&j->r);
         out_multi("  Nothing was changed: partition %c is left unstartable, and this", part);
         out_multi("  firmware runs as before. 'sudo update install' tries again.");
         return 1;
     }
 
     uint8_t dl[32], fl[32]; char hex[65];
-    sha256_final(&s.sha, dl);
+    sha256_final(&j->s.sha, dl);
     hex_of(dl, hex);
     uint32_t n = storage_stage_stream_end(st, fl);
-    if (strcmp(hex, e.sha256) != 0 || (e.size && r.bytes != e.size)) {
+    if (strcmp(hex, e.sha256) != 0 || (e.size && j->r.bytes != e.size)) {
         storage_stage_stream_close(st);
         out_err("Checksum mismatch. Nothing was changed.");
         out_multi("  expected  %s", e.sha256);
         out_multi("  received  %s", hex);
         return 1;
     }
-    if (!n || n != r.bytes || memcmp(dl, fl, 32) != 0) {
+    if (!n || n != j->r.bytes || memcmp(dl, fl, 32) != 0) {
         storage_stage_stream_close(st);
         out_err("What landed in partition %c does not match the download. Nothing was changed.", part);
         return 1;
@@ -628,6 +633,14 @@ static int install_streamed(const RepoEntry &e, bool yes, bool unsigned_ok) {
         return 1;
     }
     return update_apply_streamed(n, e.ver) ? 0 : 1;
+}
+
+static __attribute__((noinline)) int install_streamed(const RepoEntry &e, bool yes, bool unsigned_ok) {
+    StreamJob *j = (StreamJob *)calloc(1, sizeof(StreamJob));
+    if (!j) { out_err("Not enough memory to start the download."); return 1; }
+    int rc = streamed_run(j, e, yes, unsigned_ok);
+    free(j);
+    return rc;
 }
 #endif
 
