@@ -62,6 +62,7 @@ Summary:
 
 ### Known issues
 
+- On a Pico 2 W running Nova D1 and tailnet, `pkg upgrade` cannot fit wasm 1.1: it needs 72 KB of memory in one piece, and the heap is too broken up with both services running. The old wasm 1.0 stays installed and keeps working; the message explains the workaround (clear the boot services, restart, install, put them back).
 - A Pico 2 W on rc2 or earlier still needs room for the whole image (about 1 MB) to update over the air, since that firmware does the download: `pkg remove` what is not needed first, or update from a computer with `rpc flash`. From rc3 on, the download goes straight into the other partition when it has to.
 - `features add` and `features remove` (an image with other features, applied at the next restart) still download the image into the filesystem first, and on a full Pico 2 W say there is no room. `rpc flash` with the image works.
 
