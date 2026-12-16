@@ -422,6 +422,15 @@ static bool replaced_here(const RepoEntry *e, char *first, size_t cap) {
     return false;
 }
 
+// Remove what `e` replaces, once `e` itself is installed.
+static void retire_replaced(const RepoEntry *e) {
+    char old[REPO_NAME_MAX];
+    while (replaced_here(e, old, sizeof(old))) {
+        out_info("removing %s, now part of %s", old, e->name);
+        if (!pkg_uninstall(old)) { out_warn("could not remove %s", old); break; }
+    }
+}
+
 // Install `e`, which replaces something installed here, then retire what it replaces.
 // The old packages go only after the new one is in, so a failed download leaves the board
 // as it was.
@@ -445,10 +454,7 @@ static void replace_old(UpCtx *u, const RepoEntry *e) {
     out_info("%s replaces %s", e->name, e->replaces);
     if (pkg_fetch_install(e->name) != 0) { u->failed++; return; }
     u->done++;
-    while (replaced_here(e, old, sizeof(old))) {
-        out_info("removing %s, now part of %s", old, e->name);
-        if (!pkg_uninstall(old)) { out_warn("could not remove %s", old); break; }
-    }
+    retire_replaced(e);
 }
 
 static bool upgrade_cb(void *ctx, const RepoEntry *e) {
@@ -460,6 +466,10 @@ static bool upgrade_cb(void *ctx, const RepoEntry *e) {
         if (e->replaces[0]) replace_old(u, e);
         return true;
     }
+    // Installed, and something it replaces is still here too: comet-web put in by
+    // hand next to browse. The old one goes, as it would have if upgrade had installed
+    // the new one; otherwise it stays on the board, unmaintained, for good.
+    if (e->replaces[0]) retire_replaced(e);
 
     bool newer = repo_version_cmp(e->ver, have) > 0;
     if (!newer) {

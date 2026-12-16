@@ -86,7 +86,7 @@ int main(void) {
 
     // --- pkg -------------------------------------------------------------------------
     for (const char *l : {"pkg", "pkg list", "pkg search", "pkg search gps", "pkg info greet",
-                          "pkg update", "pkg repo", "pkg repo list", "pkg certs"})
+                          "pkg update", "pkg help", "pkg repo", "pkg repo list", "pkg certs"})
         ck(lv(LEVEL_ADMIN, FORMS_PKG, l) == LEVEL_ADMIN, l);
     for (const char *l : {"pkg install greet", "pkg install /tmp/x.app", "pkg remove greet",
                           "pkg upgrade", "pkg repo add https://x", "pkg repo remove 1",

@@ -75,7 +75,8 @@ static bool ends_rps(const char *p) {
 static CmdLevel lv_pkg(int argc, char **argv, const char *) {
     if (argc < 2) return LEVEL_USER;                              // the usage text
     const char *s = argv[1];
-    if (is(s, "list") || is(s, "search") || is(s, "info") || is(s, "update")) return LEVEL_USER;
+    if (is(s, "list") || is(s, "search") || is(s, "info") || is(s, "update") || is(s, "help"))
+        return LEVEL_USER;
     if (is(s, "repo") && (argc < 3 || is(argv[2], "list"))) return LEVEL_USER;
     if (is(s, "certs") && argc < 3) return LEVEL_USER;
     return LEVEL_SYSTEM;
