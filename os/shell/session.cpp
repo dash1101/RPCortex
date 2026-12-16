@@ -456,7 +456,10 @@ void session_login(void) {
     }
 
     out_info("=== Login ===");
-    out_multi("  Type 'root' or 'guest' to log in.");
+    // The hint names the two accounts a new board has, so it is shown only while those
+    // are all it has. On a board with accounts of its own it pointed at the wrong names.
+    if (users_count() == 2 && users_exists("root") && users_exists("guest"))
+        out_multi("  Type 'root' or 'guest' to log in.");
     out_blank();
 
     char name[24], pw[40];
