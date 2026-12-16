@@ -163,6 +163,7 @@ declare -A SRC=(
     [wav_test]="$CORE/wav.cpp"
     [pcmring_test]="$CORE/pcmring.cpp"
     [btname_test]="$CORE/btname.cpp"
+    [btpair_test]=""
     # The advertising payload builders (from shell/bt.cpp via BT_ADV_BUILDER_ONLY)
     # and a render check for the Ping screen, which is reached by a gesture and so
     # is the one screen novashots cannot photograph on its own.
