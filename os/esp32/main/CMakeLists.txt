@@ -25,7 +25,7 @@ set(RPC_CORE
 set(RPC_SHELL
     command session fs netlock apps pkg pkgrepo pkgwasm sysapps sysapps_builtin editor rpscmd text
     user help imagefeatures featurescmd swap ps logcmd devkey fsguard stock
-    jobs fsinit shell tips sys diag tuiterm link iostatcmd hid usbdrive
+    jobs fsinit shell tips sys diag tuiterm link iostatcmd buscmd hid usbdrive
     httpclient pkgfetch update_net
     # The stand-ins a Pico image without the feature uses: the commands exist
     # and say why they cannot run (imagefeatures.cpp, RPC_PORT_PENDING).
