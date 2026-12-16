@@ -579,6 +579,100 @@ static void test_staging(bool ab) {
     }
 }
 
+// --- 3a. an update streamed into the idle partition (RP2350) -----------------------
+//
+// update install on a board whose filesystem has no room for the image: the
+// download goes into the other partition as it arrives (StageStream). The same
+// promises as staging from a file, checked the same way, plus the two the stream
+// adds: a download that stops part way (closed without commit) leaves a partition
+// the boot ROM will not start, and the checksum it reports is what is in flash.
+static void test_streaming(void) {
+    printf("streaming an update into the idle A/B partition (no room for a file)\n");
+    map_flash(0);
+    memset(RAW, 0xff, FLASH);
+    uint32_t run_off = ab_part_off(RPC_FW_RESERVE, 0);
+    uint32_t run_len = ab_part_bytes(RPC_FW_RESERVE);
+    for (uint32_t i = 0; i < run_len; i++) RAW[run_off + i] = (uint8_t)(i * 5 + 1);
+    std::vector<uint8_t> running(RAW + run_off, RAW + run_off + run_len);
+    map_flash(run_off);
+    ck(storage_ab_part() == 0, "running from A");
+    ck(fresh_fs(), "a fresh filesystem");
+    ck(write_file("/keep", pattern(3000, 11)), "a file of somebody's");
+    std::vector<uint8_t> img = image(20 * 1024 + 300);
+    uint32_t stage = storage_stage_offset();
+    ck(stage == ab_part_off(RPC_FW_RESERVE, 1), "streamed into B");
+
+    // Network-sized pieces that do not line up with sectors.
+    auto feed = [&](StageStream *s, size_t upto) {
+        static const uint32_t sizes[] = {1, 536, 1460, 4095, 4097, 700, 2920};
+        size_t at = 0; int k = 0;
+        while (at < upto) {
+            uint32_t n = sizes[k++ % 7];
+            if (n > upto - at) n = (uint32_t)(upto - at);
+            if (!storage_stage_stream_write(s, img.data() + at, n)) return false;
+            at += n;
+        }
+        return true;
+    };
+    uint8_t want[32];
+    { Sha256Ctx c; sha256_init(&c); sha256_update(&c, img.data(), img.size()); sha256_final(&c, want); }
+
+    // Cut short: part of it arrives, and the download ends without a commit.
+    {
+        StageStream *s = storage_stage_stream_open();
+        ck(s != nullptr, "the stream opens");
+        ck(s && feed(s, img.size() - 5000), "most of the image arrives");
+        storage_stage_stream_close(s);
+        ck(!has_block_marker(RAW + stage), "a download cut short leaves B unstartable");
+        ck(memcmp(RAW + run_off, running.data(), run_len) == 0, "and A as it was");
+    }
+    // Too much: more than the partition holds is refused, not written past it.
+    {
+        StageStream *s = storage_stage_stream_open();
+        std::vector<uint8_t> big(storage_fw_slot_bytes() + 1, 0x5a);
+        ck(s && !storage_stage_stream_write(s, big.data(), (uint32_t)big.size()), "more than the partition is refused");
+        storage_stage_stream_close(s);
+        ck(memcmp(RAW + run_off, running.data(), run_len) == 0, "and nothing past B was touched");
+    }
+
+    Run r;
+    run_begin(r);
+    g_wrote_lo = 0xffffffffu; g_wrote_hi = 0;
+    State e = r.now;
+    uint8_t got[32] = {0};
+    uint32_t n = 0;
+    step(r, "stream the image", [&] {
+        StageStream *s = storage_stage_stream_open();
+        if (!s || !feed(s, img.size())) { storage_stage_stream_close(s); return false; }
+        n = storage_stage_stream_end(s, got);
+        // Before the commit: all there but sector 0, which nothing has written.
+        bool unstartable = !has_block_marker(RAW + stage);
+        bool ok = n == img.size() && unstartable && storage_stage_stream_commit(s);
+        storage_stage_stream_close(s);
+        return ok;
+    }, e);
+    run_end();
+    ck(memcmp(got, want, 32) == 0, "the checksum from flash is the image's");
+    ck(memcmp(RAW + stage, img.data(), img.size()) == 0, "the partition holds the image");
+    ck(g_wrote_lo >= stage && g_wrote_hi <= stage + (uint32_t)((img.size() + 4095) & ~4095u),
+       "streaming writes only into B");
+
+    uint32_t bad_fw = 0, bad_fs = 0, early = 0, inpage = 0;
+    uint32_t cuts = for_each_cut(r, [&](int, int, size_t at, uint32_t torn) {
+        if (memcmp(RAW + run_off, running.data(), run_len) != 0) bad_fw++;
+        if (has_block_marker(RAW + stage) && memcmp(RAW + stage, img.data(), img.size()) != 0) {
+            if (torn % 256) inpage++;
+            else if (early++ < 3) printf("    cut at op %zu (torn at %u): B has its block and is not all there\n", at, torn);
+        }
+        if (!remount() || read_state() != r.now) bad_fs++;
+    });
+    printf("  %u cut points\n", cuts);
+    ck(bad_fw == 0, "the running firmware is never touched");
+    ck(bad_fs == 0, "the files are never touched");
+    ck(early == 0, "B cannot be started until every other byte of it is there");
+    ck(inpage <= 1, "and the last page is the only place a cut can leave a block early");
+}
+
 // --- 3b. leaving a partition (rollback, RP2350) ------------------------------------
 //
 // update_ab_switch_back ends with ab_leave: the running partition's first sector
@@ -1044,6 +1138,7 @@ int main(void) {
     test_big_registry();
     test_staging(false);
     test_staging(true);
+    test_streaming();
     test_leave();
     test_fwcopy(true, false);
     test_fwcopy(false, false);

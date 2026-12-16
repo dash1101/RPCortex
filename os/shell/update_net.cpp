@@ -536,6 +536,101 @@ static void stage_system(const char *ver, bool unsigned_ok) {
         out_multi("  The new firmware fetches them at its first boot instead ('update system').");
 }
 
+#if RPC_AB
+// --- update install, straight into the other partition ------------------------
+//
+// The file route needs the whole image in the filesystem first, and a Pico 2 W
+// with its usual packages (Nova D1, tailnet) has about 450 KB of its 1.8 MB free:
+// a 1 MB update was refused at the door. On a board with partitions the download
+// can go where it ends up anyway, the partition that is not running, as it
+// arrives (storage.h, StageStream). Its first sector is written only after the
+// download has matched the release's checksum, and matched it again as read
+// back from flash, so a download cut short or tampered with leaves a partition
+// the boot ROM will not start and the running firmware as it was.
+//
+// Only when the file will not fit: the file route keeps what the other
+// partition held until the download is complete, and this one gives it up first.
+struct StreamSink { StageStream *st; Sha256Ctx sha; };
+
+static int stream_sink(void *ctx, const uint8_t *d, uint32_t n) {
+    StreamSink *s = (StreamSink *)ctx;
+    sha256_update(&s->sha, d, n);
+    return storage_stage_stream_write(s->st, d, n) ? 0 : -1;
+}
+
+static int install_streamed(const RepoEntry &e, bool yes, bool unsigned_ok) {
+    char part = (char)('A' + (1 - storage_ab_part()));
+    HttpTransport t;
+    HttpVia via = http_route(&t);
+    if (!via) { http_no_route(); return 1; }
+    if (!http_https_ready(e.url, via)) return 1;
+
+    out_info("No room in the filesystem for the %lu KB download (%lu KB free), so it",
+             (unsigned long)(e.size / 1024), (unsigned long)(storage_free_bytes() / 1024));
+    out_multi("  goes straight into partition %c. %sWhat partition %c kept to go back to is",
+              part, C_GRAY, part);
+    out_multi("  replaced; the running firmware is not touched until the end.%s", C_RESET);
+    StageStream *st = update_stream_begin();
+    if (!st) { out_err("Could not open partition %c for the update.", part); return 1; }
+
+    StreamSink s{st, {}};
+    sha256_init(&s.sha);
+    FetchOpts o{};
+    o.poll = poll_intr;
+    o.progress = progress;
+    o.max_bytes = storage_fw_slot_bytes();
+    out_info("Downloading %s (%lu KB) into partition %c...", e.ver,
+             (unsigned long)(e.size / 1024), part);
+    FetchResult r{};
+    bool good = http_fetch(&t, e.url, stream_sink, &s, &o, &r);
+    out_progress_done();
+    g_last_status = r.status;
+    if (!good) {
+        storage_stage_stream_close(st);
+        http_report_failure(&r);
+        out_multi("  Nothing was changed: partition %c is left unstartable, and this", part);
+        out_multi("  firmware runs as before. 'sudo update install' tries again.");
+        return 1;
+    }
+
+    uint8_t dl[32], fl[32]; char hex[65];
+    sha256_final(&s.sha, dl);
+    hex_of(dl, hex);
+    uint32_t n = storage_stage_stream_end(st, fl);
+    if (strcmp(hex, e.sha256) != 0 || (e.size && r.bytes != e.size)) {
+        storage_stage_stream_close(st);
+        out_err("Checksum mismatch. Nothing was changed.");
+        out_multi("  expected  %s", e.sha256);
+        out_multi("  received  %s", hex);
+        return 1;
+    }
+    if (!n || n != r.bytes || memcmp(dl, fl, 32) != 0) {
+        storage_stage_stream_close(st);
+        out_err("What landed in partition %c does not match the download. Nothing was changed.", part);
+        return 1;
+    }
+    out_ok("Checksum verified, as downloaded and as written.");
+    stage_system(e.ver, unsigned_ok);
+
+    out_blank();
+    out_warn("About to switch to the new firmware. Do not remove power.");
+    out_multi("  The device reboots into %s.", e.ver);
+    if (!yes && !session_confirm("  Continue?")) {
+        storage_stage_stream_close(st);
+        out_info("Cancelled. Nothing was changed; the download is discarded.");
+        return 0;
+    }
+    bool ok = storage_stage_stream_commit(st);
+    storage_stage_stream_close(st);
+    if (!ok) {
+        storage_ab_invalidate_idle();
+        out_err("Could not finish writing partition %c. Nothing was changed.", part);
+        return 1;
+    }
+    return update_apply_streamed(n, e.ver) ? 0 : 1;
+}
+#endif
+
 int update_check(bool quiet) {
     RepoEntry e;
     if (!fetch_manifest(&e, false, nullptr)) return 1;
@@ -651,6 +746,11 @@ int update_online(bool force, bool yes, bool unsigned_ok) {
             rollback_forget();
         }
         if (!storage_would_fit((uint32_t)e.size)) {
+#if RPC_AB
+            // A board with partitions has somewhere else to put it.
+            if (storage_ab_part() >= 0 && storage_can_stage())
+                return install_streamed(e, yes, unsigned_ok);
+#endif
             out_err("Not enough room for the %lu KB download: %lu KB free, %u%% used.",
                     (unsigned long)(e.size / 1024),
                     (unsigned long)(storage_free_bytes() / 1024),

@@ -178,6 +178,20 @@ uint32_t storage_stage_file(const char *path, StorageProgressFn cb, void *ctx);
 uint32_t storage_stage_file_ex(const char *path, const uint8_t *prefix, uint32_t prefix_len,
                                StorageProgressFn cb, void *ctx);
 
+// An update written into the partition that is NOT running as it downloads, for
+// a board with partitions whose filesystem has no room for the image (storage.cpp
+// says why). open erases the partition's first sector (nullptr: no partitions,
+// or no memory); write takes the bytes in order; end flushes and gives the
+// SHA-256 of what is now in flash; commit writes the first sector, last, which
+// is what makes the partition startable. Close without commit and the partition
+// stays unstartable. 8 KB of RAM while open.
+struct StageStream;
+StageStream *storage_stage_stream_open(void);
+bool         storage_stage_stream_write(StageStream *s, const uint8_t *d, uint32_t n);
+uint32_t     storage_stage_stream_end(StageStream *s, uint8_t digest[32]);
+bool         storage_stage_stream_commit(StageStream *s);
+void         storage_stage_stream_close(StageStream *s);
+
 // --- the slots packages RUN from ---------------------------------------------
 //
 // Fixed-size, erase-aligned, between the firmware reserve and the filesystem.

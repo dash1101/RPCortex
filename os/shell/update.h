@@ -25,6 +25,13 @@ void update_ab_forget(void);
 bool update_ab_prev(int *part, char *ver, uint32_t vcap, bool verify);
 // Restart into it. Does not return when it works.
 bool update_ab_switch_back(bool at_boot);
+// An update written into the other partition as it downloads, for when the
+// filesystem has no room for the image (update_net.cpp). begin gives up what that
+// partition kept and opens it (nullptr: it cannot); apply runs the checks and
+// restarts into it, once the caller has matched the image and committed it.
+struct StageStream;
+StageStream *update_stream_begin(void);
+bool update_apply_streamed(uint32_t size, const char *to_version);
 #endif
 
 // update check, and update install [--force] [--yes] [--unsigned].

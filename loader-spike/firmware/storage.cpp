@@ -13,6 +13,7 @@
 #include "iostat.h"
 #include "task.h"
 #include "autoswap.h"
+#include "sha256.h"
 
 // --- a second volume ----------------------------------------------------------
 //
@@ -1124,6 +1125,32 @@ uint32_t storage_stage_file(const char *path, StorageProgressFn cb, void *ctx) {
     return storage_stage_file_ex(path, nullptr, 0, cb, ctx);
 }
 
+// The first sector of a partition, written last of an update, and inside it the
+// page that holds a block's start marker last of all. The chip programs a page at
+// a time, and the boot ROM starts a partition from the block in its first 4 KB (at
+// offset 312 in this firmware, the second page): programmed in order, a cut after
+// that page and before the rest of the sector left a partition the ROM would start
+// with most of its first sector blank. Now the block appears only once every other
+// byte is there. powercut_test tears the program at each page.
+// DEVICE-UNCONFIRMED: what the boot ROM makes of a half-programmed page is the
+// datasheet's account (RP2350 5.9.5), not something seen on a board.
+static bool put_first_sector(uint32_t stage, const uint8_t *buf) {
+    EraseArgs ea{stage, FLASH_SECTOR_SIZE};
+    bool ok = guarded_erase(&ea) == 0;
+    for (int marked = 0; marked < 2 && ok; marked++) {
+        for (uint32_t p = 0; p < FLASH_SECTOR_SIZE && ok; p += FLASH_PAGE_SIZE) {
+            bool has = false;
+            for (uint32_t i = p; i < p + FLASH_PAGE_SIZE; i += 4)
+                if (buf[i] == 0xd3 && buf[i + 1] == 0xde && buf[i + 2] == 0xff && buf[i + 3] == 0xff)
+                    has = true;
+            if (has != (marked == 1)) continue;
+            ProgArgs pa{stage + p, buf + p, FLASH_PAGE_SIZE};
+            ok = guarded_prog(&pa) == 0;
+        }
+    }
+    return ok;
+}
+
 // `prefix` (a whole number of sectors) goes first and the file after it. On a
 // board with partitions the target is the partition being replaced, and its
 // first sector is ERASED before anything else and WRITTEN LAST: until the very
@@ -1188,35 +1215,111 @@ uint32_t storage_stage_file_ex(const char *path, const uint8_t *prefix, uint32_t
         // through a copy that takes longer than its timeout.
         if (cb) cb(ctx, done, total);
     }
-    // The first sector, last, and inside it the page that holds a block's start
-    // marker last of all. The chip programs a page at a time, and the boot ROM
-    // starts a partition from the block in its first 4 KB (at offset 312 in this
-    // firmware, the second page): programmed in order, a cut after that page and
-    // before the rest of the sector left a partition the ROM would start with
-    // most of its first sector blank. Now the block appears only once every
-    // other byte is there. powercut_test tears the program at each page.
-    // DEVICE-UNCONFIRMED: what the boot ROM makes of a half-programmed page is
-    // the datasheet's account (RP2350 5.9.5), not something seen on a board.
+    // The first sector, last (put_first_sector).
     if (ok && last_first) {
-        ok = fill(0);
-        EraseArgs ea{stage, FLASH_SECTOR_SIZE};
-        if (ok) ok = guarded_erase(&ea) == 0;
-        for (int marked = 0; marked < 2 && ok; marked++) {
-            for (uint32_t p = 0; p < FLASH_SECTOR_SIZE && ok; p += FLASH_PAGE_SIZE) {
-                bool has = false;
-                for (uint32_t i = p; i < p + FLASH_PAGE_SIZE; i += 4)
-                    if (buf[i] == 0xd3 && buf[i + 1] == 0xde && buf[i + 2] == 0xff && buf[i + 3] == 0xff)
-                        has = true;
-                if (has != (marked == 1)) continue;
-                ProgArgs pa{stage + p, buf + p, FLASH_PAGE_SIZE};
-                ok = guarded_prog(&pa) == 0;
-            }
-        }
+        ok = fill(0) && put_first_sector(stage, buf);
     }
 
     free(buf);
     lfs_file_close(&g_lfs, &f);
     return ok ? total : 0;
+}
+
+// --- an update streamed straight into the idle partition ------------------------
+//
+// The file route above needs the whole image in the filesystem first, and a
+// Pico 2 W carrying its usual packages does not have a megabyte to spare: an
+// update over the air was refused at the door. On a board with partitions the
+// download has somewhere else to go, the partition that is not running, so it
+// goes there as it arrives. The same order as the file route: sector 0 erased
+// first and kept in RAM, every other sector written as it fills, and sector 0
+// written last of all (put_first_sector), only once the caller has checked the
+// whole image. Until then the partition has no block the boot ROM would start.
+struct StageStream {
+    uint32_t stage;         // flash offset of the partition being written
+    uint32_t room;          // its size
+    uint32_t at;            // bytes received
+    uint32_t fill;          // bytes in `buf`
+    bool ok;
+    uint8_t *buf;           // the sector being filled
+    uint8_t *first;         // sector 0, held back
+};
+
+StageStream *storage_stage_stream_open(void) {
+#if RPC_AB
+    if (RPC_NO_STAGE || g_ab_part < 0) return nullptr;
+    StageStream *s = (StageStream *)calloc(1, sizeof(StageStream));
+    if (!s) return nullptr;
+    s->buf = (uint8_t *)malloc(FLASH_SECTOR_SIZE);
+    s->first = (uint8_t *)malloc(FLASH_SECTOR_SIZE);
+    s->stage = storage_stage_offset();
+    s->room = storage_ab_part_bytes();
+    if (s->room > storage_fw_slot_bytes()) s->room = storage_fw_slot_bytes();
+    EraseArgs ea{s->stage, FLASH_SECTOR_SIZE};
+    s->ok = s->buf && s->first && guarded_erase(&ea) == 0;
+    if (!s->ok) { storage_stage_stream_close(s); return nullptr; }
+    memset(s->first, 0xff, FLASH_SECTOR_SIZE);
+    return s;
+#else
+    return nullptr;
+#endif
+}
+
+// The sector in `buf`, padded with the erased state, to where it belongs.
+static bool stream_put(StageStream *s) {
+    uint32_t sector = (s->at - 1) / FLASH_SECTOR_SIZE;
+    memset(s->buf + s->fill, 0xff, FLASH_SECTOR_SIZE - s->fill);
+    s->fill = 0;
+    if (sector == 0) { memcpy(s->first, s->buf, FLASH_SECTOR_SIZE); return true; }
+    uint32_t off = s->stage + sector * FLASH_SECTOR_SIZE;
+    EraseArgs ea{off, FLASH_SECTOR_SIZE};
+    if (guarded_erase(&ea) != 0) return false;
+    ProgArgs pa{off, s->buf, FLASH_SECTOR_SIZE};
+    return guarded_prog(&pa) == 0;
+}
+
+bool storage_stage_stream_write(StageStream *s, const uint8_t *d, uint32_t n) {
+    if (!s || !s->ok) return false;
+    if (n > s->room - s->at) { s->ok = false; return false; }
+    while (n && s->ok) {
+        uint32_t take = FLASH_SECTOR_SIZE - s->fill;
+        if (take > n) take = n;
+        memcpy(s->buf + s->fill, d, take);
+        s->fill += take; s->at += take; d += take; n -= take;
+        if (s->fill == FLASH_SECTOR_SIZE) s->ok = stream_put(s);
+    }
+    return s->ok;
+}
+
+// Flush the last part-filled sector. Returns the bytes received, or 0. Sector 0
+// is still not written: `digest` gets the SHA-256 of the image as it now stands
+// in flash (sector 0 from RAM), so the caller can hold it against the release's.
+uint32_t storage_stage_stream_end(StageStream *s, uint8_t digest[32]) {
+    if (!s || !s->ok || !s->at) return 0;
+    if (s->fill) s->ok = stream_put(s);
+    if (!s->ok) return 0;
+    Sha256Ctx c; sha256_init(&c);
+    uint32_t head = s->at < FLASH_SECTOR_SIZE ? s->at : FLASH_SECTOR_SIZE;
+    sha256_update(&c, s->first, head);
+    if (s->at > FLASH_SECTOR_SIZE)
+        sha256_update(&c, (const uint8_t *)storage_flash_ptr(s->stage + FLASH_SECTOR_SIZE),
+                      s->at - FLASH_SECTOR_SIZE);
+    sha256_final(&c, digest);
+    return s->at;
+}
+
+// Write sector 0: from here the partition is an image the boot ROM can start.
+bool storage_stage_stream_commit(StageStream *s) {
+    if (!s || !s->ok || !s->at || s->fill) return false;
+    s->ok = put_first_sector(s->stage, s->first);
+    return s->ok;
+}
+
+void storage_stage_stream_close(StageStream *s) {
+    if (!s) return;
+    free(s->buf);
+    free(s->first);
+    free(s);
 }
 
 uint32_t storage_reserve_bytes(void) { return RPC_FW_RESERVE; }

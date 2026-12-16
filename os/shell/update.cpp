@@ -367,6 +367,146 @@ bool update_ab_switch_back(bool at_boot) {
 }
 #endif
 
+// What is in the staging area, checked against THIS board before anything that
+// cannot be undone. `prefix` bytes of partition table come before the image on a
+// board being moved onto partitions. Prints why when it says no.
+static bool staged_fits_board(uint32_t prefix, uint32_t size, bool ab) {
+    (void)ab;
+    // One last check on what is actually in the staging slot, because the next
+    // thing that happens cannot be undone: is it firmware for THIS chip? An
+    // RP2040 image and an RP2350 image both look like Cortex-M firmware, and the
+    // check here used to accept either layout on either chip. imagecheck.h has
+    // the layouts; host-tested against every board's release image.
+    {
+        const uint8_t *base = (const uint8_t *)storage_flash_ptr(storage_stage_offset() + prefix);
+#if PICO_RP2350
+        const ImageChip chip = IMAGE_CHIP_RP2350;
+        const char *chip_name = "RP2350";
+#else
+        const ImageChip chip = IMAGE_CHIP_RP2040;
+        const char *chip_name = "RP2040";
+#endif
+        uint32_t sp = 0, entry = 0;
+        if (!image_fits_chip(base, 4096, chip, &sp, &entry)) {
+            out_err("The staged image is not firmware for this board's chip (%s).", chip_name);
+            out_multi("  stack %08lx  entry %08lx", (unsigned long)sp, (unsigned long)entry);
+            out_multi("  Nothing was written.");
+            return false;
+        }
+    }
+
+    // And for THIS BOARD: a Pico 2 W image runs on a Pico 2's chip, and then
+    // waits for a radio that is not there. Images from v2.0.706 on say which
+    // board they are for; one that does not (older) is let through as before.
+    {
+        char mine[32] = "", theirs[32] = "";
+        const uint8_t *img = (const uint8_t *)storage_flash_ptr(storage_stage_offset() + prefix);
+        image_board((const uint8_t *)rpc_image_id, strlen(rpc_image_id) + 1, mine, sizeof(mine));
+        if (image_board(img, size, theirs, sizeof(theirs)) && mine[0] && strcmp(mine, theirs) != 0) {
+#if RPC_AB
+            if (ab) storage_ab_invalidate_idle();
+#endif
+            out_err("That image is for a %s; this board is a %s. Nothing was changed.", theirs, mine);
+            out_multi("  'update online' picks the right one by itself.");
+            return false;
+        }
+    }
+
+    return true;
+}
+
+#if RPC_AB
+// The image is in the other partition and checked: make it the one that starts.
+// Does not return unless the image cannot run from a partition (said why).
+static bool ab_switch_to_staged(const char *path, uint32_t size, const char *to_version, bool at_boot) {
+    uint16_t maj = 0, min = 0;
+    const uint8_t *img = (const uint8_t *)storage_flash_ptr(storage_stage_offset());
+    if (!ab_image_version(img, 4096, &maj, &min)) {
+        storage_ab_invalidate_idle();
+        out_err("That image is from before A/B partitions and cannot run from one.");
+        out_multi("  Flash it with its .uf2 instead (rpc flash, or the BOOTSEL drive).");
+        return false;
+    }
+    bool newer = maj > PICO_CRT0_VERSION_MAJOR ||
+                 (maj == PICO_CRT0_VERSION_MAJOR && min > PICO_CRT0_VERSION_MINOR);
+    if (strcmp(path, ROLLBACK_IMG) != 0) {
+        reg_set("System.Update_From", RPC_OS_LONG);
+        reg_set("System.Update_To", to_version ? to_version : "a local image");
+        if (to_version && !strcmp(reg_get("System.Rollback_Refused", ""), to_version))
+            reg_set("System.Rollback_Refused", "");
+    }
+    if (!strcmp(path, IMAGE_PATH)) storage_remove(IMAGE_PATH);
+    if (newer) {
+        // A normal restart: the boot ROM takes the higher version, and this
+        // firmware stays where it is, as the rollback.
+        out_info("Keeping %s in partition %c to go back to.", RPC_OS_VERSION, 'A' + storage_ab_part());
+        ab_record_current();
+    } else {
+        // Started by force (below), and the boot ROM then erases the first
+        // sector of this partition: kept here first, so the firmware can
+        // still be gone back to (core/abkeep.h).
+        out_info("Not newer than what is running (%u.%u), so it is started by force.",
+                 (unsigned)maj, (unsigned)min);
+        ab_record_current();
+        // Through RAM: littlefs may program straight from the buffer it is
+        // given, and a flash write cannot read its source from flash.
+        uint8_t *sec = (uint8_t *)malloc(AB_KEEP_SECTOR);
+        if (sec) memcpy(sec, (const void *)XIP_BASE, AB_KEEP_SECTOR);
+        bool kept = sec && storage_write_file(AB_SECTOR_FILE, sec, AB_KEEP_SECTOR);
+        free(sec);
+        if (kept) {
+            out_info("Keeping %s in partition %c to go back to.", RPC_OS_VERSION, 'A' + storage_ab_part());
+        } else {
+            reg_set(AB_PREV_KEY, "");
+            out_warn("No room to keep the start of %s, so it cannot be gone back to.", RPC_OS_VERSION);
+        }
+    }
+    persist_save_registry();
+    persist_flush();          // and the accounts and per-user settings, if waiting
+    log_addf(LOG_K_WARN, "update: partition %c written (%lu bytes), restarting",
+             'A' + (1 - storage_ab_part()), (unsigned long)size);
+    out_ok("Restarting into the new firmware.");
+    out_flush();
+    if (!at_boot) sshd_restart_notice();
+    sleep_ms(300);
+    bb_note_clean_exit();
+    kboot_expect_reboot();
+    if (!at_boot && sys_on_core0()) multicore_reset_core1();
+    if (newer) watchdog_reboot(0, 0, 50);
+    else rom_reboot(REBOOT2_FLAG_REBOOT_TYPE_FLASH_UPDATE | REBOOT2_FLAG_NO_RETURN_ON_SUCCESS,
+                    50, XIP_BASE + storage_stage_offset(), 0);
+    while (true) tight_loop_contents();
+}
+#endif
+
+#if RPC_AB
+// An update that went straight into the other partition as it downloaded
+// (update_net.cpp, when the filesystem had no room for it): the image is there,
+// matched against the release's checksum, and its first sector written. From
+// here it is the same as the file route: the same checks, the same restart.
+StageStream *update_stream_begin(void) {
+    if (storage_ab_part() < 0 || !storage_can_stage()) return nullptr;
+    // As update_apply_file: the drive is taken from the host before its space is
+    // written, and whatever the other partition kept is gone from here on.
+    if (usbdrv_release_for_update()) {
+        out_warn("The USB drive shares this space and has been cleared.");
+        out_multi("  %sUnplug and replug after the update to get it back.%s", C_GRAY, C_RESET);
+    }
+    update_ab_forget();
+    return storage_stage_stream_open();
+}
+
+bool update_apply_streamed(uint32_t size, const char *to_version) {
+    if (storage_ab_part() < 0) return false;
+    if (!staged_fits_board(0, size, true) ||
+        !ab_switch_to_staged("", size, to_version, /*at_boot*/false)) {
+        storage_ab_invalidate_idle();
+        return false;
+    }
+    return true;                                        // unreachable
+}
+#endif
+
 bool update_apply_file(const char *path, const char *to_version, bool at_boot) {
     bool is_dir = false; uint32_t size = 0;
     if (!storage_stat(path, &is_dir, &size) || size == 0) {
@@ -422,6 +562,7 @@ bool update_apply_file(const char *path, const char *to_version, bool at_boot) {
     out_info(ab ? "Writing %lu KB into partition %c..." : "Staging %lu KB...",
              (unsigned long)(size / 1024), ab ? 'A' + (1 - storage_ab_part()) : 0);
 #else
+    const bool ab = false;
     out_info("Staging %lu KB...", (unsigned long)(size / 1024));
 #endif
     uint32_t staged = storage_stage_file_ex(path, pfx, prefix, stage_progress, nullptr);
@@ -467,110 +608,12 @@ bool update_apply_file(const char *path, const char *to_version, bool at_boot) {
         out_err("The staged copy does not match the download. Nothing written.");
         return false;
     }
-    // One last check on what is actually in the staging slot, because the next
-    // thing that happens cannot be undone: is it firmware for THIS chip? An
-    // RP2040 image and an RP2350 image both look like Cortex-M firmware, and the
-    // check here used to accept either layout on either chip. imagecheck.h has
-    // the layouts; host-tested against every board's release image.
-    {
-        const uint8_t *base = (const uint8_t *)storage_flash_ptr(storage_stage_offset() + prefix);
-#if PICO_RP2350
-        const ImageChip chip = IMAGE_CHIP_RP2350;
-        const char *chip_name = "RP2350";
-#else
-        const ImageChip chip = IMAGE_CHIP_RP2040;
-        const char *chip_name = "RP2040";
-#endif
-        uint32_t sp = 0, entry = 0;
-        if (!image_fits_chip(base, 4096, chip, &sp, &entry)) {
-            free(fbuf);
-            out_err("The staged image is not firmware for this board's chip (%s).", chip_name);
-            out_multi("  stack %08lx  entry %08lx", (unsigned long)sp, (unsigned long)entry);
-            out_multi("  Nothing was written.");
-            return false;
-        }
-    }
-
-    // And for THIS BOARD: a Pico 2 W image runs on a Pico 2's chip, and then
-    // waits for a radio that is not there. Images from v2.0.706 on say which
-    // board they are for; one that does not (older) is let through as before.
-    {
-        char mine[32] = "", theirs[32] = "";
-        const uint8_t *img = (const uint8_t *)storage_flash_ptr(storage_stage_offset() + prefix);
-        image_board((const uint8_t *)rpc_image_id, strlen(rpc_image_id) + 1, mine, sizeof(mine));
-        if (image_board(img, size, theirs, sizeof(theirs)) && mine[0] && strcmp(mine, theirs) != 0) {
-            free(fbuf);
-#if RPC_AB
-            if (ab) storage_ab_invalidate_idle();
-#endif
-            out_err("That image is for a %s; this board is a %s. Nothing was changed.", theirs, mine);
-            out_multi("  'update online' picks the right one by itself.");
-            return false;
-        }
-    }
+    if (!staged_fits_board(prefix, size, ab)) { free(fbuf); return false; }
 
     out_ok("Staged and verified.");
 
 #if RPC_AB
-    if (ab) {
-        uint16_t maj = 0, min = 0;
-        const uint8_t *img = (const uint8_t *)storage_flash_ptr(storage_stage_offset());
-        if (!ab_image_version(img, 4096, &maj, &min)) {
-            storage_ab_invalidate_idle();
-            out_err("That image is from before A/B partitions and cannot run from one.");
-            out_multi("  Flash it with its .uf2 instead (rpc flash, or the BOOTSEL drive).");
-            return false;
-        }
-        bool newer = maj > PICO_CRT0_VERSION_MAJOR ||
-                     (maj == PICO_CRT0_VERSION_MAJOR && min > PICO_CRT0_VERSION_MINOR);
-        if (strcmp(path, ROLLBACK_IMG) != 0) {
-            reg_set("System.Update_From", RPC_OS_LONG);
-            reg_set("System.Update_To", to_version ? to_version : "a local image");
-            if (to_version && !strcmp(reg_get("System.Rollback_Refused", ""), to_version))
-                reg_set("System.Rollback_Refused", "");
-        }
-        if (!strcmp(path, IMAGE_PATH)) storage_remove(IMAGE_PATH);
-        if (newer) {
-            // A normal restart: the boot ROM takes the higher version, and this
-            // firmware stays where it is, as the rollback.
-            out_info("Keeping %s in partition %c to go back to.", RPC_OS_VERSION, 'A' + storage_ab_part());
-            ab_record_current();
-        } else {
-            // Started by force (below), and the boot ROM then erases the first
-            // sector of this partition: kept here first, so the firmware can
-            // still be gone back to (core/abkeep.h).
-            out_info("Not newer than what is running (%u.%u), so it is started by force.",
-                     (unsigned)maj, (unsigned)min);
-            ab_record_current();
-            // Through RAM: littlefs may program straight from the buffer it is
-            // given, and a flash write cannot read its source from flash.
-            uint8_t *sec = (uint8_t *)malloc(AB_KEEP_SECTOR);
-            if (sec) memcpy(sec, (const void *)XIP_BASE, AB_KEEP_SECTOR);
-            bool kept = sec && storage_write_file(AB_SECTOR_FILE, sec, AB_KEEP_SECTOR);
-            free(sec);
-            if (kept) {
-                out_info("Keeping %s in partition %c to go back to.", RPC_OS_VERSION, 'A' + storage_ab_part());
-            } else {
-                reg_set(AB_PREV_KEY, "");
-                out_warn("No room to keep the start of %s, so it cannot be gone back to.", RPC_OS_VERSION);
-            }
-        }
-        persist_save_registry();
-        persist_flush();          // and the accounts and per-user settings, if waiting
-        log_addf(LOG_K_WARN, "update: partition %c written (%lu bytes), restarting",
-                 'A' + (1 - storage_ab_part()), (unsigned long)size);
-        out_ok("Restarting into the new firmware.");
-        out_flush();
-        if (!at_boot) sshd_restart_notice();
-        sleep_ms(300);
-        bb_note_clean_exit();
-        kboot_expect_reboot();
-        if (!at_boot && sys_on_core0()) multicore_reset_core1();
-        if (newer) watchdog_reboot(0, 0, 50);
-        else rom_reboot(REBOOT2_FLAG_REBOOT_TYPE_FLASH_UPDATE | REBOOT2_FLAG_NO_RETURN_ON_SUCCESS,
-                        50, XIP_BASE + storage_stage_offset(), 0);
-        while (true) tight_loop_contents();
-    }
+    if (ab) { free(fbuf); return ab_switch_to_staged(path, size, to_version, at_boot); }
 #endif
 
     // Keep a copy of what is running, so this update can be undone.
