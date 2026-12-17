@@ -631,7 +631,7 @@ void task_stack_overflow(const char *name, uint32_t size) {
     out_multi("   Rebooting.");
     log_addf(LOG_K_ERR, "stack overflow in '%s' (%u bytes)", name ? name : "?",
              (unsigned)size);
-    for (int i = 0; i < 60; i++) { sleep_ms(10); fflush(stdout); }
+    for (int i = 0; i < 60; i++) { sleep_ms(10); out_flush_stdout(); }
     watchdog_reboot(0, 0, 0);
     while (true) { tight_loop_contents(); }
 }

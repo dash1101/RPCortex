@@ -61,7 +61,7 @@ extern "C" void __attribute__((noreturn)) rpc_panic_handler(const char *fmt, ...
 
     out_multi("   Press any key to reboot, or B for the bootloader.");
     printf("\n");
-    fflush(stdout);
+    out_flush_stdout();
 
     // Wait for a key rather than rebooting on a fixed timer. The message is the
     // only evidence of what went wrong, and a device that reboots while it is
@@ -97,7 +97,7 @@ extern "C" void __attribute__((noreturn)) rpc_panic_handler(const char *fmt, ...
                 if (c == 'b' || c == 'B') {
                     printf("\n");
                     out_multi("   Entering the bootloader...");
-                    fflush(stdout);
+                    out_flush_stdout();
                     sleep_ms(200);
                     rom_reset_usb_boot(0, 0);
                 }
@@ -107,13 +107,13 @@ extern "C" void __attribute__((noreturn)) rpc_panic_handler(const char *fmt, ...
         // \r and clear-to-end, so the countdown rewrites one line instead of
         // scrolling the message that matters off the screen.
         printf("\r%s   rebooting automatically in %2d s%s\033[K", C_GRAY, left, C_RESET);
-        fflush(stdout);
+        out_flush_stdout();
     }
 
 reboot:
     printf("\n");
     out_multi("   Rebooting.");
-    fflush(stdout);
+    out_flush_stdout();
     sleep_ms(150);
     watchdog_reboot(0, 0, 0);
     while (true) { tight_loop_contents(); }

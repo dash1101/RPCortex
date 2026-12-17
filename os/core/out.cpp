@@ -103,6 +103,23 @@ struct OutGuard {
 #include <string.h>
 #include <stdlib.h>
 
+// The console, by the shortest road. On a Pico printf, putchar and puts are already the
+// SDK's own (pico_stdio wraps them), so the only thing that went through newlib's FILE
+// layer was the fwrite here, with fflush(stdout) behind it. stdio_put_string is exactly
+// what the SDK's _write did with those bytes, CR/LF translation included; going there
+// directly leaves newlib's stdout unused, and its buffering, locking and file table
+// (about 4 KB) out of the image. The ESP32 and the host keep real stdio.
+#if defined(PICO_ON_DEVICE) && PICO_ON_DEVICE
+#include "pico/stdio.h"
+static inline void con_put(const char *d, uint32_t n) { if (n) stdio_put_string(d, (int)n, false, true); }
+static inline void con_flush(void) {}
+#else
+static inline void con_put(const char *d, uint32_t n) { fwrite(d, 1, n, stdout); }
+static inline void con_flush(void) { fflush(stdout); }
+#endif
+
+void out_flush_stdout(void) { con_flush(); }
+
 
 void out_clear_error(void) { task_shell()->had_error = false; }
 bool out_had_error(void)   { return task_shell()->had_error; }
@@ -527,8 +544,8 @@ void out_write(const char *data, uint32_t len) {
     if (!capturing_here()) {
         if (OutSinkFn dv = diverted()) { dv(g_div_ctx, data, len); return; }
         OutGuard _o;
-        fwrite(data, 1, len, stdout);
-        fflush(stdout);
+        con_put(data, len);
+        con_flush();
         return;
     }
     CapFrame *f = cur();
@@ -537,8 +554,8 @@ void out_write(const char *data, uint32_t len) {
 
 void out_console(const char *data, uint32_t len) {
     OutGuard _o;
-    fwrite(data, 1, len, stdout);
-    fflush(stdout);
+    con_put(data, len);
+    con_flush();
 }
 
 void out_multi(const char *fmt, ...) {
@@ -659,7 +676,7 @@ void out_prompt(const char *msg) {
     }
     OutGuard _o;
     printf("%s%s %s••>  %s", C_RESET, msg, C_CYAN, C_RESET);
-    fflush(stdout);      // a prompt ends without a newline; see out_write
+    con_flush();         // a prompt ends without a newline; see out_write
 }
 
 // Copy `s` and append spaces until it is `width` visible characters wide,
@@ -688,7 +705,7 @@ void out_pad(const char *s, int width, char *dst, int cap) {
 void out_flush(void) {
     if (capturing_buffer()) return;    // a buffer is not a terminal; a remote one is
     OutGuard _o;
-    fflush(stdout);
+    con_flush();
 }
 
 #define BAR_CELLS 20

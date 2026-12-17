@@ -189,6 +189,9 @@ void out_progress_done(void);
 
 // Push whatever is buffered to the terminal now.
 void out_flush(void);
+// The same without the output lock, for code that runs with the system going down
+// (panic, the fault reporter). A no-op on a Pico, where nothing buffers in the C library.
+void out_flush_stdout(void);
 
 // Stop synchronising output, permanently. For the crash and stack-overflow
 // paths only: past this point a report matters more than clean interleaving,

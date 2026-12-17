@@ -180,7 +180,7 @@ static int shell_getch(void *, uint32_t timeout_us) {
 static void shell_putch(void *, char c) { putchar(c); }
 // putchar buffers; a line being edited never ends in a newline, so without
 // this nothing typed appears until Enter.
-static void shell_flush(void *) { fflush(stdout); }
+static void shell_flush(void *) { out_flush_stdout(); }
 
 // Non-blocking single byte, for interrupt.cpp to scan while a COMMAND owns the
 // input rather than the line editor.
@@ -392,15 +392,16 @@ static bool read_line(const char *prompt, char *buf, size_t max) {
 
 // One ACK, on the wire before this returns.
 //
-// Both flushes are needed and they do different things. fflush pushes the byte
-// out of the C library's buffer into the stdio driver; stdio_flush is what
+// stdio_flush is the one that matters on a Pico. out_flush_stdout empties the C
+// library's buffer where there is one (nothing is buffered there on a Pico any
+// more; see out.cpp); stdio_flush is what
 // reaches tud_task and puts it on the bus. Without the second the ACK sits in
 // the TX buffer until the USB task next runs, and the USB task does not run
 // while this loop is spinning on getchar — so a sender waiting for it would be
 // waiting for a byte the device thinks it has already sent.
 static void put_ack(void) {
     putchar_raw(PUT_ACK);
-    fflush(stdout);
+    out_flush_stdout();
     stdio_flush();
 }
 
@@ -463,7 +464,7 @@ static int cmd_put(int argc, char **argv) {
     // Pushed out before the first byte is expected. A sender that waits for
     // this line and then starts is the whole reason the claim above has nothing
     // to race with.
-    fflush(stdout);
+    out_flush_stdout();
     stdio_flush();
 
     uint8_t buf[PUT_CHUNK];

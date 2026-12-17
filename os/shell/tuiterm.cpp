@@ -127,7 +127,8 @@ static void tx_flush(TuiTerm *t) {
     if (!t->tx_len) return;
     out_write(t->tx, t->tx_len);
     t->tx_len = 0;
-    // fflush, and it is not optional.
+    // A flush, and it is not optional where the C library buffers (the ESP32;
+    // a Pico writes straight to the stdio driver now, see out.cpp).
     //
     // stdout is LINE buffered, and a frame of escape sequences contains no
     // newline at all — so without this a small update simply sat in the C
@@ -137,7 +138,7 @@ static void tx_flush(TuiTerm *t) {
     // read as the keypress being ignored.
     //
     // That is the whole "sometimes it does not respond" symptom.
-    fflush(stdout);
+    out_flush_stdout();
 }
 
 static void tx(TuiTerm *t, const char *data, uint32_t len) {

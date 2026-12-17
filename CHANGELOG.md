@@ -28,6 +28,7 @@ Summary:
 
 ### Improved
 - Boards with Bluetooth have about 7 KB more firmware room: Bluetooth's AES-128 now runs on the AES that TLS already carries, instead of a second copy with its own tables. Measured when it landed: the Pico W had 14 KB of its slot left, the Pico 2 W 13 KB. Later work has used most of that; on 2026-12-16 the standard images had 5 to 6 KB left (RELEASING.md).
+- Every Pico image has about 3.5 KB more firmware room. Console output on a Pico now goes straight to the SDK's stdio driver instead of through the C library's `fwrite`, which was the only thing still using newlib's FILE layer (its buffering, locking and file table). Same bytes, same CR/LF handling. Measured at build 1193 against the same commit without it: Pico 5 to 9 KB of slot left, Pico W 10 to 14 KB, Pico 2 4 to 7 KB, Pico 2 W 5 to 8 KB. The ESP32-S3 keeps the C library's stdio.
 - `features` opens with the flash in one line: the firmware's size against its slot, what is left, and the filesystem's size. RPC Studio's image view reads it.
 
 ### Fixed

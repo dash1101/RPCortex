@@ -336,7 +336,7 @@ static int cmd_download(int argc, char **argv) {
             last_draw = now;
             printf("\r  %c  drive open   %u file%s on it   ",
                    kSpin[frame++ & 3], (unsigned)on_drive, on_drive == 1 ? "" : "s");
-            fflush(stdout);
+            out_flush_stdout();
         }
 
         if (intr_getkey() >= 0) quit = true;      // not getchar: see intr_getkey
@@ -348,7 +348,7 @@ static int cmd_download(int argc, char **argv) {
     // read half a file. Yielding, for the same reason as above: the transfer
     // being waited for needs the core to make progress.
     printf("\r  ...  finishing                          ");
-    fflush(stdout);
+    out_flush_stdout();
     {
         uint32_t until = task_now_ms() + 2000;
         while (task_now_ms() < until) {
