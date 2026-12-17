@@ -88,6 +88,7 @@ const char *relsig_str(RelSig r) {
         case RELSIG_MISSING:     return "not signed";
         case RELSIG_UNKNOWN_KEY: return "signed by a key this firmware does not know";
         case RELSIG_BAD:         return "signed, but the signature does not match: the list was altered";
+        case RELSIG_UNCHECKED:   return "not checked: its signature could not be downloaded";
     }
     return "?";
 }

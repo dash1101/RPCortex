@@ -254,6 +254,14 @@ void sysapps_boot(void) {
     // installs them, or `update system install` through the computer.
     if (!RPC_HAS_WIFI) return;
     if (!strcmp(reg_get(UNPUBLISHED_KEY, ""), RPC_OS_BUILDVER)) return;
+    // And only when it will: Wi-Fi joins by itself only with auto-join on
+    // (net_autoconnect). With it off the wait could only end in two minutes, and
+    // on a Pico W's 90 KB heap those 8 KB are what a package install was going to
+    // use (a breadboard Pico W with its radio off, 32 KB free while it waited).
+    if (strcmp(reg_get("WiFi.Auto", "false"), "true") != 0) {
+        log_add(LOG_K_INFO, "sys: Wi-Fi does not join by itself; 'sudo update system install' fetches them");
+        return;
+    }
     task_spawn("sysfetch", "(kernel)", fetch_task, nullptr, TASK_STACK_SHELL, AFFINITY_ANY);
 #endif
 }

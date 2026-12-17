@@ -158,11 +158,31 @@ static bool download(const char *url, const char *dest, char *hex, uint64_t *byt
 // take a list nobody signed (their own fork's, or a mirror). Everything else
 // that installs firmware (update from-file, a .uf2, BOOTSEL) never reads this
 // list and is not affected.
-static RelSig check_signature_at(const char *sig_url, const char *manifest, uint32_t len) {
+// In two steps, and the order is the point. The signature is downloaded FIRST, to
+// a file, before the list it signs is read into memory: each download is a TLS
+// connection of its own (about 30 KB at once on a Pico W), and with the list's
+// buffer already held the second one did not fit. A breadboard Pico W with 39 KB
+// free failed every 'update check' that way, and was then told the list was "not
+// signed" and that --unsigned would get past it.
+//
+// Only a 404 means there is no signature. Anything else that stops the download
+// (memory, the network) is RELSIG_UNCHECKED: nobody knows yet, so it is refused
+// like a bad one but never described as unsigned.
+static RelSig sig_fetch(const char *sig_url) {
     char hex[65]; uint64_t n = 0;
-    if (!download(sig_url, SIG_PATH, hex, &n)) return RELSIG_MISSING;
+    int keep = g_last_status;            // what the caller's own download said
+    bool ok = download(sig_url, SIG_PATH, hex, &n);
+    int st = g_last_status;
+    g_last_status = keep;
+    if (ok) return RELSIG_OK;
+    return st == 404 ? RELSIG_MISSING : RELSIG_UNCHECKED;
+}
+
+// `fetched` is what sig_fetch said; the file it left is read and removed here.
+static RelSig sig_verify(RelSig fetched, const char *manifest, uint32_t len) {
+    if (fetched != RELSIG_OK) { storage_remove(SIG_PATH); return fetched; }
     char *sig = (char *)malloc(SIG_MAX);
-    if (!sig) { storage_remove(SIG_PATH); return RELSIG_MISSING; }
+    if (!sig) { storage_remove(SIG_PATH); return RELSIG_UNCHECKED; }
     uint32_t sl = storage_read_file(SIG_PATH, (uint8_t *)sig, SIG_MAX - 1);
     sig[sl] = 0;
     storage_remove(SIG_PATH);
@@ -172,8 +192,21 @@ static RelSig check_signature_at(const char *sig_url, const char *manifest, uint
     return r;
 }
 
-static RelSig check_signature(const char *manifest, uint32_t len) {
-    return check_signature_at(list_url(true), manifest, len);
+// What to say when a list is refused. --unsigned is offered for a list that
+// really is unsigned or signed by another key (a fork's, a mirror's), not for one
+// whose signature simply did not arrive: that one is worth another try first.
+static void sig_refused(const char *what, RelSig r) {
+    out_err("%s is %s.", what, relsig_str(r));
+    if (r == RELSIG_UNCHECKED) {
+        out_multi("  Nothing was installed. Try again; if it keeps happening, 'meminfo' shows");
+        out_multi("  whether the board is short of memory.");
+        return;
+    }
+    if (r == RELSIG_BAD) {
+        out_multi("  If a release was published in the last few minutes, the two files");
+        out_multi("  may have been caught mid-update: try again shortly.");
+    }
+    out_multi("  '--unsigned' reads it anyway.");
 }
 
 // Which image to look for. A release lists each board's standard image under the
@@ -232,23 +265,19 @@ static bool fetch_manifest(RepoEntry *out, bool unsigned_ok, bool *was_signed) {
         return false;
     }
 
+    RelSig fetched = sig_fetch(list_url(true));   // before the buffer: see sig_fetch
     char *buf = (char *)malloc(MANIFEST_MAX);
-    if (!buf) { out_err("Not enough memory."); return false; }
+    if (!buf) { storage_remove(SIG_PATH); out_err("Not enough memory."); return false; }
     uint32_t len = storage_read_file(MANIFEST_PATH, (uint8_t *)buf, MANIFEST_MAX - 1);
     buf[len] = 0;
 
-    RelSig sig = check_signature(buf, len);
+    RelSig sig = sig_verify(fetched, buf, len);
     if (was_signed) *was_signed = sig == RELSIG_OK;
     if (sig != RELSIG_OK) {
         if (unsigned_ok) {
             out_warn("The release list is %s. Going on: --unsigned.", relsig_str(sig));
         } else {
-            out_err("The release list is %s.", relsig_str(sig));
-            if (sig == RELSIG_BAD)
-                out_multi("  If a release was published in the last few minutes, the two files");
-            if (sig == RELSIG_BAD)
-                out_multi("  may have been caught mid-update: try again shortly.");
-            out_multi("  'sudo update install --unsigned' installs from it anyway.");
+            sig_refused("The release list", sig);
             free(buf);
             return false;
         }
@@ -336,16 +365,20 @@ bool update_images(UpdateImageFn cb, void *ctx, bool unsigned_ok) {
         storage_remove(MANIFEST_PATH);
         return false;
     }
+    snprintf(sig, sizeof(sig), "%s.sig", url);
+    RelSig fetched = sig_fetch(sig);           // before the buffer: see sig_fetch
     char *buf = (char *)malloc(IMAGES_MAX);
-    if (!buf) { out_err("Not enough memory to read the release's list."); return false; }
+    if (!buf) {
+        storage_remove(SIG_PATH); storage_remove(MANIFEST_PATH);
+        out_err("Not enough memory to read the release's list.");
+        return false;
+    }
     uint32_t len = storage_read_file(MANIFEST_PATH, (uint8_t *)buf, IMAGES_MAX - 1);
     buf[len] = 0;
     storage_remove(MANIFEST_PATH);
-    snprintf(sig, sizeof(sig), "%s.sig", url);
-    RelSig r = check_signature_at(sig, buf, len);
+    RelSig r = sig_verify(fetched, buf, len);
     if (r != RELSIG_OK && !unsigned_ok) {
-        out_err("The release's list is %s.", relsig_str(r));
-        out_multi("  '--unsigned' reads it anyway.");
+        sig_refused("The release's list", r);
         free(buf);
         return false;
     }
@@ -488,16 +521,20 @@ int update_system_run(const char *ver, const char *const *names, int n, bool sta
         return -1;
     }
     if (got >= IMAGES_MAX) { storage_remove(SYS_LIST_PATH); out_err("The list is too long to read."); return 0; }
+    snprintf(sig, sizeof(sig), "%s.sig", url);
+    RelSig fetched = sig_fetch(sig);           // before the buffer: see sig_fetch
     char *buf = (char *)malloc(IMAGES_MAX);
-    if (!buf) { storage_remove(SYS_LIST_PATH); out_err("Not enough memory to read the list."); return 0; }
+    if (!buf) {
+        storage_remove(SIG_PATH); storage_remove(SYS_LIST_PATH);
+        out_err("Not enough memory to read the list.");
+        return 0;
+    }
     uint32_t len = storage_read_file(SYS_LIST_PATH, (uint8_t *)buf, IMAGES_MAX - 1);
     buf[len] = 0;
     storage_remove(SYS_LIST_PATH);
-    snprintf(sig, sizeof(sig), "%s.sig", url);
-    RelSig rs = check_signature_at(sig, buf, len);
+    RelSig rs = sig_verify(fetched, buf, len);
     if (rs != RELSIG_OK && !unsigned_ok) {
-        out_err("The list of system packages is %s.", relsig_str(rs));
-        out_multi("  '--unsigned' reads it anyway.");
+        sig_refused("The list of system packages", rs);
         free(buf);
         return 0;
     }

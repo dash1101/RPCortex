@@ -24,6 +24,8 @@ enum RelSig {
     RELSIG_MISSING,         // no signature line at all
     RELSIG_UNKNOWN_KEY,     // signed, but by no key this firmware carries
     RELSIG_BAD,             // a known key's signature that does not verify: altered
+    RELSIG_UNCHECKED,       // the signature could not be fetched or read (never from
+                            // relsig_check): unknown, which is not the same as unsigned
 };
 
 // `which` (optional, 9 bytes) gets the id of the key that verified.
