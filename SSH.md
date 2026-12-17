@@ -114,6 +114,12 @@ A server's key may be ECDSA, RSA or Ed25519. Ed25519 is asked for last, so a hos
 already in `known_hosts` under its ECDSA or RSA key goes on presenting that one,
 and a host that has only an Ed25519 key is still reachable.
 
+A host can be named by its address, a DNS name, or, on a board running the
+`tailnet` package with MagicDNS on, a tailnet machine's short name (`ssh pi`): the
+resolver checks the names a package hands it (`fw_dns_local_set`) before asking a
+DNS server (os/apps/tailnet/DESIGN.md). Names have resolved for `ping` and `nslookup`
+on a Pico 2 W; `ssh` by name has not been tried on a board (DEVICE-UNCONFIRMED).
+
 `ssh keygen` makes a key for the signed-in user and prints the line to add to
 `authorized_keys` on other machines; after that `ssh` uses it before asking for a
 password. `ssh pubkey` prints the line again.

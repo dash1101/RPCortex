@@ -33,10 +33,12 @@ tools/buildconf.py                     asks which board and which features, then
 ```
 
 The features are `wifi` (and everything that needs the network: Bluetooth and SSH
-run on the same radio), `bluetooth` (LE), `btclassic`, `btaudio`, `ssh`, `tunnel`
-(networking for packages, which `tailnet` needs), `sd`, `peripherals` (the NFC,
-iButton, sub-GHz and LoRa drivers), `tabs`, `drivers` (`driver` and `display`) and
-`devpkgs` (the test packages). Leaving one out takes its code out of the image; its
+run on the same radio), `bluetooth` (LE), `blelink` (the Bluetooth link to RPC
+Studio), `btclassic`, `btaudio`, `ssh`, `tunnel` (networking for packages, which
+`tailnet` needs), `sd`, `peripherals` (the NFC, iButton, sub-GHz and LoRa drivers),
+`tabs`, `drivers` (`driver` and `display`), `bigslot` (Pico W only: the firmware
+takes the whole flash reserve, so the board has no staged updates and no USB drive
+and is updated with `rpc flash`) and `devpkgs` (the test packages). Leaving one out takes its code out of the image; its
 commands stay behind to explain (`wifi` on an image without Wi-Fi says "This image was
 built without Wi-Fi."), and `ver` lists what the image has.
 
@@ -58,7 +60,7 @@ switch, and without static state other firmware reaches into.
 
 | Feature | Verdict | Why, with the numbers |
 |---|---|---|
-| Hardware scan (`driver scan`) | **Module now** (`scan`, the `pnp` package) | Pure logic over `fw_i2c_*` and `fw_gpio_*`. In the firmware it cost 4.4 KB of the Pico 2 W's slot; as a package it is a 6.3 KB file and about 4 KB of RAM while a scan runs. Its table of chips is updated from the repository without a firmware release. |
+| Hardware scan (`driver scan`) | **Module now** (`scan`: the `hwkit` package's `pnp` command) | Pure logic over `fw_i2c_*` and `fw_gpio_*`. In the firmware it cost 4.4 KB of the Pico 2 W's slot; as the `pnp` package it was a 6.3 KB file and about 4 KB of RAM while a scan runs. It is now part of `hwkit` (with gpio, i2cscan, ws2812 and dht; `pkg upgrade` replaces `pnp` with it), and `driver scan` still finds a `pnp` package on a board that has not upgraded. Its table of chips is updated from the repository without a firmware release. |
 | Display drivers (`oled`) | Module (driver packages) | Already packages: they attach to the firmware's display hub (DRIVERS.md). |
 | `top`, `fetch`, `settings` | **System packages** | Commands of the OS moved out of the slot (PACKAGES.md, "System packages"): about 9 KB of every image. Listed as modules on every board, the RP2040 ones included; `features add` fetches one from this build's release (`update system install <name>`), `features remove` removes it and keeps it removed. |
 | Help detail pages | Candidate (a data module) | RP2040 images leave the long descriptions out (`RPC_HELP_DETAIL=0`): 1.4 KB of packed text. As a file the full pack is about 6 KB. Worth doing when the Pico W's slot needs the 1.4 KB back; the help code would read the pack from `/os` when present. |
@@ -139,7 +141,10 @@ sudo reboot
    `./build.sh` command that builds the exact image, and the `rpc flash` line.
 3. **Staging.** The image is downloaded to `/os/update.bin` and checked against the
    SHA-256 in the signed list. `Update.Pending` notes it. Nothing else changes yet;
-   `sudo features cancel` forgets it.
+   `sudo features cancel` forgets it. This always goes through the filesystem, so a
+   Pico 2 W with little free space says there is no room; `update install` streams
+   into the idle partition in that case, but `features add|remove` does not yet
+   (CHANGELOG, Known issues), and `rpc flash` of the image works.
 4. **The restart.** `reboot` writes it: on RP2350 into the other A/B partition, then
    restarts into it; on RP2040 staged and copied over the firmware. Both are the path
    `update install` has always used (update.cpp), with the same checks before anything
@@ -297,6 +302,9 @@ setting.
   Measured at build 894 (e1b89b00); a figure includes what needs it.
 ```
 
+- Current firmware adds a line after the first with the whole flash use, for RPC
+  Studio's image view as well as a person: `Firmware <n> KB of a <m> KB slot (<k> KB
+  free); files <f> KB.`
 - **Flash** is what the feature costs in this board's image: for one the standard image
   has, the standard image minus the image without it; for one it does not, the image
   with it minus the standard one. **RAM** is the static RAM (`.data`, `.bss` and the

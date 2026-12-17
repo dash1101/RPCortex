@@ -36,8 +36,8 @@
  * failure, so the package prints its own message:
  *
  *   - fw_shell_run: -1, with "not available to a WebAssembly app" in the
- *     capture buffer. One line is answered: "pwd" gives "/", since an app's
- *     paths are absolute and it has no working directory of its own.
+ *     capture buffer. One line is answered: "pwd" gives ".", and the runtime
+ *     takes every relative path from the shell's working directory itself.
  *   - fw_reboot prints that a WebAssembly app cannot restart the board and
  *     ends the app with status 1.
  *   - fw_net_connected answers 1, so a failed fetch is reported as the

@@ -155,21 +155,26 @@ tools/features.py measure                   rebuild every variant, rewrite tools
                                             (--no-build: record the images already built)
 ```
 
-The features are `wifi`, `bluetooth` (LE), `btclassic` (Classic), `btaudio` (the A2DP
-player on top of it; `--with` a feature brings what it needs), `ssh`, `tunnel` (UDP,
-outbound TLS and a tunnel interface for packages), `sd`, `peripherals` (the NFC,
-iButton, sub-GHz and LoRa drivers), `tabs` (the terminal multiplexer, shell/tabs.cpp
-with core/vterm and core/tabbar), `drivers` (the display hub, `display`, `driver`) and
-`devpkgs`. `tools/features.py list` is the full table. A board's **standard image**
+The features are `wifi`, `bluetooth` (LE), `blelink` (the Bluetooth link to RPC
+Studio, about 16 KB, apart from the rest of Bluetooth), `btclassic` (Classic),
+`btaudio` (the A2DP player on top of it; `--with` a feature brings what it needs),
+`ssh`, `tunnel` (UDP, outbound TLS and a tunnel interface for packages), `sd`,
+`peripherals` (the NFC, iButton, sub-GHz and LoRa drivers), `tabs` (the terminal
+multiplexer, shell/tabs.cpp with core/vterm and core/tabbar), `drivers` (the display
+hub, `display`, `driver`), `bigslot` (Pico W only: the firmware takes the whole
+reserve, so no staged update and no USB drive; custom images only) and `devpkgs`.
+`tools/features.py list` is the full table. A board's **standard image**
 has every feature it can have except: Bluetooth Classic and audio on the Pico W (they
 make room for SSH; Classic beside SSH needs `--without sd`), `tunnel` on the Pico W,
 `drivers` everywhere, the add-on drivers and `tabs`
 on the two RP2040 boards (their slots: `--with tabs` is about 19 KB, which fits neither
-board unless something else goes, `--without sd`), and `devpkgs`. That is what a release
-publishes. README.md, "What each board has", is the table of it.
+board unless something else goes, `--without sd`), `bigslot` and `devpkgs`. That is what
+a release publishes. README.md, "What each board has", is the table of it.
+`tools/release.py image <preset>` (or `image <board> --with ... --without ...`) builds a
+custom image and publishes nothing; `image` alone lists the presets.
 
 - **A release also publishes the variants `VARIANTS` lists** (tools/release.py:
-  `pico_w` `btc-nosd` and `nobt`, `pico2_w` `nobt` and `nobta-drv`, `pico2`
+  `pico_w` `btc-nosd` and `nobt`, `pico2_w` `nobt`, `nobtc` and `nobta-drv`, `pico2`
   `noperiph-drv`, `pico` `nosd-drv`). Each is built with its build.sh arguments,
   checked to carry its own name, and listed in its board's `images-<board>.json`
   as `<board>-<variant>`; the ones in `LATEST_VARIANTS` go in latest.json too, after
@@ -281,8 +286,9 @@ publishes. README.md, "What each board has", is the table of it.
   `images-<board>.json`; `latest.json` must stay under 4095 bytes (older firmware
   reads no more), which release.py checks. docs/FEATURES.md is the design.
 - **Modules** (`MODULES` in features.py) are features that are packages: `features
-  add|remove` runs `pkg install|remove`, no new image. The first is `scan` (the `pnp`
-  package behind `driver scan`).
+  add|remove` runs `pkg install|remove`, no new image. `scan` is the `hwkit` package
+  (its `pnp` command is behind `driver scan`); `top`, `fetch` and `settings` are the
+  system packages, fetched from the release rather than the repository.
 - **`drivers`** (the display hub, `display`, `driver`) is a feature in no standard
   image (it does not fit beside everything else); releases publish
   `nobta-drv` (Pico 2 W) and `noperiph-drv` (Pico 2) and `nosd-drv` for the Pico; `drivers_off.cpp` keeps the commands and the
@@ -393,7 +399,9 @@ D1's workers do this, on either core), and `link`'s `EXEC`. So:
 - littlefs names can be 255 characters. Do not copy a name into a small fixed
   buffer.
 - The filesystem refuses writes above about 98% full; a Pico 2 W firmware image is
-  about 990 KB on a 1792 KB filesystem.
+  about 1 MB on a 1792 KB filesystem. When it does not fit, `update install` on an
+  RP2350 streams the download straight into the idle A/B partition instead
+  (`update_net.cpp`), writing that partition's first sector last.
 
 ### Permissions and sudo
 
@@ -550,7 +558,9 @@ D1's workers do this, on either core), and `link`'s `EXEC`. So:
   lint, not a proof: tools/test_pkgcheck.py keeps a computed address that gets past.
 - **Every package is built for armv6m and armv8m** (tools/pkgbuild.py, which
   rpc_add_app calls once per target; its TARGETS table is the only place the
-  per-target flags are written), plus a fat file (tools/fatapp.py). The armv6m
+  per-target flags are written), plus a fat file (tools/fatapp.py); `rpc_add_app(<name>
+  WASM)` adds a WebAssembly slice for the ESP32-S3 when the build has a wasm32 clang
+  (`WASI_SDK_PATH`; PACKAGES.md, "A native package, built for WebAssembly"). The armv6m
   build stays at `apps/<name>.app` and must stay byte-identical when the build
   changes; armv8m is `-mfloat-abi=softfp`, so no call passes a float in an FPU
   register. The target is in the header's flags (rpc_app.h) and the loader
@@ -739,8 +749,6 @@ a console.
   the important warnings.
 - **Do not** push, publish a release, flash or wipe a board, or delete branches
   and worktrees unless the task says to.
-- `CLAUDE.md` files are local, gitignored notes; do not link to them from tracked
-  files.
 
 ---
 
@@ -750,8 +758,9 @@ a console.
 right `os/shell/*.cpp`, register it in that file's `*_register()` with a
 `Command{"x", "what it does, in a few words", cmd_x, nullptr}` (add `LEVEL_ADMIN`
 for admin-only, `LEVEL_SYSTEM` if it changes the system as PERMISSIONS.md says,
-or a `FORMS_*` rule if only some forms do), give it a record in `kDb` in
-`os/shell/help.cpp` (its topic, search words, forms; `help_usage("x")` prints
+or a `FORMS_*` rule if only some forms do), give it an `H(...)` record in
+`os/shell/help_db.inc` (packed into help.cpp's `kDb` at build time: its topic,
+search words, forms; `help_usage("x")` prints
 those forms when it is run wrongly) and, when it needs more than a user, the table
 in PERMISSIONS.md. `help_test` fails until the record is there. Return 0 on success, 1 on
 failure, and report failures with `out_err`. Resolve paths with `path_resolve` and
@@ -762,8 +771,9 @@ refuse to run when `task_self() != task_shell_pid()`.
 source list in `os/CMakeLists.txt`, write `os/host/x_test.cpp`, add
 `[x_test]="$CORE/x.cpp ..."` to `os/host/run_all.sh`.
 
-**A new package ABI call:** append it in `os/include/rpc_app.h` and `os/api.cpp`,
-bump the ABI minor, validate every pointer the package passes (`ok_s`, `ok_w`),
+**A new package ABI call:** append it in `os/include/rpc_app.h`, at the end of
+`kSymbols` in `os/api.cpp` and of `os/abi_symbols.txt` (`tools/check-abi-order.py`
+checks the two agree), bump the ABI minor (`RPC_API_MINOR`; 1.38 and 229 symbols today, the compiler's runtime helpers included), validate every pointer the package passes (`ok_s`, `ok_w`),
 add it to `os/host/fakehw.cpp` so packages stay testable, document it in
 PACKAGES.md.
 

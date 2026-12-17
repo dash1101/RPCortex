@@ -40,7 +40,7 @@ device ask every time, and the everyday ones (reading, Wi-Fi, a restart) do not.
 
 | Command | Anyone | Admin | Admin with sudo |
 |---|---|---|---|
-| `pkg` | | `list`, `search`, `info`, `update` (the list only), `repo`, `certs` | `install`, `remove`, `upgrade`, `repo add`/`remove`, `certs install` |
+| `pkg` | | `list`, `search`, `info`, `help`, `update` (the list only), `repo`, `certs` | `install`, `remove`, `upgrade`, `repo add`/`remove`, `certs install` |
 | `stock` | `list` | | installing a built-in package |
 | `run` | a script; a package on a Pico 2 or Pico 2 W | | a package on a Pico, Pico W or ESP32-S3, where packages would run with the OS's own privileges |
 | `update` | | `check`, `rollback` (what is saved), `system` (where the system packages stand), `channel` (which list it follows) | `install`, `from-file`, `rollback --now`, `--save`, `--forget`, `system install`, `channel <name>` |

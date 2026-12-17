@@ -6,15 +6,17 @@ This is what the port involves, what works on it so far, in what order the rest 
 and how working on it fits the same commands used for the Picos.
 
 **Using one, in short.** The board needs 16 MB of flash and 8 MB of PSRAM (an N16R8).
-`rpc flash latest` (RPCortex Studio after 1.8.0, once a release carries the board)
+Releases carry it since v2.0.1104-rc. `rpc flash latest` (RPCortex Studio after 1.8.0, not
+released yet)
 downloads the release's `rpcortex-<tag>-esp32s3.factory.bin`, checks it against the
 release's checksum, saves the board's flash and writes the image at offset 0. By hand
 it is `esptool --chip esp32s3 --after watchdog-reset write-flash 0 <file>`. Then open
 the console on either USB port at 115200: first-run setup, login and the shell, as on
 a Pico. From then on `update check` and `sudo update install` keep it current over
 Wi-Fi, and `sudo update rollback --now` goes back. It has the shell, files, accounts and
-sudo, Wi-Fi, HTTPS, SSH, WebAssembly apps, `top`, `fetch`, `settings`, tabs and swap;
-native packages, Bluetooth, the microSD card, the USB drive and keyboard, `pulse`
+sudo, Wi-Fi, HTTPS, SSH, WebAssembly apps (eight repository packages among them, as
+WebAssembly builds of their usual source), `top`, `fetch`, `settings`, `bus`, tabs and
+swap; native packages, Bluetooth, the microSD card, the USB drive and keyboard, `pulse`
 and `power` are not on it yet.
 
 ## The first board: ESP32-S3 N16R8
@@ -93,8 +95,8 @@ honest (anything the host build needs a stub for is platform code).
    `measure` does not build it; `tools/release.py` does)
    with Wi-Fi and SSH, both standard; `--with`/`--without` work as for the Picos
    (`./build.sh esp32s3 --without wifi` makes `-nowifi`), and what is not ported
-   is refused there. The standard image: a 1483 KB app (2026-12-09, with the
-   update code) in a 4032 KB partition. The build needs the Pico SDK checkout in `./sdk` too
+   is refused there. The standard image: a 1511 KB app (2026-12-16) in a 4032 KB
+   partition. The build needs the Pico SDK checkout in `./sdk` too
    (below, under TLS).
 4. **A console and a shell on the S3** (done, seen on the board 2026-12-05):
    boot banner, POST, first-run setup, login, and the shell on UART0 (the CH343
@@ -226,11 +228,11 @@ honest (anything the host build needs a stub for is platform code).
    - **TLS**: the code is written against Mbed TLS 3.6, and ESP-IDF 6 ships Mbed
      TLS 4, without those interfaces. The build compiles the Pico SDK's 3.6
      (`sdk/lib/mbedtls`) and lwIP's altcp TLS layer itself, with the same
-     `os/mbedtls_config.h` and the same 26 roots. ESP-IDF links its own Mbed TLS
+     `os/mbedtls_config.h` and the same 27 roots as the RP2350 boards. ESP-IDF links its own Mbed TLS
      into every image as well, and the two share hundreds of names, so the ESP32
      sources are compiled with `os/esp32/mbedtls_rename.h` first (`rpc3_` names,
      written by `tools_mbedtls_rename.py`; run it again if the SDK's Mbed TLS
-     changes). Two copies of Mbed TLS are a large part of the 1483 KB app.
+     changes). Two copies of Mbed TLS are a large part of the 1511 KB app.
    - **SSH**: `sudo ssh server on`, then from a computer `ssh dash@<board>` and
      `ssh root@<board>`: exec, an interactive login with a pty, and `link` over
      an exec channel, which answers `HELLO` first (`arch=xtensa`). The server
@@ -291,9 +293,10 @@ honest (anything the host build needs a stub for is platform code).
      download together). Not a lack of memory (40 KB of the chip's RAM free
      at the low point); not explained yet.
    - **Next**: the network bridge, which needs its own way to
-     see that a host has gone (no DTR on this board); `https://example.com` is
-     refused because its root (SSL.com's) is not in `ca_certs.pem`, as on the
-     Picos.
+     see that a host has gone (no DTR on this board). Sites on SSL.com's chain
+     (`https://example.com`) were refused for want of its root; `ca_certs.pem`
+     now has SSL.com TLS ECC Root CA 2022, and this build carries every root in
+     it (DEVICE-UNCONFIRMED on this board).
 6. **Packages.**
    - **WebAssembly apps** (done, seen on the board 2026-12-06): the same `.wasm`
      apps as on the Picos install and run here. The runtime (os/apps/wasm, WAMR's
@@ -332,6 +335,16 @@ honest (anything the host build needs a stub for is platform code).
      `tui_end` back to the prompt (2026-12-06). DEVICE-UNCONFIRMED: `tui_fill`
      and `tui_refresh` (the example does not call them), `read_line`, and
      anything wired to a pin.
+   - **Packages as WebAssembly builds** (2026-12-16): a native package's
+     unchanged source also builds as a `.wasm` (`tools/pkgwasm.py`, with
+     `wasm-sdk/c/rpc_app_wasm.cpp` carrying its `fw_*` calls over to the
+     runtime's), and the repository lists that build beside the ARM ones
+     (`packages/wasm/`). greet, calc, rpcmark, gzip (with gunzip, zcat and tar),
+     tuidemo, comet-search, backup and fileexp have one, so `pkg install calc`
+     works here. A package's other commands are its first argument (`gzip tar
+     czf ...`). Installed from the repository and run on the board: calc, greet,
+     rpcmark and gzip; the other four are DEVICE-UNCONFIRMED. What each lacks
+     here (fileexp's shell actions, backup's restore) is in PACKAGES.md.
    - **Native packages** (next): the Xtensa slice in fat packages, the loader's
      relocations for Xtensa, `pkgcheck` for Xtensa.
 7. **Bluetooth LE** (NimBLE) and the link service.
@@ -359,15 +372,23 @@ honest (anything the host build needs a stub for is platform code).
      bootloader starts the old one, which says "The update to v... did not
      start, so this firmware was started again" and will not offer that
      version again. `update rollback` shows the firmware in the other
-     partition and `update rollback --now` starts it. Seen: an image built to
+     partition and `update rollback --now` starts it. The recovery ladder's
+     firmware rung (the fourth start in a row that does not reach a shell)
+     switches to that partition too (`rollback_try_at_boot`); `failboot 3` names
+     the firmware it would start. Seen: `failboot 3` took build 1184 in `ota_0`
+     back to 1182 in `ota_1`, files kept. The download goes through the
+     filesystem here (8 MB has room for it); the RP2350 boards'
+     straight-to-partition path is not used. Seen before that: an image built to
      read a test list (`RPC_TEST_MANIFEST_URL`, served from a computer)
      updated to the standard one with `sudo update install --yes`; `update
      from-file`; an image built to restart before the end of its boot
-     (`RPC_TEST_BOOTLOOP`) rolled back by itself; `update check` against the
-     published list, which says "No release listed for this board (esp32s3)"
-     until a release lists it; `sudo update rollback --now`, from `ota_1` to
-     `ota_0` and its report at the next boot. DEVICE-UNCONFIRMED: an install
-     from the published list (none lists the board yet).
+     (`RPC_TEST_BOOTLOOP`) rolled back by itself; `sudo update rollback --now`,
+     from `ota_1` to `ota_0` and its report at the next boot; `update check`
+     against the published list, which has listed the board since
+     v2.0.1104-rc (pretest runs it); `update install` over Wi-Fi from a signed
+     list on a local server (a `-testlist` image, 2026-12-17): the board checked
+     the signature, downloaded 1.5 MB into `ota_0` and started it.
+     DEVICE-UNCONFIRMED: an install from the published list.
    - **pretest**: `tools/pretest.py --port <by-id path> [--flash]` flashes
      the factory image through esptool and, in place of the native selftest
      package, runs the same checks as shell commands over the link (memory,
@@ -381,8 +402,8 @@ honest (anything the host build needs a stub for is platform code).
 ./build.sh esp32s3                 build (with ESP-IDF's export.sh sourced, IDF_PATH set,
                                    or ESP-IDF in ~/esp/esp-idf)
 rpc flash out/rpcortex-v2-esp32s3.factory.bin
-rpc flash latest                   the published image for the attached board (once a
-                                   release carries one; DEVICE-UNCONFIRMED until then)
+rpc flash latest                   the published image for the attached board
+                                   (DEVICE-UNCONFIRMED on this board)
 rpc ports                          the Picos and the ESP32 together
 rpc --port <port> exec ...         the link protocol is the same
 tools/pretest.py --port <by-id path> --flash

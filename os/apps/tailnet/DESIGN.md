@@ -26,7 +26,7 @@ endorsed by Tailscale Inc.
 | Pico 2 W | **Yes**: the target | 520 KB of RAM, 232 KB of it free at idle. With the node running on tailscale.com (a TLS relay connection, nine peers) 87 KB stay free, enough for SSH sessions over the tailnet (measured below). |
 | Pico W | **No** | A 96 KB heap with about 71 KB free at idle, no flash slot for packages on an RP2040 (the code is copied into RAM), and a DERP relay needs TLS. The package's code plus one TLS handshake is more than the board has. The calls exist in its image, because the package ABI is the same table everywhere, and fail the way they fail with no network. |
 | Pico 2, Pico | No | No radio, so no IP stack in the image and no SSH server for a tailnet to reach. See "Boards without Wi-Fi" below for what can be done from the computer they are plugged into. |
-| ESP32-S3 | Not yet | The port does not load native packages yet (`pkg` refuses an ARM package there). Its network layer is the same lwIP, so the firmware half below carries over; the package needs an Xtensa build once native packages run there. |
+| ESP32-S3 | Not yet | The port runs no native packages, only WebAssembly builds, and the WebAssembly API has no UDP or tunnel calls, so tailnet has no build for it. Its network layer is the same lwIP, so the firmware half below carries over; the package needs an Xtensa build once native packages run there. |
 
 ## What a minimal node needs
 
@@ -314,7 +314,7 @@ being on, and the computer is already on the tailnet.
 
 ## What it does not do
 
-MagicDNS, exit nodes, subnet routes, Taildrop, Tailscale SSH (the device's own SSH
+Exit nodes, subnet routes, Taildrop, Tailscale SSH (the device's own SSH
 server is reached instead, with its own accounts), IPv6, peer relays, the hybrid
 post-quantum handshake, and Tailnet Lock (a tailnet with it on needs each new node
 signed; this one cannot sign). A tailnet whose ACLs deny everything to the device
@@ -347,7 +347,7 @@ region (every peer seen shared the board's home region or went direct).
 
 ## MagicDNS
 
-Tailscale's client answers for the names of every machine on the tailnet when the
+Since tailnet 0.3, on firmware with API 1.38 (`fw_dns_local_set`). Tailscale's client answers for the names of every machine on the tailnet when the
 control server says the tailnet has MagicDNS (`DNSConfig.Proxied` in the map). This
 package does the same, without running a DNS server: on every map change it builds the
 list of machines, each by its short name (`laptop`) and its full one
@@ -361,6 +361,13 @@ What it does not do: search domains (a bare `laptop` is a registered name, not a
 completion of one), IPv6 names, split DNS to the tailnet's own resolvers, or names a
 tailnet admin adds as extra records. A name is an exact match; the list holds 40 names
 (about 20 machines); a longer tailnet's later machines are reachable by address.
-Whether the resolution holds up on a board is untested (DEVICE-UNCONFIRMED); the
-parsing and the name table are covered on the host (`tailnet_proto_test`,
-`localdns_test`).
+`tailnet status -v` shows whether the tailnet has MagicDNS on and how many names the
+board answers for. On a Pico 2 W on tailscale.com, `ping <machine>` and `nslookup
+<machine>.<tailnet>.ts.net` resolved to tailnet addresses; `ssh` by name and package
+lookups have not been tried on a board (DEVICE-UNCONFIRMED). The parsing and the name
+table are covered on the host (`tailnet_proto_test`, `localdns_test`).
+
+The names belong to the package that set them and go when it unloads, so they hold
+while the node's task runs. Firmware before the fix to package task names (the same
+release as tailnet 0.3) refused the call from the node's background task, so names
+did not resolve there.

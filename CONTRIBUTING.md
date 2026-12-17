@@ -56,11 +56,12 @@ for:
 ```
 ./build.sh pico2_w           one board, then every host suite
 ./build.sh                   every board
+./check                      every published image, the host suites and the room left
 os/host/run_all.sh <words>   only the host suites with those words in their names
 ```
 
-The SDK and littlefs are cloned beside the tree at pinned versions (the commands
-are in `.github/workflows/ci.yml`). Logic belongs in `os/core/`, which has no
+The SDK and littlefs are cloned into the tree as `sdk/` and `littlefs/`, at pinned
+versions (README.md, "Building from source", and `.github/workflows/ci.yml`). Logic belongs in `os/core/`, which has no
 hardware headers and is compiled by the host suites with ASan and UBSan, so it
 can be proven without a board. [TESTING.md](TESTING.md) says what each suite
 covers and what only a board can show. Anything that could not be run on
@@ -68,8 +69,8 @@ hardware is marked `DEVICE-UNCONFIRMED` in a comment beside it, rather than left
 to look tested.
 
 `build.sh` refuses an image that does not fit its board's firmware slot and
-prints the headroom. The Pico W has very little; a change that costs flash says
-what it costs.
+prints the headroom. Every Pico's standard image has only a few KB of its slot
+left, so a change that costs flash says what it costs.
 
 ### Pull requests
 

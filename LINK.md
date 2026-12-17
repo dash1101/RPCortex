@@ -83,8 +83,9 @@ instead of the console. Everything above applies, with these differences:
 
 ## Over Bluetooth
 
-On firmware with link protocol 4 whose HELLO says `ble=1` (the Pico W and Pico 2 W
-images), link mode also runs
+On firmware with link protocol 4 whose HELLO says `ble=1` (the standard Pico W and
+Pico 2 W images; a custom image built without the `blelink` feature says `ble=0`),
+link mode also runs
 over Bluetooth Low Energy, for a browser (Web Bluetooth) or a program nearby. The
 radio carries an encrypted, mutually authenticated channel, and link mode runs
 inside it exactly as it does over SSH (the list above): it starts at once with the
@@ -256,7 +257,7 @@ Sent by the device unprompted on entering, and again on request.
 
 ```
 > HELLO
-< 0x1E HELLO proto=4 os=v2.0.971-beta build=971 board=pico arch=armv6m user=root cwd=/ chunk=768 exec_max=32768 bridge=1 ble=0
+< 0x1E HELLO proto=4 os=v2.0.1191-rc3 build=1191 board=pico arch=armv6m user=root cwd=/ chunk=768 exec_max=32768 bridge=1 ble=0 time=1797501600
 < 0x1E OK
 ```
 
@@ -272,8 +273,9 @@ v2.0.746-beta) say
 `bridge=0`, and so does the ESP32-S3. `ble=1` (protocol 4) says the Bluetooth link
 and `BTPAIR` are there. `arch` is the package
 architecture the board runs (`armv8m` on RP2350, `armv6m` on RP2040, `xtensa` on the
-ESP32-S3, which has no native packages yet): a host
-installing a package picks the build for it, since the device does not check.
+ESP32-S3, which runs no native packages, only a package's WebAssembly build): a host
+installing a thin package picks the build for it. A fat package's slice is chosen
+on the board, and a build for the wrong processor is refused there by the loader.
 `cwd` is
 percent-encoded (a space is `%20`, a percent sign `%25`) so that every field is
 one `key=value` word. Fields may be added in later versions; a host ignores keys

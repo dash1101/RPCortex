@@ -156,7 +156,7 @@ use the `TT` instruction in the end. The second is still open.*
 
 **Measure the supervisor call.** Nothing above the mechanism should be designed
 until the round trip has been timed on a board. The `probe` package measures it
-(`os/apps/probe`); `bench` runs sandboxed on RP2350 and privileged on RP2040, so
+(`os/apps/probe`); `rpcmark` (formerly `bench`) runs sandboxed on RP2350 and privileged on RP2040, so
 running it on both shows the cost in whole programs.
 `calc` is the second half of it, because every `double` operation is an
 `__aeabi_*` and every one of those is now a supervisor call.

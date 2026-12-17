@@ -236,8 +236,9 @@ static void hello(LinkState *st) {
 #if PICO_RP2040
     const char *arch = "armv6m";
 #elif defined(ESP_PLATFORM)
-    // A host picks a package's code by this; there is none for Xtensa yet, and
-    // "xtensa" matches no ARM slice, which is the truth (ESP32.md, packages).
+    // A host picks a package's code by this. There is no native Xtensa build, and
+    // "xtensa" matches no ARM slice, which is the truth; packages reach this board
+    // as WebAssembly builds (ESP32.md, packages).
     const char *arch = "xtensa";
 #else
     const char *arch = "armv8m";

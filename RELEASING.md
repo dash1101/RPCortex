@@ -60,7 +60,8 @@ installs anything; a board on stable that runs a newer beta stays on it until st
 
 v2.0 "Vela II" is the first release on the stable channel: what every board that has not asked
 for betas will be offered, and what people will judge the OS by. `release.py label final` waits
-until every item below holds for the build about to be released. Each item says how it is checked.
+until every item below holds for the build about to be released, and the third release candidate
+(`-rc3`) is the last one before it. Each item says how it is checked.
 The status column is a snapshot, and says which build it was taken on; anything measured on an
 earlier build counts only as a guide.
 
@@ -68,10 +69,10 @@ v2.0's boards are the four Picos and the ESP32-S3; everywhere this list says "ea
 boards" it means all five. Nova D1 is not part of v2.0: it moves to v2.1, and nothing in this list
 waits on it.
 
-| # | What must be true | How it is checked | Status (2026-12-10) |
+| # | What must be true | How it is checked | Status (dated per entry) |
 |---|---|---|---|
-| 1 | The host suites pass, three runs in a row, nothing skipped but the suites that need outside tools. | `os/host/run_all.sh` | **Met** (2026-12-10, the v2.0 candidate): `./check` once more on the rc2 build (1132), 158 suites passed and one skipped; before that three times in a row on c9aa36d (build 1126), 158 suites passed each time and one skipped (`tailnet_interop`); before it on 906553c (build 1124), the same. Earlier that day on ba92687 (build 1118), 157 suites passed each time and one skipped (`tailnet_interop`). Before it, 2026-12-09: `./check` three times in a row on 1c959f1 (build 1100), 154 suites passed each time and one skipped (`tailnet_interop`, which needs Headscale and tailscaled). `release.py criteria` keeps only the latest run, so the three are recorded here. |
-| 2 | Every published image builds and fits, with room left: the four standard images and each of `VARIANTS`. The Pico W keeps at least 8 KB of its slot. | `./build.sh` and `./build.sh pico_w --with btclassic --without sd` | **Met** (2026-12-10, builds 1126 and 1132, the same numbers): Pico W 10 KB left, Pico 2 W 14 KB, Pico 2 15 KB, Pico 12 KB; the variants 9 KB (`btc-nosd`) and up; the ESP32-S3 2529 KB. Package compatibility (`minos`, `needs`) took 2.1 KB of the Pico W's. On build 1118: Pico W 13 KB left, Pico 2 W 16 KB, Pico 2 17 KB, Pico 14 KB; the variants 11 KB (`btc-nosd`) and up; the ESP32-S3 2532 KB. The RP2040 boards gained 4 KB when the sandbox, which they never had, stopped being compiled in (ba92687). Earlier, on build 967: Pico W 16 KB left, Pico 2 W 34 KB, Pico 2 36 KB, Pico 17 KB; the Pico W `btc` variant 14 KB (build 966); the ESP32-S3 builds with 2567 KB of its partition left. On stable-fixes (2026-12-09, fcd40bf): Pico W 11 KB, Pico 2 W 26 KB, Pico 2 28 KB, Pico 12 KB; the variants 10 KB (`btc-nosd`) and up; the ESP32-S3 2564 KB. |
+| 1 | The host suites pass, three runs in a row, nothing skipped but the suites that need outside tools. | `os/host/run_all.sh` | **Met on rc2; one run on the rc3 line.** 2026-12-16, the rc3 line: 164 suites passed and one skipped, one run; the three in a row are still to be run on the build being released. 2026-12-10, the v2.0 candidate: `./check` once more on the rc2 build (1132), 158 suites passed and one skipped; before that three times in a row on c9aa36d (build 1126), 158 suites passed each time and one skipped (`tailnet_interop`, which needs Headscale and tailscaled); before it on 906553c (build 1124), the same. `release.py criteria` keeps only the latest run, so the three are recorded here. |
+| 2 | Every published image builds and fits, with room left: the four standard images and each of `VARIANTS`. The Pico W keeps at least 8 KB of its slot. | `./build.sh` and `./build.sh pico_w --with btclassic --without sd` | **Met on rc2; partly measured on the rc3 line.** 2026-12-16, the rc3 line, standard images: Pico 6 KB left of its 384 KB slot, Pico 2 5 KB of 508 KB, Pico 2 W 6 KB of 1020 KB; the ESP32-S3 app 1511 KB in its 4032 KB partition (2520 KB left). The Pico W and the variants were not measured on that build. 2026-12-10, builds 1126 and 1132, the same numbers: Pico W 10 KB left, Pico 2 W 14 KB, Pico 2 15 KB, Pico 12 KB; the variants 9 KB (`btc-nosd`) and up; the ESP32-S3 2529 KB. Package compatibility (`minos`, `needs`) took 2.1 KB of the Pico W's. |
 | 3 | `pretest` passes on all four boards running the release build, and no reading is clearly worse than the last report. | `tools/pretest.py --flash --out <dir>` | **Met** (2026-12-10, build 1132, the rc2 build; build 1126 before it): all five pass again, the same way; on the Pico 2 W with both running, `update check` failed for want of memory and passed with Nova D1 stopped (Known issues). Build 1118: all five pass, the Pico, Pico W and Pico 2 (13, 12, 13 checks) flashed by `boards.py pretest`, the ESP32-S3 (11) and the Pico 2 W (14, HTTPS over its own Wi-Fi) by hand. The Pico 2 W passed with Nova D1 and `tailnet` stopped; with both running, `selftest` could not start a task or make its own HTTPS request for want of memory (Known issues). Earlier (2026-12-09, build 1103, the first release candidate): all five boards pass, the Pico 2 W too (14 checks, HTTPS over its own Wi-Fi), the Pico, Pico W, Pico 2 (13, 12, 13) and the ESP32-S3 (11). Readings as build 1068's; 16 KB file writes 6 to 9% slower on the Picos, one sample each. |
 | 4 | Each board has run at least 8 hours of mixed use with no reset, no hang and no failed HTTPS request after a join; free memory and the largest free block end where they started, give or take what a cached package holds. The W boards run with Wi-Fi drops and SSH sessions. | `tools/soak.py --load` (with `--ssid` and `--ssh` on the W boards), the END line and every STUCK, FAIL, SLOW and RESET in the log | **Met except the Pico 2 W** (2026-12-09, 8 hours each with `--load`, no reset anywhere, free memory and the largest block ending where they started): Pico W (1087, `--ssid`) every action passed, 137 of 137 joins with HTTPS straight after, 59 KB free and 48 KB in one piece from start to end; Pico (1088) every action passed, 134 to 141 KB free; ESP32-S3 (1088, `--ssid`) every action passed, `tabs` 266 of 266, 125 of 125 joins with HTTPS; Pico 2 (1088) every action but one `tabs` (290 of 291). That one was a bug and a soak artifact together, both fixed: keys typed while `tabs` closed went to a closing tab (fa50951), and the soak stopped reading the port for 15 s so the board dropped the prompt (f42ebf5); a key sent with Ctrl+B d was lost 10 of 10 times before and reaches the shell 10 of 10 after. The Pico 2 W has not soaked on this build (its 72-hour run is on an earlier one). |
 | 5 | The Pico 2 W runs 72 hours joined to Wi-Fi with no reset and no leak. | `tools/soak.py --hours 72 --ssid <net>` | **Not yet**: the last 72-hour run was build 486, in October, before the new allocator, `tabs`, the package cache and `tailnet`. |
@@ -164,9 +165,9 @@ Guidelines for an entry:
    - signs `latest.json` and each board's list, and writes the `.sig` beside each (Signing, below),
    - for a release with no label, writes `releases/stable.json` and copies its images to
      `releases/stable/` (Channels and milestones, above),
-   - writes this build's system packages and their signed lists, `releases/sys/<build>/<target>.json`
-     and `.app` files beside them (PACKAGES.md, "System packages"); a later release leaves them in place,
-     because a board fetches the ones of the build it runs,
+   - writes this build's system packages and their signed lists, `releases/sys/<version>/<arch>.json`
+     (`sys/2.0.1134/armv8m.json`) with the `.app` files in `<arch>/` beside it (PACKAGES.md, "System
+     packages"); a later release leaves them in place, because a board fetches the ones of the build it runs,
    - writes versioned copies, the system packages in one zip, and `SHA256SUMS` for the GitHub release,
    - turns Unreleased into a dated section of `CHANGELOG.md` and adds a fresh one,
    - adds the release to `releases/releases.json`, which the websites read,
@@ -178,6 +179,8 @@ Guidelines for an entry:
 
 `tools/release.py notes` prints the release notes from Unreleased as GitHub will show them, and
 `cut --skip-build` uses the images already in `out/` (they must be for the build being cut).
+`tools/release.py image <preset>` (or `image <board> --with ... --without ...`) builds one custom
+image and stops: nothing is tagged, published or offered by `update`; `image` alone lists the presets.
 
 A tag is never moved or deleted by the tool. A mistake in a release is fixed by the next one.
 

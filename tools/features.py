@@ -47,7 +47,8 @@ SIZES = os.environ.get("RPC_FEATURE_SIZES") or os.path.join(HERE, "feature-sizes
 
 BOARDS = ("pico2_w", "pico_w", "pico2", "pico")
 # The ESP32 port (ESP32.md), built by name with ./build.sh esp32s3. Kept out of BOARDS,
-# which is what a release, `measure` and buildconf's menu go through: it is not released yet.
+# which `measure` and buildconf's menu go through: it has no feature switches. Releases
+# carry it (tools/release.py lists it with the Picos).
 ESP32_BOARDS = ("esp32s3",)
 ALL_BOARDS = BOARDS + ESP32_BOARDS
 CHIP = {"pico2_w": "RP2350", "pico2": "RP2350", "pico_w": "RP2040", "pico": "RP2040",

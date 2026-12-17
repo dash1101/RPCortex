@@ -11,7 +11,9 @@ left there when a key is pressed. The drive exists only while `download` runs.
 The region is the update staging area: on the Pico and Pico W the staging slot,
 and on the Pico 2 and Pico 2 W the idle A/B partition, so a `download` there
 writes over the firmware kept for `update rollback` (which then refuses to switch
-back to it). The USB product ID, 0x0011, is a locally chosen value in Raspberry
+back to it). A Pico W big-slot image (the `bigslot` feature) runs its firmware
+from that staging slot too, so it has no drive and `download` refuses
+(`loader-spike/firmware/storage.cpp`, `RPC_NO_STAGE`). The USB product ID, 0x0011, is a locally chosen value in Raspberry
 Pi's vendor space, as every Pico-based firmware uses for development; a shipping
 product wants an allocation of its own (`os/usb_descriptors.c`).
 

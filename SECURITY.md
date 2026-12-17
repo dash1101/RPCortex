@@ -48,7 +48,10 @@ problem:
   coprocessors are out of its reach ([PACKAGES.md](PACKAGES.md), "The sandbox").
   A package that gets out is a security problem.
 - **Package checks.** `pkg install` checks each download against the SHA-256 in
-  the index, and `pkgcheck` refuses instructions a sandboxed package must not use.
+  the index, and the index is not written while any native package in it fails
+  `pkgcheck` (`tools/pkgcheck.py`), which refuses instructions a sandboxed package
+  must not use (the one exception, `havoc`, is a fault-injection tool for
+  development). WebAssembly builds are checked by `tools/wasmcheck.py` instead.
 
 These are known and by design, so not vulnerabilities on their own:
 

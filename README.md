@@ -58,9 +58,10 @@ The shell and commands will feel familiar, and `.rps` scripts carry over unchang
   tightest of all: HTTPS alone needs about 45 KB of its RAM.
 - **The ESP32-S3** (16 MB flash, 8 MB PSRAM) runs the shell, files, accounts,
   Wi-Fi, HTTPS, SSH, WebAssembly apps, tabs and swap, and updates itself over the air
-  with a rollback. Bluetooth, the microSD card, native packages, the USB drive and
-  keyboard, `pulse`, `power` and the network bridge aren't there yet, and their
-  commands say so. [ESP32.md](ESP32.md) has the details.
+  with a rollback. Packages install there as WebAssembly builds (eight from the
+  repository so far, among them calc, greet and gzip). Bluetooth, the microSD card,
+  native packages, the USB drive and keyboard, `pulse`, `power` and the network bridge
+  aren't there yet, and their commands say so. [ESP32.md](ESP32.md) has the details.
 
 ## Put it on the board
 
@@ -83,6 +84,7 @@ are variants, named for how they differ:
 |---|---|
 | `nobt` | without Bluetooth, for more free RAM |
 | `btc` | with Bluetooth Classic (`bt scan classic`) |
+| `nobtc` | without Bluetooth Classic or the audio player; Bluetooth LE stays |
 | `nobta` | without the Bluetooth audio player (`btaudio`) |
 | `nosd` | without the microSD driver |
 | `noperiph` | without the add-on drivers (NFC, iButton, sub-GHz, LoRa) |
@@ -133,9 +135,11 @@ A few things worth trying first:
 Anything that changes the system (packages, accounts, firmware, what starts at boot)
 needs `sudo` and the password. [PERMISSIONS.md](PERMISSIONS.md) explains who can do what.
 
-If a board stops starting properly, it recovers on its own: after three failed boots
-it starts without packages or services, and after that it puts back the previous
-firmware if one is kept. `help recovery` lists the tools for doing it by hand.
+If a board stops starting properly, it recovers on its own: after two starts in a row
+that never reach a shell, the third comes up without packages or services, and if that
+fails too, the fourth goes back to the previous firmware where one is kept (the other
+partition on a Pico 2, Pico 2 W or ESP32-S3, a saved copy on a Pico). Files that still
+mount are never deleted. `help recovery` lists the tools for doing it by hand.
 
 ## What it does
 
@@ -169,14 +173,16 @@ firmware if one is kept. `help recovery` lists the tools for doing it by hand.
   console can turn it back on.
 - **Updates and recovery.** `update` installs new firmware over the air (on the
   Pico, through the computer it's plugged into), checked against a signed release
-  list, and can roll it back. The Pico W is updated by flashing a `.uf2`. A boot that keeps failing works through a recovery
-  ladder by itself, and never deletes files that still mount.
+  list, and can roll it back. On a Pico 2 or Pico 2 W a full filesystem does not stop
+  it: the download then goes straight into the partition that is not running. The
+  Pico W is updated by flashing a `.uf2`. A boot that keeps failing works through a
+  recovery ladder by itself, and never deletes files that still mount.
 
 ### What each board has
 
 | | Pico | Pico W | Pico 2 | Pico 2 W | ESP32-S3 |
 |---|---|---|---|---|---|
-| Shell, accounts, sudo, packages, scripts, jobs | yes | yes | yes | yes | yes (WebAssembly packages only) |
+| Shell, accounts, sudo, packages, scripts, jobs | yes | yes | yes | yes | yes (WebAssembly builds of packages only) |
 | RPC Studio over USB, and the network bridge | yes | yes | yes | yes | RPC Studio; no bridge yet |
 | SSH to it through the computer it's plugged into (`rpc gateway`) | yes | yes | yes | yes | not tried yet |
 | microSD (`sd`), swap (`swap`), `network off` | yes | yes | yes | yes | swap, `network off` |

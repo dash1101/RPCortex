@@ -27,7 +27,11 @@ of how it got here.
 - **Firmware on RP2350 lives in two partitions** (A/B, `core/ablayout.h`). An
   update is written into the idle one while the board runs, the old one is kept,
   and a firmware that never finishes starting is switched back by the boot strike
-  ladder. Every image names its board, and the updater refuses another board's.
+  ladder. When the filesystem has no room for the download, it streams straight
+  into the idle partition; that partition's first sector is written last, only
+  after the image has matched the release's checksum as received and as read back
+  from flash, so a cut-short download leaves a partition that never starts. Every
+  image names its board, and the updater refuses another board's.
   RP2040 boards keep the single image and an opt-in rollback copy.
 - **Packages are relocatable ELF objects** loaded into a sandbox (MPU regions on
   RP2350), calling the firmware only through the append-only ABI (`os/api.cpp`,
@@ -37,7 +41,7 @@ of how it got here.
   keys, rate-limits connections, and runs link mode for RPC Studio on a phone;
   sudo asks for the account's password and slows repeated guesses.
 - **Every way out is verified.** HTTPS checks certificates against roots in flash
-  (26 on RP2350, a core 11 on RP2040) and the host's name; package and firmware
+  (27 on the RP2350 boards and the ESP32-S3, a core 11 on RP2040) and the host's name; package and firmware
   downloads are checked by SHA-256 against an index fetched that way. Boards
   without Wi-Fi, and W boards not on Wi-Fi, go online through the computer (the
   bridge), which checks them itself. `network off` stops every one of these ways
@@ -45,8 +49,10 @@ of how it got here.
 - **The ESP32-S3 shares all of it but the platform layer** (`os/esp32/`, ESP32.md):
   the shell, files, accounts, link mode, Wi-Fi, HTTPS with every root and SSH run
   unchanged on ESP-IDF. Its OS tasks take turns on one core with no preemption and
-  no memory protection yet, and it runs WebAssembly apps but no native packages.
-- **Proof comes in three layers:** about 140 host suites (`os/host/run_all.sh`), the
+  no memory protection yet, and it runs WebAssembly apps but no native packages
+  (packages reach it as WebAssembly builds of the same source). Its recovery
+  ladder's firmware rung starts the other app partition.
+- **Proof comes in three layers:** about 165 host suites (`os/host/run_all.sh`), the
   `selftest` package and `tools/pretest.py` on every attached board before a
   release, and the soak (`tools/soak.py`) for what only shows over days.
 
@@ -141,9 +147,10 @@ Pico and Pico W keep more than the headline suggests:
   region 0 on a 32-byte no-access block at the bottom of every stack. It catches
   the write rather than the stack pointer crossing a line.
 - **Rollback runs; flash slots do not.** Packages are always copied into RAM
-  (`RPC_PKG_SLOT_COUNT` is 0 on both RP2040 boards), and the Pico W, whose 384 KB
-  filesystem cannot hold an image, is updated by flashing a `.uf2` rather than over
-  the air (`RPC_OTA_IMAGES=0`). The reserves per board are in `os/CMakeLists.txt`
+  (`RPC_PKG_SLOT_COUNT` is 0 on both RP2040 boards). The Pico keeps an opt-in
+  rollback copy in its filesystem; the Pico W, whose 384 KB filesystem cannot hold
+  an image, keeps none and is updated by flashing a `.uf2` rather than over the air
+  (`RPC_OTA_IMAGES=0`). The reserves per board are in `os/CMakeLists.txt`
   (`RPC_FW_RESERVE`).
 
 What is missing, and what each absence costs:
@@ -190,8 +197,10 @@ anything else can overwrite them. The report before it is kept as
 
 The text is host-tested (`crashlog_test`). Detecting a crash, writing the file
 and rotating it across two crashes in a row has been run in the emulator, against
-littlefs on its flash model; the emulator has no shell input, so the file's
-contents were not read back there. It has not run on a board.
+littlefs on its flash model. Boards have written it since: the Pico and Pico W
+after a watchdog restart, and the ESP32-S3 after a panic, with the backtrace
+beside the black box's report (ESP32.md, step 4). The rotation to `crash.old` on a
+board is DEVICE-UNCONFIRMED.
 
 ## What should not be re-litigated
 
@@ -327,7 +336,11 @@ Not everything worth copying is worth copying at this size.
 - *Virtual memory or full process isolation.* There is no MMU, and the MPU gives
   most of the benefit for a fraction of the complexity.
 - *A general IPC layer.* Two cores and a dozen tasks do not need message queues;
-  shared state behind a lock is simpler and easier to reason about.
+  shared state behind a lock is simpler and easier to reason about. *What landed
+  instead is small: a topic bus for packages (`core/bus.cpp`, `fw_bus_*`, the
+  `bus` command), 64-byte messages copied into a queue of eight per subscriber,
+  for packages that do not know of each other. Inside the OS, shared state behind
+  a lock is still the rule.*
 - *Priority scheduling.* Round-robin is right until there is a task that
   genuinely must pre-empt another, and there is not one yet.
 
@@ -471,7 +484,10 @@ what needs speed or the whole ABI. The runtime is WAMR's classic interpreter,
 measured against wasm3 before it was chosen (smaller code, whole-module
 validation at load, no C recursion per wasm call, memory shrunk to what a module
 uses). On the ESP32-S3 it is built into the firmware (82 KB of Xtensa code,
-`os/esp32/wasm_builtin.cpp`), since packages do not load there yet.
+`os/esp32/wasm_builtin.cpp`), since packages do not load there yet. A native
+package's source also builds as a `.wasm` (`tools/pkgwasm.py`, with
+`wasm-sdk/c/rpc_app_wasm.cpp` carrying its `fw_*` calls over), carried as a third
+slice of its fat file, which is how the ESP32-S3 gets packages today.
 
 **The ABI is the other half, and it already exists.** `RpcAppHeader` carries the
 API major and minor a package was built against, and the exported services are a
@@ -489,7 +505,8 @@ Worth doing in rough order of use: `calc`, `i2cscan`, `gpio`, `dht`, `httpd`,
 `fileexp`, `sysmon`, `speedtest`, `backup`, `ask`. Several become smaller as
 `.app` files than they were as Python, because the shell already provides the
 formatting and argument handling each one hand-rolled. All of that list is
-ported. Three others never needed
+ported (`i2cscan`, `gpio` and `dht` now live together in `hwkit`, and `ask` is
+`comet ask`). Three others never needed
 porting — the editor, `ntp` and `picofetch` are firmware commands here.
 
 Nova D1 was explicitly out of scope until the OS was otherwise shipping: a suite
@@ -598,12 +615,12 @@ in the layer being fixed.
 8. ~~Service supervision~~ — `shell/jobs.cpp` restarts a failed service, with a
    backoff
 9. ~~Automatic crash-log-to-flash~~ — `/os/crash.log`, written at boot after a
-   bad shutdown; unconfirmed on a board
+   bad shutdown; seen on the Pico, the Pico W and the ESP32-S3
 10. **The ESP32-S3 port**, a v2.0 board — `core/` moves unchanged; the context
     switch, storage and network layers do not. ESP32.md has the board, the
     layer-by-layer plan and the order of work. Running: the shell, files, accounts,
-    Wi-Fi, TLS, SSH, WebAssembly apps and updates over the air with a rollback
-    (`os/esp32/`); tasks are FreeRTOS tasks
+    Wi-Fi, TLS, SSH, WebAssembly apps (packages included, as WebAssembly builds)
+    and updates over the air with a rollback (`os/esp32/`); tasks are FreeRTOS tasks
     passing one turn between them, and the network layer runs unchanged on
     ESP-IDF's radio and lwIP. Still to come: native packages, Bluetooth, preemption
     and protection

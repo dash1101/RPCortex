@@ -15,6 +15,7 @@ c/examples/bench.c     the benchmark (nativebench is the same C, native)
 c/examples/linecount.c lines, words and bytes in a file, read in pieces
 c/examples/spin.c      loops until stopped: Ctrl+C works on any app
 c/rpc_app_wasm.cpp     a native package (rpc_app.h) as a wasm app: tools/pkgwasm.py builds it
+c/rpc_app_wasm.h       which fw_* calls carry over to a wasm app, and what the others answer
 rust/rpc/              the Rust crate (no_std, no allocator)
 rust/build.sh          rust/build.sh <crate dir> -o app.wasm
 rust/examples/hello/   the C hello, in Rust
@@ -41,4 +42,5 @@ hello
 ```
 
 `wasm run /path/to/app.wasm` runs one without installing it, and `wasm run -v`
-adds its memory and timing.
+adds its memory and timing. A relative path an app passes to a file call is taken
+from the shell's working directory.

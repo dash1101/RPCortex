@@ -16,7 +16,11 @@ compiled into the firmware from here and covered by the host suites. The rest of
 this file is the measurement that decided it, kept because the numbers are what the
 decision rested on. Its build steps and its `include/rpc_app.h` (API 1.0) are from
 then: packages are written against `os/include/rpc_app.h` and built as PACKAGES.md
-says.
+says. Two things below have changed since: the live loader puts a package's
+read-only and writable halves in two separate allocations rather than one, and an
+RP2040 board installs an update by staging the image in the second half of its
+firmware reserve and copying it over the running one (the Pico W, whose filesystem
+cannot hold an image to download, is updated from a computer).
 
 ---
 
@@ -156,8 +160,8 @@ The spike exported four symbols, which was API 1.0 and enough to measure:
 | `fw_millis()` | milliseconds since boot |
 | `fw_malloc(n)` / `fw_free(p)` | heap |
 
-The table the OS ships is `os/api.cpp` and it is a couple of hundred entries
-now — tasks, the filesystem, the registry, the buses, the screen layer and the
+The table the OS ships is `os/api.cpp` (`kSymbols`, listed in order in
+`os/abi_symbols.txt`), 229 entries at API 1.38 — tasks, the filesystem, the registry, the buses, the screen layer and the
 compiler's own arithmetic helpers. The contract below is unchanged; only the
 surface grew.
 

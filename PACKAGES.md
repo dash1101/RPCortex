@@ -46,7 +46,7 @@ instruction. Measured on a Pico 2 at 150 MHz:
 
 | | armv6m | armv8m |
 |---|---|---|
-| `bench` (RPCMark) | 686,393 | 1,401,049 |
+| `rpcmark` (RPCMark) | 686,393 | 1,401,049 |
 | `nativebench` mandel 48 (floats) | 1036 ms | 5 ms |
 | `nativebench` sieve, crc32 | 8 ms, 4 ms | 7 ms, 3 ms |
 | `tailnet bench` X25519 | 105 ms | 32 ms |
@@ -196,11 +196,31 @@ and `pkg list` do what they say.
 
 In the repository's index (format 3) a package is one entry: its `url`,
 `sha256` and `size` are the armv6m build (the one older firmware installs), and
-a `builds` string lists the others, `"armv8m:<sha256>:<size>"`, each found at
-`<directory of url>/<target>/<file name>`. A plain string on purpose: firmware
-before format 3 reads every key and value inside an entry as the entry's own,
-nested ones included, so a nested `url` would replace the real one there.
-`RPCortex-repo/repo-v2/make_index.py` writes it.
+a `builds` string lists the others, `"armv8m:<sha256>:<size>,wasm:<sha256>:<size>"`,
+each found at `<directory of url>/<target>/<file name>` (`.wasm` for the wasm
+build). A plain string on purpose: firmware before format 3 reads every key and
+value inside an entry as the entry's own, nested ones included, so a nested `url`
+would replace the real one there. A board picks its own processor's build, then
+armv6m on an RP2350, then wasm (`os/core/repoindex.h`, `repo_pick_build`). `arch`
+says which boards the entry is offered to (`armv6m` unless `meta.json` narrows it).
+`RPCortex-repo/repo-v2/make_index.py` writes the index from the packages and
+`meta.json`. Besides `minos` and `needs` (below), an entry may carry:
+
+- `replaces`: packages this one takes the place of (`comet-web` replaces `browse`,
+  `hwkit` replaces `gpio,i2cscan,ws2812,dht,pnp`). `sudo pkg upgrade` installs it on
+  a board that has any of them and then removes those; it also removes them from a
+  board where the replacement was installed by hand. The old ones go only after the
+  new one is in. `pkg install` of the replacement alone leaves them.
+- `parts`: the entry is a group, a name for several packages (`comet` is
+  `comet-web,comet-search,comet-ask`). `pkg install comet` installs each part in
+  turn; a part that is itself a group is refused (one level only). The entry
+  carries its first part's file, so firmware from before groups installs that part
+  alone.
+
+A package's command can also be reached as a subcommand of another word: `comet
+search pico` runs the package command `comet-search` (when one by that name is
+installed), the way git finds `git-<name>`. Only package commands are looked up this
+way, so a built-in's own subcommands are never shadowed (`os/shell/shell.cpp`).
 
 ## The ABI
 
@@ -277,7 +297,7 @@ started, and `log` says why.
 | System | `fw_time_get`/`set`, `fw_random*`, `fw_sha256`, `fw_unique_id`, `fw_board`, `fw_heap_*`, `fw_clock_hz`, `fw_cpu_percent`, `fw_task_self`, `fw_task_list` (1.29), `fw_busy_wait_us`, `fw_power_min_sleep_ms`, `fw_reboot` | |
 | Add-on hardware | `fw_gpio_watch`/`events`, `fw_nfc_*` | pin-change events; the NFC reader where the image has the add-on drivers |
 | Bluetooth audio (1.38) | `fw_bta_scan`, `fw_bta_connect`, `fw_bta_disconnect`, `fw_bta_play`, `fw_bta_pause`, `fw_bta_volume`, `fw_bta_status` | find a speaker or headphones, connect, play a 16-bit WAV to it from flash or the SD card, pause, set the volume, and read what is going on (kept as events happen, so a screen can ask every frame). The code `btaudio` runs. Every call answers -1 on an image without Bluetooth audio. Untried with a speaker. |
-| Message bus (1.38) | `fw_bus_sub`, `fw_bus_unsub`, `fw_bus_pub`, `fw_bus_recv` | small messages (64 bytes) on named topics (`gps/fix`; a subscription may end in `/*`), copied into each subscriber's queue of eight; a full queue drops its oldest, a publisher never waits, and a package's subscriptions end when it unloads. `bus` at the shell lists the subscriptions and publishes or listens by hand |
+| Message bus (1.38) | `fw_bus_sub`, `fw_bus_unsub`, `fw_bus_pub`, `fw_bus_recv` | small messages (64 bytes) on named topics (`gps/fix`; a subscription may end in `/*`), copied into each subscriber's queue of eight; a full queue drops its oldest, a publisher never waits, and a package's subscriptions end when it unloads. Topics are 1 to 24 characters of `a-z0-9_/.-`; 12 subscriptions for the whole device. `bus` at the shell lists the subscriptions and publishes or listens by hand |
 | Local names (1.38) | `fw_dns_local_set` | hand the firmware a list of names and addresses (the tailnet package's peers); the resolver checks it before a DNS server, so `ping`, `ssh` and every package's lookups find those machines by name. Replaces the package's last list; the names go when it unloads |
 | Status (1.37) | `fw_sys_info`, `fw_pkg_loaded`, `fw_key_get` | the version, image, user, counts of commands, accounts and recommended actions, the governor's base clock, the package cache and whether output is a terminal; the loaded packages; one key without taking the screen |
 
@@ -601,10 +621,29 @@ writable half and a small table stay in RAM, but there is **one flash slot** on 
 Pico 2 or Pico 2 W (none on the RP2040 boards) and the first package to take it
 keeps it.
 
-Installing needs the package's working set in a single block of memory, and a
-booted board's largest free block is about 89 KB. `os/host/realapp_test.cpp`
-measures that for every package in the build and fails when one would not
-install; it is worth reading its numbers when a package grows.
+A package loaded into RAM takes two allocations, its read-only half (code and
+constants) and its writable half, and each must find a single free block of its
+size; a booted board's largest free block is about 89 KB, far less than the free
+total. So the ceiling is the largest single allocation the load makes (normally
+the read-only half; the string table, the symbol table and the relocation recipe
+have each been the one to fail) against the largest free block, not the package
+against free memory (`loader-spike/firmware/loader.cpp`, "TWO ALLOCATIONS"). The
+`wasm` package, for example, needs 72 KB in one piece, which a Pico 2 W running
+Nova D1 and tailnet does not have (53 KB, measured). `os/host/realapp_test.cpp`
+measures the install cost for every package in the build and fails when one would
+not install; it is worth reading its numbers when a package grows.
+
+A download from the repository that passes its checksum and is refused only for want
+of memory in one piece is not thrown away: it is kept in `/os/pkgboot/` and installed
+at the next start, after the system packages and before any package loads or
+service starts, when the heap is as whole as it gets with the OS up (`pkg.cpp`,
+`pkg_at_boot_run`). `pkg install` and `pkg upgrade` say so and count it apart from
+the failures; `pkg list` shows it as "at the next restart"; `sudo pkg remove <name>`
+cancels it; a newer copy installed by hand in the meantime makes it a no-op. The
+file is renamed `.try` while it installs, so an install that brings the board down
+is dropped at the next start rather than tried at every one, and a maintenance boot
+skips the step. Seen on a Pico 2 W (wasm 1.0 to 1.1, next to Nova D1 and tailnet,
+2026-12-17).
 
 ## Testing without a board
 
@@ -706,17 +745,16 @@ wasm check|info|list
 `pkg install` reads the module, puts it in `/os/pkg`, has the runtime load and
 validate every function in it, and lists it; `pkg list` marks it
 `WebAssembly`, `pkg remove` takes it out, and a repository entry with `"arch":
-"wasm"` installs one by name. The `wasm` package must be installed first (`pkg
+"wasm"` installs one by name. The `wasm` package must be installed first (`sudo pkg
 install wasm`; installing an app from the repository brings it along); it is an
 on-demand package, in memory only while one of its apps runs. On the ESP32-S3,
 which cannot load a package, the runtime is built into the firmware instead and
-there is nothing to install. It registers at most 16 apps, and each takes one of the 32 entries the OS
-keeps for commands of on-demand packages (a Pico 2 W with twenty packages and
-six apps used 28). When that table is full the runtime stays loaded, holding
+there is nothing to install. It registers at most 16 apps, and each takes one of the 96 entries the OS
+keeps for the commands of packages that load on demand (`DEMAND_MAX` in
+`os/shell/apps.cpp`). When that table is full the runtime stays loaded, holding
 its 72 KB, and the log says so. Installing an app from a repository by name,
-`wasm info` and `wasm list` have been run on an ESP32-S3 (2026-12-06), not yet
-on a Pico; `pkg upgrade` of an app has not been run on a board
-(DEVICE-UNCONFIRMED).
+`wasm info` and `wasm list` have been run on an ESP32-S3, not yet on a Pico;
+`pkg upgrade` of an app has not been run on a board (DEVICE-UNCONFIRMED).
 
 ### What an app can call (API 1.0)
 
@@ -729,7 +767,7 @@ outside the app's memory`; nothing behind the call runs.
 | Console | `write`, `read_line`, `log` |
 | Arguments | `arg_count`, `arg` (0 is the command's name) |
 | Time and control | `millis`, `micros`, `sleep_ms` (cut short by Ctrl+C), `should_stop`, `yield`, `exit`, `time`, `random`, `board`, `api_version` |
-| Files | `file_read` (at an offset), `file_write`, `file_append`, `file_size`, `file_remove`, `file_rename`, `mkdir`, `dir_count`, `dir_entry`: absolute paths, with the rights of whoever runs the app |
+| Files | `file_read` (at an offset), `file_write`, `file_append`, `file_size`, `file_remove`, `file_rename`, `mkdir`, `dir_count`, `dir_entry`: a relative path is taken from the shell's working directory (`.` and `..` included); with the rights of whoever runs the app |
 | Full screen | `tui_begin`, `tui_end`, `tui_size`, `tui_clear`, `tui_text`, `tui_box`, `tui_fill`, `tui_present`, `tui_poll`, `tui_refresh`: the grid native packages draw on, closed for the app if it ends without `tui_end` |
 | Network | `http_get` (verified HTTPS; the network bridge on a board without Wi-Fi) |
 | Settings | `reg_get`, `reg_set`: kept as `Wasm.<app>.<key>`, so an app sees only its own |
@@ -810,8 +848,8 @@ The name, version and fw_malloc arena come from the package's `RPC_APP_VER_FLAGS
   its first argument: `gzip gunzip x.gz`, `gzip tar tzf x.tgz`, `comet-search
   comet-wiki topic`.
 - **Not there, with the native failure value:** `fw_shell_run` (-1; `pwd` alone
-  answers `/`, since an app has no working directory and a relative name is taken
-  from the root), `fw_reboot` (says so and ends the app with status 1),
+  answers `.`, and the runtime resolves a relative name from the shell's working
+  directory), `fw_reboot` (says so and ends the app with status 1),
   `fw_net_connected` (answers 1, so a failed fetch reports the request's own
   failure), `fw_progress` (does nothing). A call that is in neither list does not
   link: the package needs the native build.
@@ -830,15 +868,16 @@ there); it is for comparing the packages with each other:
 | greet | 4 KB | 27 KB | |
 | calc | 13 KB | 42 KB | |
 | rpcmark | 6 KB | 44 KB | its scores measure the interpreter, not the chip |
-| gzip (gunzip, zcat, tar) | 28 KB | 126 KB | relative names are taken from `/`; its 48 KB arena is more than a Pico gives an app (a Pico takes the native slice) |
+| gzip (gunzip, zcat, tar) | 28 KB | 126 KB | its 48 KB arena is more than a Pico gives an app (a Pico takes the native slice) |
 | tuidemo | 14 KB | 43 KB | |
 | comet-search (comet-wiki) | 9 KB | 50 KB | |
 | backup | 11 KB | 40 KB | `restore` (it ends in a reboot) |
 | fileexp (files, fm, explorer) | 18 KB | 64 KB | opening a file (Enter runs `edit`: the screen closes and comes back with nothing done), copy and move, installing a package: each runs a shell command |
 
 `os/host/wasmapps_test.cpp` builds these (when there is a wasm32 clang) and runs
-each under the real runtime with a smoke check of what it is for. None has been
-run on a board yet (DEVICE-UNCONFIRMED).
+each under the real runtime with a smoke check of what it is for. calc, greet,
+rpcmark and gzip have been installed from the repository and run on an ESP32-S3;
+the other four have not run on a board (DEVICE-UNCONFIRMED).
 
 ### Testing without a board
 
@@ -849,10 +888,9 @@ what it printed and its memory peak.
 
 ## Gaps worth knowing about before starting
 
-- **Audio output.** There is no PCM or I2S call. A PIO state machine can drive
-  an I2S DAC and PWM can drive a simple speaker, both through calls that exist;
-  Bluetooth speakers are reachable through the `btaudio` command with
-  `fw_shell_run`. A dedicated audio-out call would be a new ABI addition.
+- **Wired audio output.** There is no PCM or I2S call. A PIO state machine can
+  drive an I2S DAC and PWM can drive a simple speaker, both through calls that
+  exist. Bluetooth speakers have their own calls (`fw_bta_*`, 1.38).
 - **USB HID and Bluetooth GATT** are not reachable from a package.
 
 A package that needs one of these needs an ABI addition first. Additions go at

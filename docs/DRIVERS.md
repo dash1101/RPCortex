@@ -4,7 +4,8 @@ Drivers installed like packages instead of every program carrying its own, one
 interface per kind of device, and a board that can tell what has been plugged into it
 and offer the right driver. This document is the design; `driver`
 (os/shell/driver.cpp), the display hub (os/shell/display.cpp, core/disphub) and the
-`pnp` package (os/apps/pnp, core/pnp) are the parts built so far.
+scan, the `pnp` command of the `hwkit` package (os/apps/hwkit, core/pnp), are the
+parts built so far.
 
 ---
 
@@ -63,7 +64,8 @@ driver scan i2c <sda> <scl> [--id]     what is attached (section 2)
 - **Available from the repository** means an index entry with `"kind": "driver"` and a
   `"class"`: the entry's `meta.json` carries both, and `make_index.py` copies them into
   the index. API 1.36 shipped in v2.0.971-beta; `oled` is in the repository as a driver,
-  and `pnp` (the scan) as a package.
+  and the scan as part of the `hwkit` package (which replaces the older `pnp` package;
+  `driver scan` uses either).
 - **The drivers feature.** The hub, `display`, `driver` and the scan's front end are a
   build feature, `drivers`, in no standard image: its 8 KB did not fit the Pico 2 W
   beside everything else. The release publishes three variant images with it, each
@@ -119,14 +121,15 @@ recognised".
 
 ### From a detection to a driver
 
-- **The table** is part of the `pnp` package (core/pnp.cpp), so it is updated from the
-  repository without a firmware release. The probing rules are in the same file and are
+- **The table** is part of the `hwkit` package (core/pnp.cpp, compiled in through
+  apps/hwkit/pnpcore.cpp), so it is updated from the repository without a firmware
+  release. The probing rules are in the same file and are
   tested on the host against pretend devices that log every byte written
   (os/host/pnp_test.cpp): presence is a read; an ID register is written only where the
   table says; `--id` adds only the cautious ones; nothing outside 0x08 to 0x77 is touched.
 - **Driver names** in the table are package names. The repository index could also let a
   driver declare the chips it handles (`"devices": "bme280 bmp280"`) so that a new
-  driver needs no new `pnp`; the probes themselves stay in `pnp`, because what is safe to
+  driver needs no new scan table; the probes themselves stay in the scan, because what is safe to
   write is a property of the address, not of the driver hoping to find something there.
 - **Pins** come from the person (`driver scan i2c 4 5`) or the board profile
   (`Board.I2C` in the registry, `"<sda> <scl>"`, which only sudo can set). Nova D1's
