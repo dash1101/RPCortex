@@ -1884,8 +1884,15 @@ int apps_demand_load(const char *cmd, char *pkg, uint32_t cap) {
                       (unsigned)(heap_free() / 1024), (unsigned)(heap_largest() / 1024));
             out_multi("  Packages in memory:");
             if (!apps_memory_report()) out_multi("  (none)");
-            out_multi("  Stopping one that is running (tailnet: 'sudo tailnet down') and trying again "
-                      "makes room; so does a restart, which starts the services first.");
+            // tailnet is the one with a command of its own to stop it; the others
+            // stop the way they were started. Named only when it is there: on a
+            // breadboard Pico W with no tailnet this sent people looking for it.
+            if (apps_resident("tailnet"))
+                out_multi("  Stopping one that is running (tailnet: 'sudo tailnet down') and trying again "
+                          "makes room; so does a restart, which starts the services first.");
+            else
+                out_multi("  Stopping one that is running and trying again makes room; so does a "
+                          "restart, which starts the services first.");
         }
         return -1;
     }
