@@ -154,8 +154,32 @@ bool stock_install_cacerts(bool force);
 #if RPC_STOCK_INDEX
 extern "C" const unsigned char stock_index_data[];
 extern "C" const unsigned int  stock_index_len;
+#if RPC_STOCK_INDEX_PACKED
+// Raw deflate (tools_bin2c.py --deflate); stock_index_len is the packed size.
+#include "uzlib.h"
+extern "C" const unsigned int  stock_index_raw_len;
+
+// The catalogue as JSON, in one heap block the caller frees. Null when there is
+// no block that size or the bytes do not unpack to exactly the size recorded.
+static unsigned char *stock_index_unpack(void) {
+    unsigned char *b = (unsigned char *)malloc(stock_index_raw_len);
+    if (!b) return nullptr;
+    uzlib_uncomp_t d;
+    uzlib_uncompress_init(&d, nullptr, 0);         // the output is one buffer: no ring
+    d.source = stock_index_data;
+    d.source_limit = stock_index_data + stock_index_len;
+    d.source_read_cb = nullptr;
+    d.dest_start = d.dest = b;
+    d.dest_limit = b + stock_index_raw_len;
+    int r = uzlib_uncompress(&d);
+    if (r < 0 || d.dest != d.dest_limit) { free(b); return nullptr; }
+    return b;
+}
+#endif
 
 // FNV-1a over the shipped catalogue: which one a firmware wrote, nothing more.
+// Over the bytes as carried, so over the packed form where it is packed: the
+// same catalogue always gives the same sum, and nothing is unpacked to know it.
 static uint32_t stock_index_sum(void) {
     uint32_t h = 2166136261u;
     for (unsigned i = 0; i < stock_index_len; i++) { h ^= stock_index_data[i]; h *= 16777619u; }
@@ -202,13 +226,27 @@ bool stock_install_index(void) {
     bool is_dir = false; uint32_t size = 0;
     bool cached = storage_stat(cache, &is_dir, &size) && size > 0;
     if (!stock_index_should_write(cached, had, want)) return true;
-    if (!storage_write_file(cache, stock_index_data, stock_index_len)) {
+#if RPC_STOCK_INDEX_PACKED
+    unsigned char *json = stock_index_unpack();
+    if (!json) {
+        log_add(LOG_K_WARN, "pkg: shipped catalogue could not be unpacked");
+        return false;
+    }
+    const unsigned json_len = stock_index_raw_len;
+#else
+    const unsigned char *json = stock_index_data;
+    const unsigned json_len = stock_index_len;
+#endif
+    bool wrote = storage_write_file(cache, json, json_len);
+#if RPC_STOCK_INDEX_PACKED
+    free(json);
+#endif
+    if (!wrote) {
         log_add(LOG_K_WARN, "pkg: shipped catalogue could not be written");
         return false;
     }
     reg_set("Stock.index_sum", want);
-    log_addf(LOG_K_OK, "pkg: installed the shipped catalogue (%u bytes)",
-             (unsigned)stock_index_len);
+    log_addf(LOG_K_OK, "pkg: installed the shipped catalogue (%u bytes)", json_len);
     return true;
 #endif
 }

@@ -1055,7 +1055,7 @@ add_custom_command(
 )
 add_custom_command(
     OUTPUT ${CMAKE_BINARY_DIR}/stock_index.cpp
-    COMMAND ${CMAKE_COMMAND} -E env python3 ${OS_ROOT}/tools_bin2c.py
+    COMMAND ${CMAKE_COMMAND} -E env python3 ${OS_ROOT}/tools_bin2c.py --deflate
             ${CMAKE_BINARY_DIR}/stock_index.json ${CMAKE_BINARY_DIR}/stock_index.cpp stock_index
     DEPENDS ${CMAKE_BINARY_DIR}/stock_index.json ${OS_ROOT}/tools_bin2c.py
 )
@@ -1070,7 +1070,10 @@ if(PICO_BOARD STREQUAL "pico" OR PICO_BOARD STREQUAL "pico_w")
 else()
     target_sources(rpcortex_v2 PRIVATE ${CMAKE_BINARY_DIR}/stock_index.cpp)
     add_dependencies(rpcortex_v2 stock_index_src)
-    target_compile_definitions(rpcortex_v2 PRIVATE RPC_STOCK_INDEX=1 RPC_HELP_DETAIL=1)
+    # Deflated: 13 KB of JSON is 4.6 KB packed, and it is unpacked only when it is
+    # written out (a first boot, or a firmware with a different catalogue), with
+    # the inflater help already brought in.
+    target_compile_definitions(rpcortex_v2 PRIVATE RPC_STOCK_INDEX=1 RPC_STOCK_INDEX_PACKED=1 RPC_HELP_DETAIL=1)
 endif()
 
 # help's records, packed (tools_helppack.py): 10.4 KB -> 4.8 KB on the RP2040
