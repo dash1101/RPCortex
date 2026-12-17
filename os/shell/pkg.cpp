@@ -16,6 +16,7 @@
 #include "fatapp.h"
 #include "sha256.h"
 #include "pkgrepo.h"
+#include "logring.h"
 
 // Declared where it is used rather than in apps.h, matching sys.cpp: the pool is
 // an implementation detail of apps.cpp and only two callers have any business
@@ -631,7 +632,96 @@ static bool install_fat(const char *file, bool quiet, bool consume) {
     return ok;
 }
 
+// --- installs that wait for the next start ------------------------------------------
+//
+// A download that is verified but cannot be loaded beside what is running (wasm 1.1
+// needs 72 KB in one piece; a Pico 2 W running Nova D1 and tailnet has 130 KB free in
+// smaller pieces) is kept here and installed at the next start: after the system
+// packages, before any package loads or service starts, which is the emptiest the heap
+// ever is with the OS up. One file per package, "<name>@<version>".
+#define AT_BOOT_DIR "/os/pkgboot"
+#define AT_BOOT_MAX 8
+
+struct AtBootScan { const char *name; uint32_t n; char got[AT_BOOT_MAX][48]; uint32_t count; };
+
+static void at_boot_cb(void *c, const char *f, bool is_dir, uint32_t) {
+    AtBootScan *a = (AtBootScan *)c;
+    if (is_dir || a->count >= AT_BOOT_MAX || strlen(f) >= sizeof(a->got[0])) return;
+    if (a->name && (strncmp(f, a->name, a->n) || f[a->n] != '@')) return;
+    strcpy(a->got[a->count++], f);
+}
+
+static void at_boot_scan(AtBootScan *a, const char *name) {
+    a->name = name; a->n = name ? (uint32_t)strlen(name) : 0; a->count = 0;
+    storage_walk(AT_BOOT_DIR, at_boot_cb, a);
+}
+
+static void at_boot_path(const char *f, char *out, uint32_t cap) {
+    snprintf(out, cap, AT_BOOT_DIR "/%s", f);
+}
+
+void pkg_at_boot_drop(const char *name) {
+    AtBootScan a; at_boot_scan(&a, name);
+    char path[64];
+    for (uint32_t i = 0; i < a.count; i++) { at_boot_path(a.got[i], path, sizeof(path)); storage_remove(path); }
+}
+
+bool pkg_at_boot_queue(const char *file, const char *name, const char *ver) {
+    pkg_at_boot_drop(name);                 // a newer download replaces an older wait
+    storage_mkdir(AT_BOOT_DIR);
+    char path[64];
+    snprintf(path, sizeof(path), AT_BOOT_DIR "/%s@%s", name, ver);
+    return storage_rename(file, path);
+}
+
+void pkg_at_boot_list(void) {
+    AtBootScan a; at_boot_scan(&a, nullptr);
+    for (uint32_t i = 0; i < a.count; i++) {
+        char *at = strchr(a.got[i], '@');
+        if (!at || strstr(at, ".try")) continue;
+        *at = 0;
+        out_multi("  %-16s %-8s at the next restart", a.got[i], at + 1);
+    }
+}
+
+// main.cpp, after sysapps_boot and before pkg_load_installed (never in a maintenance
+// boot). Each file is renamed to ".try" before it is installed and removed after, so
+// an install that brings the board down is not tried again at every start: the
+// recovery ladder's maintenance boot skips this, and the next normal one finds the
+// ".try" and drops it.
+void pkg_at_boot_run(void) {
+    AtBootScan a; at_boot_scan(&a, nullptr);
+    for (uint32_t i = 0; i < a.count; i++) {
+        char path[64], tried[72];
+        at_boot_path(a.got[i], path, sizeof(path));
+        char *at = strchr(a.got[i], '@');
+        if (!at || strstr(at, ".try")) {
+            storage_remove(path);
+            log_addf(LOG_K_WARN, "pkg: dropped %s, which did not finish installing at the last start", a.got[i]);
+            continue;
+        }
+        *at = 0;
+        const char *name = a.got[i], *ver = at + 1;
+        char have[24];
+        if (pkg_installed_version(name, have, sizeof(have)) && repo_version_cmp(have, ver) >= 0) {
+            storage_remove(path);            // installed since, by hand: nothing to do
+            continue;
+        }
+        snprintf(tried, sizeof(tried), "%s.try", path);
+        if (!storage_rename(path, tried)) { storage_remove(path); continue; }
+        if (pkg_install_file(tried, /*quiet*/true, /*consume*/true))
+            log_addf(LOG_K_OK, "pkg: installed %s %s at start", name, ver);
+        else
+            log_addf(LOG_K_WARN, "pkg: %s %s would not install even at start; 'sudo pkg install %s'", name, ver, name);
+        storage_remove(tried);
+    }
+}
+
+static bool g_install_oom;   // the last pkg_install_file failed for memory alone
+bool pkg_install_failed_for_memory(void) { return g_install_oom; }
+
 bool pkg_install_file(const char *file, bool quiet, bool consume) {
+    g_install_oom = false;
     InstallClaim claim;
     if (!claim.ok) {
         out_errp("pkg", "Another package install is running. Try again when it finishes.");
@@ -677,6 +767,7 @@ bool pkg_install_file(const char *file, bool quiet, bool consume) {
     }
     if (rc != LOAD_OK) {
         storage_close_source(h);
+        g_install_oom = rc == LOAD_ERR_OOM;
         if (rc == LOAD_ERR_OOM)
             out_err("Not enough memory to read the package (%lu KB free, %lu KB in one piece). 'freeup' shows what is holding it.",
                     (unsigned long)(heap_free() / 1024), (unsigned long)(heap_largest() / 1024));
@@ -857,7 +948,10 @@ bool pkg_install_file(const char *file, bool quiet, bool consume) {
     if (rc != LOAD_OK) {
         out_err("Not a valid package: %s%s%s", load_result_str(rc),
             probe.detail[0] ? " - " : "", probe.detail);
-        if (rc == LOAD_ERR_OOM) {
+        g_install_oom = rc == LOAD_ERR_OOM;
+        // Quiet is a download installing: it keeps the file for the next start
+        // (pkg_at_boot_queue) and says so, which beats a recipe to do it by hand.
+        if (rc == LOAD_ERR_OOM && !quiet) {
             out_multi("  %lu bytes free. The image needs its size in ONE piece,",
                       (unsigned long)heap_free());
             out_multi("  so the total is not the number that decides it —");
@@ -917,6 +1011,7 @@ bool pkg_install_file(const char *file, bool quiet, bool consume) {
 }
 
 static bool pkg_remove(const char *name) {
+    pkg_at_boot_drop(name);          // removed is removed: it does not come back at the next start
     if (pkg_wasm_installed(name)) return pkg_wasm_remove(name);
     char path[40]; pkg_path(name, path, sizeof(path));
     bool known = storage_stat(path, nullptr, nullptr);
@@ -965,6 +1060,7 @@ static void list_cb(void *, const char *name, const char *version) {
 static void pkg_list(void) {
     out_info("Installed packages:");
     index_walk(list_cb, nullptr);
+    pkg_at_boot_list();
 }
 
 // --- the machine-readable form ----------------------------------------------

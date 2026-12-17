@@ -27,6 +27,16 @@ void pkg_load_installed(void);    // load every installed package (boot)
 // False for a path the user named: `pkg install /home/me/thing.app` must leave
 // their file where they put it.
 bool pkg_install_file(const char *file, bool quiet, bool consume = false);
+// Whether the last pkg_install_file was refused only for want of memory in one piece.
+bool pkg_install_failed_for_memory(void);
+// Installs that wait for the next start (pkg.cpp): a verified download moved aside,
+// dropped by `pkg remove`, listed by `pkg list`, installed by pkg_at_boot_run.
+bool pkg_at_boot_queue(const char *file, const char *name, const char *ver);
+void pkg_at_boot_drop(const char *name);
+void pkg_at_boot_list(void);
+void pkg_at_boot_run(void);
+// pkg_fetch_install's answer when the package was kept for the next start.
+enum { PKG_FETCH_AT_BOOT = 3 };
 
 // The installed version of `name`, or false when it is not installed. Used by
 // `pkg info` and `pkg upgrade` to compare against what the repo offers.

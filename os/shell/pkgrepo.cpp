@@ -422,6 +422,7 @@ int pkg_repo_command(int argc, char **argv) {
                 }
             } else {
                 rc = pkg_fetch_install(argv[i]);
+                if (rc == PKG_FETCH_AT_BOOT) rc = 0;    // said; it installs at the next start
             }
             if (rc) failed++;
             else    done++;

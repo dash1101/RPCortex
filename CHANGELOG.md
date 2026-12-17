@@ -12,6 +12,7 @@ Summary:
 
 ### New
 
+- A package that downloads and checks out but has no room in memory next to what is running waits for the next restart, and installs then, before any package loads or service starts. On a Pico 2 W running Nova D1 and tailnet, wasm 1.1 needs 72 KB in one piece and the running board has at most 53 KB; it now installs at the next start without clearing the services by hand. `pkg list` shows what is waiting, `sudo pkg remove` cancels it, and an install that brings the board down at start is dropped rather than tried again.
 - **Eight packages for the ESP32-S3.** greet, calc, rpcmark, gzip (with gunzip, zcat and tar), tuidemo, comet-search, backup and fileexp are built from their unchanged sources as WebAssembly too, and the repository lists that build beside the ARM ones (`packages/wasm/`), so `pkg install calc` on an ESP32-S3 installs it; the Picos keep their native builds. On the ESP32-S3 a package's other commands are its first argument (`gzip tar czf ...`). Installed from the repository and run on the board: calc, greet, rpcmark, gzip.
 - **`bus` at the shell.** `bus` lists the message bus's counters and every subscription (its pattern, the package holding it, what waits in its queue, what it lost); `bus pub <topic> <text>` publishes, and `bus sub <pattern> [secs]` prints what arrives until Ctrl+C, text as text and anything else as hex. For trying a package that publishes or listens without writing a second one. About 2 KB of firmware on every board.
 - **The clock sets itself.** A board with Wi-Fi asks `System.NTP_Server` (pool.ntp.org unless set) right after the boot join, quietly, and logs how it went; `System.Clock_Auto false` turns it off. A board without Wi-Fi gets its time from RPC Studio: the link's HELLO now says `time=` (the board's clock, Unix seconds), and Studio sets the clock when it is more than a minute out. Every board's clock was wrong before this (between two weeks and a year out). Seen on all five boards.
@@ -62,7 +63,6 @@ Summary:
 
 ### Known issues
 
-- On a Pico 2 W running Nova D1 and tailnet, `pkg upgrade` cannot fit wasm 1.1: it needs 72 KB of memory in one piece, and the heap is too broken up with both services running. The old wasm 1.0 stays installed and keeps working; the message explains the workaround (clear the boot services, restart, install, put them back).
 - A Pico 2 W on rc2 or earlier still needs room for the whole image (about 1 MB) to update over the air, since that firmware does the download: `pkg remove` what is not needed first, or update from a computer with `rpc flash`. From rc3 on, the download goes straight into the other partition when it has to.
 - `features add` and `features remove` (an image with other features, applied at the next restart) still download the image into the filesystem first, and on a full Pico 2 W say there is no room. `rpc flash` with the image works.
 

@@ -55,6 +55,7 @@ static inline void usbmsc_init(void) {}
 #endif
 void stock_install_once(void);
 void sysapps_boot(void);           // shell/sysapps.cpp
+void pkg_at_boot_run(void);        // shell/pkg.cpp
 void update_report_boot(void);
 void fs_layout_check(bool verbose);
 uint32_t fs_integrity_check(bool verbose);
@@ -139,6 +140,7 @@ static int shell_task(void *) {
     } else {
         stock_install_once();    // first boot only; a removed package stays removed
         sysapps_boot();          // the system packages: staged ones in, missing ones fetched
+        pkg_at_boot_run();       // installs kept for this start, before anything loads
         swap_boot();             // before the packages, which may use it as they load
         pkg_load_installed();    // installed packages' commands go live
         jobs_start_services();

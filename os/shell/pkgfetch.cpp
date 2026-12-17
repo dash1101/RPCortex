@@ -280,6 +280,14 @@ static int fetch_install_once(const char *name, bool last_try) {
     }
 
     if (!pkg_install_file(TMP_PKG, /*quiet*/true, /*consume*/true)) {
+        // Verified, and refused only because memory is in pieces around what is
+        // running: kept, and installed at the next start before anything loads.
+        if (pkg_install_failed_for_memory() && pkg_at_boot_queue(TMP_PKG, e.name, e.ver)) {
+            out_info("%s %s is kept and installs at the next restart, before the", e.name, e.ver);
+            out_multi("  services start. 'sudo reboot' does it now; 'sudo pkg remove %s'", e.name);
+            out_multi("  cancels it. Until then the copy installed now keeps working.");
+            return PKG_FETCH_AT_BOOT;
+        }
         storage_remove(TMP_PKG);
         out_err("The package downloaded but would not install.");
         return 1;
@@ -357,7 +365,13 @@ int pkg_fetch_install(const char *name) {
     return install_with_refresh(name, first);
 }
 
-struct UpCtx { int found; int done; int failed; };
+struct UpCtx { int found; int done; int failed; int later; };
+
+static void count(UpCtx *u, int rc) {
+    if (rc == 0) u->done++;
+    else if (rc == PKG_FETCH_AT_BOOT) u->later++;
+    else u->failed++;
+}
 
 // Whether the installed copy is byte-for-byte what the index describes.
 //
@@ -452,9 +466,9 @@ static void replace_old(UpCtx *u, const RepoEntry *e) {
     }
     u->found++;
     out_info("%s replaces %s", e->name, e->replaces);
-    if (pkg_fetch_install(e->name) != 0) { u->failed++; return; }
-    u->done++;
-    retire_replaced(e);
+    int rc = pkg_fetch_install(e->name);
+    count(u, rc);
+    if (rc == 0) retire_replaced(e);
 }
 
 static bool upgrade_cb(void *ctx, const RepoEntry *e) {
@@ -482,7 +496,7 @@ static bool upgrade_cb(void *ctx, const RepoEntry *e) {
         if (installed_matches(e->name, b.sha256)) return true;
         u->found++;
         out_info("%s %s - rebuilt, the installed copy differs", e->name, e->ver);
-        if (pkg_fetch_install(e->name) == 0) u->done++; else u->failed++;
+        count(u, pkg_fetch_install(e->name));
         return !intr_check();
     }
 
@@ -503,7 +517,7 @@ static bool upgrade_cb(void *ctx, const RepoEntry *e) {
     }
     u->found++;
     out_info("%s %s -> %s", e->name, have, e->ver);
-    if (pkg_fetch_install(e->name) == 0) u->done++; else u->failed++;
+    count(u, pkg_fetch_install(e->name));
     return !intr_check();
 }
 
@@ -511,9 +525,10 @@ int pkg_fetch_upgrade(void) {
     char *buf; uint32_t len;
     if (!require_index(&buf, &len)) return 1;
     free(buf);
-    UpCtx u{0, 0, 0};
+    UpCtx u{0, 0, 0, 0};
     walk_all_repos(upgrade_cb, &u);
     if (!u.found) { out_ok("Everything is up to date."); return 0; }
-    out_ok("%d upgraded, %d failed.", u.done, u.failed);
+    if (u.later) out_ok("%d upgraded, %d at the next restart, %d failed.", u.done, u.later, u.failed);
+    else         out_ok("%d upgraded, %d failed.", u.done, u.failed);
     return u.failed ? 1 : 0;
 }
