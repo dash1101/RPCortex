@@ -24,6 +24,11 @@ void driver_register(void) {
 void display_boot(void) {}
 void driver_boot(void) {}
 
+// No drivers, so none to pause (drvpause.h).
+void driver_pause_begin(void) {}
+void driver_pause_end(void) {}
+bool driver_pause_one(void) { return false; }
+
 extern "C" int  fw_display_info(FwDisplayInfo *) { return 0; }
 extern "C" int  fw_display_show(const struct FwFrameBuf *) { return 0; }
 extern "C" void fw_display_release(void) {}

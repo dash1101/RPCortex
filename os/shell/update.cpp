@@ -26,6 +26,7 @@
 // here, because `update from-file` and the recovery ladder's rollback need it
 // in every image.
 
+#include "drvpause.h"
 #include "command.h"
 #include "help.h"
 #include "out.h"
@@ -826,6 +827,10 @@ void update_pending_apply(void) {
 
 static int cmd_update(int argc, char **argv) {
     const char *sub = argc >= 2 ? argv[1] : "check";
+    // The download may stop a running driver for its memory (drvpause.h): an
+    // update that installs restarts the board, which starts it; anything else
+    // starts it again when this returns.
+    DriverPauseScope pause;
 
     if (!strcmp(sub, "check"))  return update_check(false);
     if (!strcmp(sub, "install") || !strcmp(sub, "online")) {

@@ -137,6 +137,8 @@ declare -A SRC=(
     [pnp_test]="$CORE/pnp.cpp"
     # What Driver.<Class> may hold, and so what the boot may run (core/drvcfg).
     [drvcfg_test]="$CORE/drvcfg.cpp"
+    # Pausing a driver for a download (shell/drvpause.h): whose scope, what it stopped.
+    [drvpstate_test]="$CORE/drvpstate.cpp"
     # The display hub behind fw_display_* (PACKAGES.md "The display"): drivers, owners,
     # frames and controls, and the console mirror's text and pixels.
     [disphub_test]="$CORE/disphub.cpp $CORE/framebuf.cpp"

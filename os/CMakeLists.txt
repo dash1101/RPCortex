@@ -221,7 +221,7 @@ set_source_files_properties(
     ${OS_ROOT}/core/ed25519.cpp ${OS_ROOT}/core/sha512.cpp ${OS_ROOT}/core/relsig.cpp
     ${OS_ROOT}/core/updchan.cpp ${OS_ROOT}/core/featset.cpp ${OS_ROOT}/shell/featurescmd.cpp
     ${OS_ROOT}/shell/driver.cpp ${OS_ROOT}/shell/display.cpp
-    ${OS_ROOT}/core/disphub.cpp ${OS_ROOT}/core/drvcfg.cpp ${OS_ROOT}/shell/drivers_off.cpp
+    ${OS_ROOT}/core/disphub.cpp ${OS_ROOT}/core/drvcfg.cpp ${OS_ROOT}/core/drvpstate.cpp ${OS_ROOT}/shell/drivers_off.cpp
     ${OS_ROOT}/shell/update_net.cpp
     PROPERTIES COMPILE_OPTIONS -Os)
 # help runs at typing speed and walks a table: small beats fast there too.
@@ -380,7 +380,8 @@ set(RPC_DRIVERS_SOURCES
     ${OS_ROOT}/shell/display.cpp
     ${OS_ROOT}/shell/driver.cpp
     ${OS_ROOT}/core/disphub.cpp
-    ${OS_ROOT}/core/drvcfg.cpp)
+    ${OS_ROOT}/core/drvcfg.cpp
+    ${OS_ROOT}/core/drvpstate.cpp)
 if(RPC_FEATURE_DRIVERS)
     target_sources(rpcortex_v2 PRIVATE ${RPC_DRIVERS_SOURCES})
 else()

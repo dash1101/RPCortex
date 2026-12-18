@@ -1234,9 +1234,13 @@ bool pkg_peek_header(const char *name, RpcAppHeader *out) {
 
 bool pkg_uninstall(const char *name) { return pkg_remove(name); }
 
+#include "drvpause.h"
 int pkg_repo_command(int argc, char **argv);   // pkgrepo.cpp
 
 static int cmd_pkg(int argc, char **argv) {
+    // A download here may stop a running driver for its memory (drvpause.h); the
+    // driver starts again when the command returns.
+    DriverPauseScope pause;
     if (argc >= 2) {
         // The repo half first: it owns install (by name), update, search, info
         // and upgrade, and returns -1 for anything it does not handle.

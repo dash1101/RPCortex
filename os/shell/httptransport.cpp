@@ -38,6 +38,7 @@
 #include "stockca.h"
 #include "apps.h"
 #include "httpdetail.h"
+#include "drvpause.h"
 
 #include <string.h>
 #include <stdio.h>
@@ -714,7 +715,9 @@ static int lw_open(void *ctx, const char *host, uint16_t port, bool tls) {
             nomem_reason(why, sizeof(why));
             log_addf(LOG_K_WARN, "http: no memory to connect to %s: %s; making room", host, why);
         }
-        if (!apps_make_room_step()) break;
+        // Idle packages first; then, inside `update` or `pkg` only (drvpause.h), a
+        // running driver, which starts again when the command is done.
+        if (!apps_make_room_step() && !driver_pause_one()) break;
         r = lw_open_resumed(ctx, host, port, tls);
     }
     if (r == HTTP_OPEN_NOMEM) {

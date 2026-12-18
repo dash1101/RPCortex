@@ -39,6 +39,10 @@
 #include "repoindex.h"
 #include "rpc_app.h"
 #include "drvcfg.h"
+#include "drvpause.h"
+#include "drvpstate.h"
+#include "apps.h"
+#include "task.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -237,6 +241,78 @@ void driver_boot(void) {
             continue;
         }
         run_driver(name, "start", opts);
+    }
+}
+
+// --- pausing a driver for a system download (drvpause.h) --------------------------
+
+static DrvPauseState g_pause = { -1, 0, 0, {} };   // drvpstate.h
+
+void sys_reboot(void);
+
+// The driver's own stop and start, with what it prints kept off the console: a
+// display driver's start explains itself at length, which belongs to the person
+// who chose it, not to every download. What it printed is shown when it fails.
+// Inside a pipe or a link exec a capture is already open (out.h: not nestable),
+// and then it simply prints.
+static int run_driver_quiet(const char *name, const char *verb, const char *opts) {
+    static char said[256];
+    bool held = out_capture_begin(said, sizeof(said));
+    int rc = run_driver(name, verb, opts);
+    if (held) {
+        uint32_t n = out_capture_end();
+        if (rc != 0 && n) out_write(said, n < sizeof(said) ? n : sizeof(said));
+    }
+    return rc;
+}
+
+void driver_pause_begin(void) { dps_begin(&g_pause, task_self()); }
+
+bool driver_pause_one(void) {
+    if (!dps_may_pause(&g_pause, task_self())) return false;
+    for (const Class &c : kClasses) {
+        char name[24]; const char *opts = "";
+        if (!in_use(&c, name, sizeof(name), &opts)) continue;
+        if (!word_ok(name, false) || installed_class(name) != c.id || !opts_ok(opts)) continue;
+        if (!apps_in_use(name) || dps_has(&g_pause, name)) continue;   // not running, or done
+        char entry[DPS_ENTRY];
+        snprintf(entry, sizeof(entry), "%s%s%s", name, opts[0] ? " " : "", opts);
+        if (!dps_add(&g_pause, entry)) return false;
+        out_info("Stopping the %s driver (%s) to free memory for the download.", c.name, name);
+        run_driver_quiet(name, "stop", nullptr);
+        // Its task ends on its own schedule; the package is idle once it has, and
+        // the next room step unloads it.
+        for (int i = 0; i < 50 && apps_in_use(name); i++) task_sleep_ms(20);
+        return true;
+    }
+    return false;
+}
+
+void driver_pause_end(void) {
+    if (!dps_end(&g_pause, task_self())) return;
+    bool failed = false;
+    for (int i = 0; i < g_pause.n; i++) {
+        char name[24]; const char *opts = "";
+        if (!drvcfg_split(g_pause.entry[i], name, sizeof(name), &opts)) continue;
+        int rc = run_driver_quiet(name, "start", opts);
+        // The download's buffers may still be on their way back; give them a
+        // moment and the idle packages one more pass before calling it a failure.
+        for (int k = 0; rc != 0 && k < 3; k++) {
+            apps_make_room_step();
+            task_sleep_ms(200);
+            rc = run_driver_quiet(name, "start", opts);
+        }
+        if (rc == 0) out_info("The %s driver is running again.", name);
+        else { out_warn("The %s driver did not start again.", name); failed = true; }
+    }
+    dps_clear(&g_pause);
+    if (failed) {
+        // DEVICE-UNCONFIRMED: this branch. On the media Pico W (2026-12-17) the OLED
+        // driver came back at the first try.
+        // What the person asked for: everything back as it was. A restart starts
+        // every driver and service in boot order, into an unfragmented heap.
+        out_warn("Restarting the board to bring everything back.");
+        sys_reboot();
     }
 }
 
