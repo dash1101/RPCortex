@@ -107,8 +107,10 @@ static int no_wifi(int, char **) { return feature_missing(FEAT_WIFI); }
 // once here, so nobody goes looking for a setting.
 static int no_radio_tool(int, char **) {
     feature_missing(FEAT_WIFI);
+#ifndef RPC_SIM_MISSING        // the browser simulator has no RPC Studio behind it either
     out_multi("  Web requests (pkg, wget, curl, browse, update) still work: they go online");
     out_multi("  through RPC Studio on the computer this board is plugged into.");
+#endif
     return 1;
 }
 

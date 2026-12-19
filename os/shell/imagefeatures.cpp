@@ -82,6 +82,13 @@ bool feature_board_can(Feature f) {
 }
 
 int feature_missing(Feature f) {
+#if defined(RPC_SIM_MISSING)
+    // The browser simulator (os/host/build_shell_sim.sh): there is no board under
+    // it at all, so every missing feature is missing for the same reason.
+    (void)f;
+    out_err("%s", RPC_SIM_MISSING);
+    return 1;
+#endif
 #if defined(RPC_PORT_PENDING)
     // A port still being brought up (the ESP32-S3, ESP32.md). For what it does
     // not drive yet the board has the hardware and the OS cannot use it, which
