@@ -187,10 +187,17 @@ int pkg_fetch_update(void) {
 // the list and this is not the last try, so the caller can refresh the list.
 enum { INSTALL_STALE = 2 };
 
-// `in_place_of`, when given, is an installed package this one replaces and which
-// is in its way (pkg_replace_order): it is taken out after the download has been
-// proved and before the install, by pkg_install_in_place_of.
-static int fetch_install_once(const char *name, bool last_try, const char *in_place_of = nullptr) {
+static bool replaced_here(const RepoEntry *e, char *first, size_t cap);
+static void retire_replaced(const RepoEntry *e);
+
+// An entry that replaces something installed here (`pkg install phylaxd1` where
+// novad1 is, or `pkg upgrade` moving the board across) is decided here, from the
+// entry as this attempt found it, so a list fetched again because the old one
+// predated the entry decides the same way. When the old package is in the way
+// (pkg_replace_order) it is taken out after the download has been proved and
+// before the install, by pkg_install_in_place_of; whatever else the entry
+// replaces is retired once it is in.
+static int fetch_install_once(const char *name, bool last_try) {
     // The repository's wasm is a package, for the boards that load one.
     if (RPC_WASM_BUILTIN && !strcmp(name, "wasm")) {
         out_ok("The WebAssembly runtime is built into this firmware; there is nothing to install.");
@@ -210,6 +217,19 @@ static int fetch_install_once(const char *name, bool last_try, const char *in_pl
         out_err("No package called '%s'.", name);
         out_multi("  'pkg search' lists what is available.");
         return 1;
+    }
+
+    char old_here[REPO_NAME_MAX];
+    const char *in_place_of = nullptr;
+    bool retire_after = false;
+    if (e.replaces[0] && !e.parts[0] && replaced_here(&e, old_here, sizeof(old_here))) {
+        out_info("%s replaces %s", e.name, e.replaces);
+        PkgReplaceIn ri{ pkg_holds_slot(old_here), apps_resident(old_here), apps_busy_pid(old_here) >= 0 };
+        if (pkg_replace_order(ri) == PKG_REPLACE_OLD_FIRST) {
+            out_info("%s is in use here; it is removed once %s has downloaded.", old_here, e.name);
+            in_place_of = old_here;
+        }
+        retire_after = true;
     }
 
     // Refuse what cannot run here BEFORE spending a download on it. A package
@@ -301,6 +321,7 @@ static int fetch_install_once(const char *name, bool last_try, const char *in_pl
     }
     storage_remove(TMP_PKG);
     out_ok("Installed %s %s (%lu bytes, %s).", e.name, e.ver, (unsigned long)got, b.target);
+    if (retire_after) retire_replaced(&e);
     return 0;
 }
 
@@ -315,9 +336,9 @@ static bool group_parts(const char *name, char *out, size_t cap) {
 }
 
 // One package by name, refreshing the list once if it disagrees with the repository.
-static int install_with_refresh(const char *name, int first, const char *in_place_of = nullptr) {
+static int install_with_refresh(const char *name, int first) {
     for (int attempt = first; attempt < 2; attempt++) {
-        int rc = fetch_install_once(name, /*last_try*/ attempt == 1, in_place_of);
+        int rc = fetch_install_once(name, /*last_try*/ attempt == 1);
         if (rc != INSTALL_STALE) return rc;
         // A list that disagrees with the repository: fetch it and try once
         // more. A fresh board used to stop here with "Checksum mismatch", from
@@ -326,28 +347,6 @@ static int install_with_refresh(const char *name, int first, const char *in_plac
         if (pkg_fetch_update() != 0) return 1;
     }
     return 1;
-}
-
-static bool replaced_here(const RepoEntry *e, char *first, size_t cap);
-static void retire_replaced(const RepoEntry *e);
-
-// Install `e`, which replaces `old`, installed here. Usually the new one goes in
-// first and the old one after, so a failed download changes nothing. Not when
-// the old one is in the way: it holds the flash slot, or is loaded, or its
-// service is running (pkgslot.h, pkg_replace_order, says what each would cost).
-// Then it goes first, once the download is proved. Whatever else `e` replaces
-// goes after.
-static int install_replacing(const RepoEntry *e, const char *old, int first) {
-    PkgReplaceIn ri{ pkg_holds_slot(old), apps_resident(old), apps_busy_pid(old) >= 0 };
-    int rc;
-    if (pkg_replace_order(ri) == PKG_REPLACE_OLD_FIRST) {
-        out_info("%s is in use here; it is removed once %s has downloaded.", old, e->name);
-        rc = install_with_refresh(e->name, first, old);
-    } else {
-        rc = install_with_refresh(e->name, first);
-    }
-    if (rc == 0) retire_replaced(e);
-    return rc;
 }
 
 int pkg_fetch_install(const char *name) {
@@ -392,17 +391,9 @@ int pkg_fetch_install(const char *name) {
         return worst;
     }
     // Asked for by name on a board that has what it replaces (`pkg install
-    // phylaxd1` where novad1 is): the same move `pkg upgrade` makes, rather than
-    // a second copy beside the first fighting it for the slot and the names.
-    {
-        RepoEntry e;
-        char old[REPO_NAME_MAX];
-        if (find_in_any_repo(name, &e) && e.replaces[0] && !e.parts[0] &&
-            replaced_here(&e, old, sizeof(old))) {
-            out_info("%s replaces %s", e.name, e.replaces);
-            return install_replacing(&e, old, first);
-        }
-    }
+    // phylaxd1` where novad1 is), fetch_install_once makes the same move `pkg
+    // upgrade` does, rather than put a second copy beside the first to fight it
+    // for the slot and the names.
     return install_with_refresh(name, first);
 }
 
@@ -487,8 +478,8 @@ static void retire_replaced(const RepoEntry *e) {
 }
 
 // Install `e`, which replaces something installed here, then retire what it replaces.
-// The old packages go only after the new one is in, so a failed download leaves the board
-// as it was.
+// In which order is fetch_install_once's to decide (pkg_replace_order): usually the
+// new one first, so a failed download leaves the board as it was.
 static void replace_old(UpCtx *u, const RepoEntry *e) {
     char old[REPO_NAME_MAX];
     if (!replaced_here(e, old, sizeof(old))) return;
@@ -506,8 +497,7 @@ static void replace_old(UpCtx *u, const RepoEntry *e) {
         return;                                       // no build for this board: leave the old one
     }
     u->found++;
-    out_info("%s replaces %s", e->name, e->replaces);
-    count(u, install_replacing(e, old, 0));
+    count(u, install_with_refresh(e->name, 0));
 }
 
 static bool upgrade_cb(void *ctx, const RepoEntry *e) {
