@@ -1,10 +1,10 @@
 // The SSD1306, SSD1309 and SH1106 over I2C, for the oled display driver.
 //
-// THE SAME BYTES AS NOVA D1's apps/novad1/display.cpp, which is where they were
+// THE SAME BYTES AS NOVA D1's apps/phylaxd1/display.cpp, which is where they were
 // proven on glass (its header has the story: the SSD1309 needs its charge pump
 // command, the SH1106 sits two columns in, and none of the three can be told
 // apart in software). They are not shared by #include because display.cpp needs
-// Nova D1's registry, pins and canvas around it, and changing it means rebuilding
+// Phylax D1's registry, pins and canvas around it, and changing it means rebuilding
 // the website's simulator. Instead oled_test.cpp runs D1's own display.cpp and this
 // file side by side over a recording bus and requires every byte to match, for all
 // three controllers, so the two cannot drift apart without the host suite failing.

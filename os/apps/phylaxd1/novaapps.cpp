@@ -240,7 +240,7 @@ static bool napp_named(const char *name, char *stem, unsigned cap) {
 }
 
 int scan(void) {
-    // One at a time. The shell task scans when somebody types `novad1 apps` and
+    // One at a time. The shell task scans when somebody types `phylaxd1 apps` and
     // the GUI task scans when the home screen is entered; they share the header
     // buffer, and two of them interleaving in it would parse one file's header
     // out of another file's bytes. The loser reads the table the winner is

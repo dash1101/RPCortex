@@ -5,7 +5,7 @@
 # updates (pkgslot.cpp checks a CRC over the prefix it was built with). So the
 # table only ever grows at the end. Inserting, removing or reordering anything
 # moves every index after it: the slot is refused and the package loads into RAM
-# instead (Nova D1: from 7 KB of free memory left to the rest of the system).
+# instead (Phylax D1: from 7 KB of free memory left to the rest of the system).
 # tools/check-abi-order.py fails the build when the table and this file differ.
 # A new symbol goes at the end of the table AND at the end of this file.
 fw_printf

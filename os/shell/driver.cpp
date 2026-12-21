@@ -365,7 +365,7 @@ static int driver_scan(int argc, char **argv) {
     }
     char prof[24];
     if (!pa) {
-        // A board profile (Nova D1's, or a person's) can name the bus once.
+        // A board profile (Phylax D1's, or a person's) can name the bus once.
         snprintf(prof, sizeof(prof), "%s", reg_get("Board.I2C", ""));
         char *sp = strchr(prof, ' ');
         if (sp) { *sp = 0; pa = prof; pb = sp + 1; }

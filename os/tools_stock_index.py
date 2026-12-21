@@ -7,7 +7,7 @@ The catalogue is written to /os/pkg/repo.json on a first boot, and `pkg install`
 checks every download against the SHA-256 it lists. So it must describe what the
 repository actually serves. Taken from the working copy of a package repository
 checked out beside this one, it once listed packages committed there but not yet
-pushed: v2.0.640-beta to v2.0.664-beta shipped Nova D1 1.8.0 while 1.7.1 was what
+pushed: v2.0.640-beta to v2.0.664-beta shipped Phylax D1 1.8.0 while 1.7.1 was what
 could be downloaded, and a fresh board refused the install with a checksum
 mismatch.
 

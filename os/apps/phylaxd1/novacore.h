@@ -79,17 +79,28 @@ bool csv_has(const char *csv, const char *needle);
 // Find the first line of a `service list` / `startup list` listing whose command
 // mentions `name`, and return its index. -1 when there is none.
 //
-// Rows look like "   2  novad1 gui --bg", and on any firmware before 2.0.1 they
-// arrive with the colour still in them — "  \033[96m 2\033[0m  novad1 ...". A
+// Rows look like "   2  phylaxd1 gui --bg", and on any firmware before 2.0.1 they
+// arrive with the colour still in them — "  \033[96m 2\033[0m  phylaxd1 ...". A
 // package and the firmware under it ship on separate versions, so this has to
 // read both. Leading spaces and ANSI escapes are stepped over; a line whose
 // first real character is not a digit is not a row.
 //
 // This is a whole function for four lines of parsing because the four lines
-// were wrong: `novad1 setup` skipped spaces, looked for a digit, found 0x1b,
+// were wrong: `phylaxd1 setup` skipped spaces, looked for a digit, found 0x1b,
 // matched nothing, removed nothing, and added a fourth copy of a service that
 // was already registered three times.
 int listing_index_of(const char *listing, const char *name);
+
+// The package's command, and the name it had before Phylax D1. A board set up by
+// an older version keeps "novad1 gui --bg" in its service and startup lists; the
+// alias still runs it, and setup must find it to replace it rather than add a
+// second screen beside it (two screens is a crash, see setup()).
+#define PHYLAX_CMD     "phylaxd1"
+#define PHYLAX_OLD_CMD "novad1"
+
+// listing_index_of for either name: the first row that runs this package. -1
+// when there is none.
+int own_listing_index(const char *listing);
 
 // Add or remove a field, in place. Returns true when the string changed, which
 // is what decides whether a flash write is worth doing.

@@ -1,4 +1,4 @@
-// Desc: The firmware, faked, for anything that drives the Nova D1 on a host.
+// Desc: The firmware, faked, for anything that drives the Phylax D1 on a host.
 // File: fakefw_d1.inc
 //
 // Shared by novagui_test, which asserts against the runner, and novashots,
@@ -88,7 +88,7 @@ int fw_task_spawn(const char *, int (*fn)(void *), void *arg, uint32_t) {
 int fw_task_kill(int) { return 1; }
 
 // A command prints with fw_printf, and on a host that would just vanish to
-// stdout — so a test of what `novad1 setup` or `service status` SAYS has nothing
+// stdout — so a test of what `phylaxd1 setup` or `service status` SAYS has nothing
 // to read. This keeps the last few kilobytes of it, with a reset a test calls
 // before the command it is about to inspect. Off nobody's path but the tests that
 // ask: a command that does not print writes nothing here either.
@@ -184,26 +184,26 @@ static const char *fake_shell(const char *line) {
                "  Size       955 KB\n"
                "[@] Already up to date.\n";
     if (!strncmp(line, "safeboot", 8))
-        return "[:] Safe boot: restarting to run 'script /etc/novad1-update.rps' on its own.\n";
+        return "[:] Safe boot: restarting to run 'script /etc/phylaxd1-update.rps' on its own.\n";
     if (!strncmp(line, "ps", 2))
         return "  PID  NAME         STATE  CORE STACK       CPU      \n"
                "  1    init         ready  0    0B/4.0K     1.6s     \n"
                "  2    usb          ready  0    432B/8.0K   1.2s     \n"
                "  3    shell        run    0    2.1K/8.0K   2.1s     \n"
-               "  4    novad1       done   1    796B/3.0K   6ms      \n"
+               "  4    phylaxd1       done   1    796B/3.0K   6ms      \n"
                "  5    novainput    sleep  1    372B/2.0K   5ms      \n"
                "  6    novagui      sleep  1    316B/2.0K   609ms    \n"
                "  6 tasks  ,  CPU 10%  ,  86 KB free\n";
     if (!strncmp(line, "service", 7))
         return "[:] Services:\n"
-               "   1  novad1 gui --bg\n"
+               "   1  phylaxd1 gui --bg\n"
                "  Live state is in 'ps'; services run as ordinary tasks.\n";
     if (!strncmp(line, "pkg list", 8))
-        return "[:] Installed packages:\n  novad1           1.1.0  \n";
+        return "[:] Installed packages:\n  phylaxd1           1.1.0  \n";
     if (!strncmp(line, "pkg search", 10))
         return "  bench      1.0   RPCMark, the same workload as the MicroPython build\n"
                "  calc       1.0   Shell calculator\n"
-               "  novad1     1.1.0 Nova D1 - the handheld multi-tool\n";
+               "  phylaxd1     1.1.0 Phylax D1 - the handheld multi-tool\n";
     if (!strncmp(line, "df", 2))
         return "  Total : 2048 KB\n  Used  : 260 KB  (12%)\n  Free  : 1788 KB\n";
     if (!strncmp(line, "free", 4) || !strncmp(line, "meminfo", 7))
@@ -315,7 +315,7 @@ static const char *fake_shell(const char *line) {
 // --- a mutable startup / service model, OFF by default -----------------------
 //
 // The scripted answers above are fixed strings, which is right for a screen that
-// reads one listing back — and wrong for `novad1 setup`, which lists a joblist,
+// reads one listing back — and wrong for `phylaxd1 setup`, which lists a joblist,
 // removes an entry, and lists again expecting it gone. Proving that migration
 // needs the list to actually change between calls, so this models the two
 // joblists just enough — list, add, remove — and stays off until a test asks for
@@ -385,7 +385,7 @@ static int jobs_shell(const char *line, char *out, uint32_t cap) {
     return 0;
 }
 
-// No network in the fake. novad1cmd.cpp reaches for this in `novad1 selfupdate`,
+// No network in the fake. phylaxd1cmd.cpp reaches for this in `phylaxd1 selfupdate`,
 // which no host test drives; it is here so the file links.
 int fw_http_download(const char *, const char *) { return -1; }
 

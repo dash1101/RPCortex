@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Generate novaoui_data.inc: the MAC-prefix vendor table, as binary data.
 
-    gen_oui_data.py [--novad1 DIR] [--tests DIR] [-o ../apps/novad1/novaoui_data.inc]
+    gen_oui_data.py [--novad1 DIR] [--tests DIR] [-o ../apps/phylaxd1/novaoui_data.inc]
 
 The table itself came from the IEEE MA-L registry through the MicroPython suite's own
-generator (tools/novad1/genoui.py), and lives in novaoui.py as one sorted string of
+generator (tools/phylaxd1/genoui.py), and lives in novaoui.py as one sorted string of
 8-character records. This reads that module and rewrites the records as bytes: three
 for the prefix, one for the vendor, so 1013 of them are 4 KB in the flash slot instead
 of 8 KB of text. Nothing here is typed in. A prefix that is not in the table is not a
@@ -16,9 +16,9 @@ import sys
 
 here = os.path.dirname(os.path.abspath(__file__))
 ap = argparse.ArgumentParser()
-ap.add_argument("--novad1", default=os.path.join(here, "..", "..", "..", "RPCortex-repo", "repo", "packages", "novad1"))
-ap.add_argument("--tests", default=os.path.join(here, "..", "..", "..", "RPCortex-repo", "repo", "tests", "novad1"))
-ap.add_argument("-o", "--out", default=os.path.join(here, "..", "apps", "novad1", "novaoui_data.inc"))
+ap.add_argument("--novad1", default=os.path.join(here, "..", "..", "..", "RPCortex-repo", "repo", "packages", "phylaxd1"))
+ap.add_argument("--tests", default=os.path.join(here, "..", "..", "..", "RPCortex-repo", "repo", "tests", "phylaxd1"))
+ap.add_argument("-o", "--out", default=os.path.join(here, "..", "apps", "phylaxd1", "novaoui_data.inc"))
 args = ap.parse_args()
 
 sys.path.insert(0, os.path.abspath(args.tests))

@@ -2,7 +2,7 @@
 //
 // The five calls a server is built from, and the reason httpd is a package
 // rather than another thing compiled into the firmware. A LAN scanner and the
-// Nova D1's networking want the same five, which is why this is a socket
+// Phylax D1's networking want the same five, which is why this is a socket
 // interface and not an HTTP one.
 //
 // CONFIRMED on a Pico 2 W: the httpd package serves a directory listing and a

@@ -339,7 +339,7 @@ uint32_t line_edit(const LineEdit *le, char *buf, uint32_t cap) {
         // Ctrl+C: abandon the line, as every shell does. Not raised as a flag:
         // it was raised here and cleared after printing "^C" and the prompt,
         // and in those few milliseconds every task in the console's domain saw
-        // a Ctrl+C. Nova D1's input task, polling every 2 ms, stopped whenever
+        // a Ctrl+C. Phylax D1's input task, polling every 2 ms, stopped whenever
         // rpc connected (rpc clears the prompt with a Ctrl+C).
         if (c == 0x03) {
             t.puts("^C\n");

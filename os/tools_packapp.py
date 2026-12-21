@@ -3,7 +3,7 @@
 
     tools_packapp.py <in.app> <out.app> <objcopy>
 
-A package is a relocatable ELF object. Most of a large one is names: Nova D1's
+A package is a relocatable ELF object. Most of a large one is names: Phylax D1's
 symbol names were 68 KB of a 440 KB file, nearly all of them long mangled C++
 names for functions nothing on the device ever looks up. The loader reads a
 symbol's NAME in exactly two cases (loader-spike/firmware/loader.cpp):

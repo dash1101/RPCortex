@@ -1,4 +1,4 @@
-// The Nova D1 text helpers, on the host.
+// The Phylax D1 text helpers, on the host.
 //
 // These are the functions the settings commands build lists out of, and they got
 // their second caller the day two problems appeared.
@@ -62,7 +62,7 @@ int  fw_uart_deinit(unsigned) { g_uart_deinits++; return 0; }
 int  fw_time_get(struct FwTime *out) { (void)out; return 0; }
 }
 
-#include "../apps/novad1/novacore.cpp"
+#include "../apps/phylaxd1/novacore.cpp"
 
 static int checks, failures;
 static void ok(bool c, const char *what) {
@@ -221,6 +221,17 @@ static void test_listing_index(void) {
     // row 2 is not "novad1".
     ok(nova::listing_index_of("   1  nova\n   2  d1\n", "novad1") == -1,
        "a match cannot straddle two rows");
+
+    // The package's own entries under either name: setup must find the
+    // "novad1 gui --bg" an older version registered, or it adds a second screen
+    // beside it, and two screens is a crash.
+    ok(nova::own_listing_index("   1  httpd\n   2  novad1 gui --bg\n") == 2,
+       "the old name is this package's entry");
+    ok(nova::own_listing_index("   1  phylaxd1 gui --bg\n") == 1, "so is the new one");
+    ok(nova::own_listing_index("   1  phylaxd1 gui --bg\n   2  novad1 gui --bg\n") == 1 &&
+       nova::own_listing_index("   1  novad1 gui --bg\n   2  phylaxd1 gui --bg\n") == 1,
+       "whichever comes first, whatever its name");
+    ok(nova::own_listing_index("   1  httpd\n   2  greet\n") == -1, "neither is -1");
 }
 
 // Two owners of one port: the first claim opens it, the last release closes it, and a surplus release

@@ -80,7 +80,7 @@ int main(void) {
         ck(!outside, "the reserved addresses are never touched");
     }
 
-    // A Nova D1-like bus: the OLED at 0x3c, a BME280 at 0x76, an MPU-6050 at 0x68
+    // A Phylax D1-like bus: the OLED at 0x3c, a BME280 at 0x76, an MPU-6050 at 0x68
     // and a DS3231 module (clock at 0x68 would clash; here its EEPROM at 0x57).
     {
         Bus b;

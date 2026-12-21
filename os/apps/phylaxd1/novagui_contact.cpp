@@ -39,7 +39,7 @@
 #include "novagui.h"
 #include "novakeys.h"
 #include "novacore.h"
-#include "novaboard.h"
+#include "phylaxboard.h"
 #include "novanotify.h"
 
 #include "rpc_app.h"
@@ -267,7 +267,7 @@ public:
         if (!kicked_ && !g_ct_busy) {
             char line[48];
             // No pin is not a failed read, and must not be worded as one. On a
-            // stock Pico 2 W the iButton pin is genuinely unassigned — novaboard
+            // stock Pico 2 W the iButton pin is genuinely unassigned — phylaxboard
             // leaves it so on both profiles — and "the reader did not answer"
             // sends somebody looking at their wiring for a thing that was never
             // switched on.
@@ -439,7 +439,7 @@ private:
 //
 // New here — v1 had the module in its table and no driver behind it.
 //
-// The reference board assigns no pin for one. novaboard leaves ibutton unset on
+// The reference board assigns no pin for one. phylaxboard leaves ibutton unset on
 // both profiles because the map has three pins left, so on a stock Pico 2 W this
 // screen opens straight into "no pin configured", which is the honest answer and
 // is said in those words rather than left as an empty panel.

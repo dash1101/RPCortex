@@ -577,7 +577,7 @@ static void stage_system(const char *ver, bool unsigned_ok) {
 // --- update install, straight into the other partition ------------------------
 //
 // The file route needs the whole image in the filesystem first, and a Pico 2 W
-// with its usual packages (Nova D1, tailnet) has about 450 KB of its 1.8 MB free:
+// with its usual packages (Phylax D1, tailnet) has about 450 KB of its 1.8 MB free:
 // a 1 MB update was refused at the door. On a board with partitions the download
 // can go where it ends up anyway, the partition that is not running, as it
 // arrives (storage.h, StageStream). Its first sector is written only after the

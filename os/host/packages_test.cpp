@@ -251,7 +251,7 @@ int main(void) {
     //
     // Not a package yet — the network conversions come next — but the calls are
     // new and this is what says they are usable rather than merely present.
-    // Nova D1 reaches for `network` 78 times, so these are the ones the whole
+    // Phylax D1 reaches for `network` 78 times, so these are the ones the whole
     // conversion rests on.
     {
         fake_reset();

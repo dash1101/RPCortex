@@ -37,7 +37,7 @@ endif()
 #
 #     -O3   296 cycles        -Os   405 cycles
 #
-# 37% on the path Nova D1 will live in, for size a 4 MB board does not need.
+# 37% on the path Phylax D1 will live in, for size a 4 MB board does not need.
 # The rest of the workload barely noticed — RPCMark came out slightly HIGHER at
 # -Os — so this is specifically about the supervisor call, not about speed in
 # general.
@@ -294,7 +294,7 @@ endif()
 #
 # The SD driver is an SPI block layer, a FAT16/32 reader and a `sd` command: about
 # 10 KB of flash (measured 2026-12-05: the Pico 57 -> 47 KB of slot left, the Pico W
-# 55 -> 45). It started on the RP2350 boards only, because Nova D1 is the board with a
+# 55 -> 45). It started on the RP2350 boards only, because Phylax D1 is the board with a
 # card slot wired; but a microSD breakout on SPI is the most common thing anybody
 # adds to any Pico, so every board has it now and it can still be left out. The pins
 # default to SPI0 on GP16/18/19 with the card selected by GP9 (none of them the Pico
@@ -442,7 +442,7 @@ if(RPC_COLD_SIZE AND CMAKE_BUILD_TYPE STREQUAL "Release")
         # USB at 37 KB/s, and SHA-256 at -Os is nowhere near that), and a dozen
         # smaller ones. Left at -O3 on purpose: task.cpp, latency.cpp,
         # interrupt.cpp, rheap.cpp and api.cpp (the scheduler, every package call,
-        # every allocation), out.cpp (bulk console output), framebuf.cpp (Nova D1
+        # every allocation), out.cpp (bulk console output), framebuf.cpp (Phylax D1
         # draws its frames with it) and onewire.cpp (bit timing).
         ${OS_ROOT}/core/lineedit.cpp ${OS_ROOT}/core/btcred.cpp ${OS_ROOT}/core/blechan.cpp
         ${OS_ROOT}/core/tui.cpp ${OS_ROOT}/core/tuikey.cpp ${OS_ROOT}/core/tuilist.cpp
@@ -1254,12 +1254,12 @@ endif()
 # --- flash slots that packages RUN from --------------------------------------
 #
 # A position-independent package's read-only half is executed in place, so only
-# its writable half is ever resident: Nova D1 costs 60 KB of RAM instead of 180.
+# its writable half is ever resident: Phylax D1 costs 60 KB of RAM instead of 180.
 # That half has to live somewhere, and this is the region it lives in — between
 # the firmware reserve and the filesystem, taken OUT of the filesystem.
 #
 # Sized against how the package has actually grown rather than against what it
-# is today. Nova D1's read-only half went 84 KB, then 116 KB, then 124 KB over
+# is today. Phylax D1's read-only half went 84 KB, then 116 KB, then 124 KB over
 # three releases; with the recipe and the header a slot holds about 157 KB now.
 # 256 KB leaves real room; 192 would already be tight enough to need revisiting.
 #
@@ -1619,7 +1619,7 @@ function(rpc_add_app name)
         endforeach()
         list(APPEND common --flags ${fl})
     endif()
-    # Files inside one package compile side by side too: Nova D1 is forty of them.
+    # Files inside one package compile side by side too: Phylax D1 is forty of them.
     list(LENGTH app_srcs app_nsrc)
     if(app_nsrc GREATER 1 OR ARG_C_SOURCES)
         list(APPEND common --jobs 4)
@@ -1803,7 +1803,7 @@ file(WRITE ${CMAKE_BINARY_DIR}/sysapps.txt "${RPC_SYS_VER}\n${RPC_SYSAPPS}\n")
 #
 # This also widens the test net: check_pic had only greet, 304 bytes, to prove
 # the whole slot path with. Now it has this.
-rpc_add_app(novad1 PIC)
+rpc_add_app(phylaxd1 PIC)
 
 # --- packages that ship installed -------------------------------------------
 #

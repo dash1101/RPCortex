@@ -42,7 +42,7 @@
 // happen. Making it structural means the rule is enforced by there being one
 // buffer rather than by a check somebody can forget.
 //
-// 1024 bytes is what the Nova D1's own command screen uses, which is about
+// 1024 bytes is what the Phylax D1's own command screen uses, which is about
 // fifty lines — enough for every command a screen sensibly runs, and a command
 // that prints more than that is one whose output nobody was going to read on an
 // OLED.

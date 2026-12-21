@@ -41,7 +41,7 @@ const char *ow_family_name(uint8_t family) {
         // serial number; the DS1990A is the blue steel can and the DS2401 is
         // the same thing in a TO-92.
         //
-        // Kept SHORT, all of these. The Nova D1 panel is 21 characters wide and
+        // Kept SHORT, all of these. The Phylax D1 panel is 21 characters wide and
         // this is printed with the family byte in front of it, so a longer name
         // is a name that gets cut off on the screen that most wants to show it.
         case 0x01: return "DS1990A / DS2401";

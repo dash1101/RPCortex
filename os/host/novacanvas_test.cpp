@@ -1,4 +1,4 @@
-// The Nova D1 drawing surface, on the host.
+// The Phylax D1 drawing surface, on the host.
 //
 // This is the file that makes the port checkable. novacanvas.cpp has no fw_*
 // call in it, so the SAME code that draws the device's screens compiles and runs
@@ -8,7 +8,7 @@
 //
 // The checks below are about the primitives. Rendering whole screens comes with
 // the screens.
-#include "../apps/novad1/novacanvas.cpp"
+#include "../apps/phylaxd1/novacanvas.cpp"
 
 #include <stdio.h>
 #include <string.h>

@@ -2,7 +2,7 @@
 // File: novanotify.cpp
 #include "novanotify.h"
 #include "novacore.h"
-#include "novaboard.h"
+#include "phylaxboard.h"
 #include "novalog.h"
 
 #include "rpc_app.h"

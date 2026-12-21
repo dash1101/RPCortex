@@ -26,7 +26,7 @@
 #include "novagui_sensors.h"
 #include "novagui.h"
 #include "novacore.h"
-#include "novaboard.h"
+#include "phylaxboard.h"
 #include "novapower.h"
 #include "novagps.h"
 #include "novakeys.h"

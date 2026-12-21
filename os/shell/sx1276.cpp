@@ -25,7 +25,7 @@
 // GROUNDING. Registers and sequences are from the Semtech SX1276/77/78/79
 // datasheet (Rev 7, DS_SX1276-7-8-9_W_APP_V7), cited inline, cross-checked with
 // RadioLib's SX127x driver and the v1 MicroPython driver (RPCortex-repo
-// .../novad1/novalora.py). Where this adds to v1 it is because v1 was minimal and
+// .../phylaxd1/novalora.py). Where this adds to v1 it is because v1 was minimal and
 // "DEVICE-PENDING": v1 never read SNR, never set the LF/HF frequency-mode bit, and
 // hard-coded ModemConfig for SF7/BW125 only. This computes the modem config from
 // arguments and sets LowDataRateOptimize where the datasheet requires it.
@@ -189,7 +189,7 @@ static void sx_format_rx(char *out, unsigned cap, const uint8_t *data, int n,
 #include "hardware/gpio.h"
 
 // --- pins (see cc1101.cpp for why firmware resolves them this way) ------------
-// Pico 2 W profile defaults, which MUST track novaboard.cpp's kPico2W: SCK 18,
+// Pico 2 W profile defaults, which MUST track phylaxboard.cpp's kPico2W: SCK 18,
 // MOSI 19, MISO 16 (SPI0), SX_CS 21, SX_RST 12.
 static int sx_pin(const char *key, int dflt) {
     int32_t v = reg_get_int(key, -2);

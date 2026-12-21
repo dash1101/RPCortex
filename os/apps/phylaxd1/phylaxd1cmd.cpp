@@ -1,12 +1,12 @@
 // Desc: The rest of the `d1` command surface — everything that is not pins or the screen.
-// File: novad1cmd.cpp
+// File: phylaxd1cmd.cpp
 //
-// Split out of novad1.cpp because the command surface is twenty-odd verbs and
+// Split out of phylaxd1.cpp because the command surface is twenty-odd verbs and
 // the entry point should stay readable. Everything here is reachable from
 // cmd_extra() and nothing else calls into it.
-#include "novad1cmd.h"
+#include "phylaxd1cmd.h"
 #include "novacore.h"
-#include "novaboard.h"
+#include "phylaxboard.h"
 #include "novagui.h"
 #include "novagui_apps.h"     // the staged-update flow selfupdate shares with the screen
 #include "novaapps.h"
@@ -23,7 +23,7 @@ namespace cmd {
 
 // --- setup -----------------------------------------------------------------------
 //
-// One command that turns a board with the OS on it into a Nova D1: make the
+// One command that turns a board with the OS on it into a Phylax D1: make the
 // storage, check the pins, and register the screen so it comes up at every boot
 // without anyone typing anything.
 
@@ -37,11 +37,11 @@ static const SeedPayload kSeedPayloads[] = {
       "REM The simplest payload: type a line and press Enter. Aim the host at a\n"
       "REM text field, then:  badusb hello.txt\n"
       "DELAY 500\n"
-      "STRING Hello from a Nova D1!\n"
+      "STRING Hello from a Phylax D1!\n"
       "ENTER\n" },
     { "flipper-demo.txt",
       "REM_BLOCK\n"
-      "  A tour of the Flipper DuckyScript extensions the Nova D1 understands.\n"
+      "  A tour of the Flipper DuckyScript extensions the Phylax D1 understands.\n"
       "  Harmless -- it only types into a text field. Aim the host at an editor.\n"
       "END_REM\n"
       "DEFAULTDELAY 300\n"
@@ -52,7 +52,7 @@ static const SeedPayload kSeedPayloads[] = {
       "RELEASE\n"
       "ENTER\n"
       "REM ALTSTRING types by Alt+numpad code, independent of the host layout:\n"
-      "ALTSTRING Nova\n"
+      "ALTSTRING Phylax\n"
       "ENTER\n"
       "REM REPEAT runs the previous line again:\n"
       "STRING dot\n"
@@ -81,7 +81,7 @@ static void seed_badusb_examples(void) {
 }
 
 int setup(void) {
-    fw_printf("Nova D1 setup\n\n");
+    fw_printf("Phylax D1 setup\n\n");
 
     nova::paths_init();
     fw_printf("  storage    %s\n", fw_file_exists(NOVA_ROOT) ? NOVA_ROOT : "COULD NOT CREATE");
@@ -89,7 +89,7 @@ int setup(void) {
 
     unsigned bad = board::check(nullptr, 0);   // the count only; `pins check` has the text
     if (bad) {
-        fw_printf("  pins       %u problem%s — run `novad1 pins check`\n", bad, bad == 1 ? "" : "s");
+        fw_printf("  pins       %u problem%s — run `phylaxd1 pins check`\n", bad, bad == 1 ? "" : "s");
     } else {
         fw_printf("  pins       %s, valid\n", board::board_id());
     }
@@ -103,12 +103,12 @@ int setup(void) {
     // list reads as a shorter list and leaves the rest behind.
     static char out[512];
 
-    // A board first set up by an OLDER Nova D1 has the screen as a legacy STARTUP
-    // entry — `startup add novad1 gui --bg` — rather than a service. That ran the
+    // A board first set up by an OLDER Phylax D1 has the screen as a legacy STARTUP
+    // entry — `startup add phylaxd1 gui --bg` — rather than a service. That ran the
     // screen fine, but `pkg install` stands a running SERVICE aside for an upgrade
     // and a startup entry is not one: the install found the package busy, could
     // not name why, and refused, with nothing to say that a migration was needed.
-    // So setup moves it. Every novad1 startup entry comes out here and the service
+    // So setup moves it. Every phylaxd1 startup entry comes out here and the service
     // goes in below, which is the whole migration. Idempotent — a board already on
     // a service has nothing in the startup list to find, so a second run migrates
     // nothing rather than doubling anything up.
@@ -121,7 +121,7 @@ int setup(void) {
         out[0] = 0;
         fw_shell_run("startup list", out, sizeof(out));
         if (!out[0]) break;                              // could not read it; leave it be
-        int found = nova::listing_index_of(out, "novad1");
+        int found = nova::own_listing_index(out);
         if (found < 0) break;
         char cmd[32];
         snprintf(cmd, sizeof(cmd), "sudo startup remove %d", found);
@@ -134,7 +134,7 @@ int setup(void) {
     // EVERY existing entry goes first, then exactly one is added.
     //
     // Without this, running setup twice registered the screen twice, and two
-    // service entries both ran `novad1 gui --bg` at the next boot. That is not a
+    // service entries both ran `phylaxd1 gui --bg` at the next boot. That is not a
     // cosmetic duplicate: the second runner reset the screen stack under the
     // first and the device jumped to address zero. Adding a service is cheap;
     // adding a second copy of this one is a crash.
@@ -166,7 +166,7 @@ int setup(void) {
 
         // The first entry whose command is this package's — somebody else's
         // services are not setup's business.
-        int found = nova::listing_index_of(out, "novad1");
+        int found = nova::own_listing_index(out);
         if (found < 0) break;
 
         char cmd[32];
@@ -178,9 +178,9 @@ int setup(void) {
                            removed, removed == 1 ? "y" : "ies");
 
     // `service add <command>` — the whole rest of the line IS the command, with
-    // no name in front of it. Passing one made the service "novad1 novad1 gui
+    // no name in front of it. Passing one made the service "phylaxd1 phylaxd1 gui
     // --bg", which is not a command and failed at every boot saying so.
-    int rc = fw_shell_run("sudo service add novad1 gui --bg", out, sizeof(out));
+    int rc = fw_shell_run("sudo service add phylaxd1 gui --bg", out, sizeof(out));
     if (rc == 0) {
         fw_printf("  service    registered — the screen starts at every boot\n");
     } else {
@@ -189,10 +189,10 @@ int setup(void) {
         // Adding a service needs sudo, and a package's line cannot ask for the
         // password. That is the usual reason and it is not obvious from the
         // message.
-        fw_printf("             (adding a service needs sudo: run `sudo novad1 setup`)\n");
+        fw_printf("             (adding a service needs sudo: run `sudo phylaxd1 setup`)\n");
     }
 
-    fw_printf("\nReboot, or `novad1 gui` to start it now.\n");
+    fw_printf("\nReboot, or `phylaxd1 gui` to start it now.\n");
     log::write("setup ran");
     return bad ? 1 : 0;
 }
@@ -267,11 +267,11 @@ int selftest(void) {
 
 int tap(int argc, char **argv) {
     if (!gui::running()) {
-        fw_printf("The screen is not running. `novad1 gui --bg` first.\n");
+        fw_printf("The screen is not running. `phylaxd1 gui --bg` first.\n");
         return 1;
     }
     if (argc < 3) {
-        fw_printf("novad1 tap cw | ccw | sel | hold | back | home | homehold [n]\n");
+        fw_printf("phylaxd1 tap cw | ccw | sel | hold | back | home | homehold [n]\n");
         fw_printf("  Injects the gesture the encoder would have made.\n");
         return 1;
     }
@@ -334,7 +334,7 @@ int tap(int argc, char **argv) {
 
 int shot(void) {
     if (!gui::running()) {
-        fw_printf("The screen is not running. `novad1 gui --bg` first.\n");
+        fw_printf("The screen is not running. `phylaxd1 gui --bg` first.\n");
         return 1;
     }
     Canvas &c = gui::canvas();
@@ -375,7 +375,7 @@ int screen_start(bool bg) {
         // sitting at it.
         if (bg) return 0;
         fw_printf("The screen is already running.\n");
-        fw_printf("  novad1 service restart   to start it again with new settings\n");
+        fw_printf("  phylaxd1 service restart   to start it again with new settings\n");
         return 1;
     }
 
@@ -385,7 +385,7 @@ int screen_start(bool bg) {
         // the two pins it is looking at are the useful part of the message.
         fw_printf("No panel answered on I2C (SDA %d, SCL %d).\n",
                   board::pin(board::PIN_SDA), board::pin(board::PIN_SCL));
-        fw_printf("Check the wiring, then `novad1 scan`. `i2cscan` lists what is there.\n");
+        fw_printf("Check the wiring, then `phylaxd1 scan`. `i2cscan` lists what is there.\n");
         return 1;
     }
     fw_printf("Panel: %s at 0x%02x.\n", display().kind_name(), display().address());
@@ -406,11 +406,11 @@ int service(int argc, char **argv) {
     char out[256];
 
     if (!strcmp(sub, "status")) {
-        fw_printf("Nova D1 screen: %s\n", gui::running() ? "running" : "stopped");
+        fw_printf("Phylax D1 screen: %s\n", gui::running() ? "running" : "stopped");
         fw_shell_run("service list", out, sizeof(out));
         fw_printf("%s", out);
 
-        // A board an older Nova D1 set up still starts the screen from the legacy
+        // A board an older Phylax D1 set up still starts the screen from the legacy
         // startup list, not a service. `pkg install` can stand a service aside for
         // an upgrade but not a startup entry, so an upgrade there refuses without
         // saying why. Say why here — this is where somebody checking on the screen
@@ -418,10 +418,10 @@ int service(int argc, char **argv) {
         char st[256];
         st[0] = 0;
         fw_shell_run("startup list", st, sizeof(st));
-        if (nova::listing_index_of(st, "novad1") >= 0) {
+        if (nova::own_listing_index(st) >= 0) {
             fw_printf("\nThis board still starts the screen from the old startup list.\n");
             fw_printf("An upgrade with `pkg install` will refuse to stand it aside.\n");
-            fw_printf("Run `sudo novad1 setup` to migrate it to a service.\n");
+            fw_printf("Run `sudo phylaxd1 setup` to migrate it to a service.\n");
         }
         return 0;
     }
@@ -448,7 +448,7 @@ int service(int argc, char **argv) {
         }
         return screen_start(true);
     }
-    fw_printf("novad1 service start | stop | restart | status\n");
+    fw_printf("phylaxd1 service start | stop | restart | status\n");
     return 1;
 }
 
@@ -457,7 +457,7 @@ int service(int argc, char **argv) {
 int style(int argc, char **argv) {
     if (argc < 3) {
         fw_printf("Home style: %s\n", nova::reg(NOVA_KEY_PREFIX "HomeStyle", "folders"));
-        fw_printf("  novad1 style folders | gallery | menu\n");
+        fw_printf("  phylaxd1 style folders | gallery | menu\n");
         fw_printf("    folders   apps grouped, one icon per group (default)\n");
         fw_printf("    gallery   every app in one ring of icons\n");
         fw_printf("    menu      a plain list\n");
@@ -534,7 +534,7 @@ static int apps_remove(const char *key) {
     apps_look();
     const napps::NappItem *it = napps::by_key(key);
     if (!it) {
-        fw_printf("No installed app called '%s'. `novad1 apps` lists them.\n", key);
+        fw_printf("No installed app called '%s'. `phylaxd1 apps` lists them.\n", key);
         return 1;
     }
     char path[80];
@@ -591,18 +591,18 @@ int apps(int argc, char **argv) {
                       home_shows(u.key) ? "yes" : "no",
                       u.fault == napps::NAPP_OK ? "installed" : "bad file");
         }
-        fw_printf("\n  novad1 apps show <key> | hide <key> | reset\n");
-        fw_printf("  novad1 apps install <url> | remove <key>\n");
+        fw_printf("\n  phylaxd1 apps show <key> | hide <key> | reset\n");
+        fw_printf("  phylaxd1 apps install <url> | remove <key>\n");
         fw_printf("  or drop a %s file in %s\n", NOVA_APP_EXT, NOVA_APPS_DIR);
         return 0;
     }
 
     if (!strcmp(argv[2], "install")) {
-        if (argc < 4) { fw_printf("novad1 apps install <url>\n"); return 1; }
+        if (argc < 4) { fw_printf("phylaxd1 apps install <url>\n"); return 1; }
         return apps_install(argv[3]);
     }
     if (!strcmp(argv[2], "remove")) {
-        if (argc < 4) { fw_printf("novad1 apps remove <key>\n"); return 1; }
+        if (argc < 4) { fw_printf("phylaxd1 apps remove <key>\n"); return 1; }
         return apps_remove(argv[3]);
     }
 
@@ -612,12 +612,12 @@ int apps(int argc, char **argv) {
         fw_printf("Every app shows again.\n");
         return 0;
     }
-    if (argc < 4) { fw_printf("novad1 apps show|hide <key>\n"); return 1; }
+    if (argc < 4) { fw_printf("phylaxd1 apps show|hide <key>\n"); return 1; }
 
     // Check the key exists before writing it. A typo saved into the list is a
     // setting that does nothing and gives no hint why.
     if (!apps_known(argv[3])) {
-        fw_printf("No app called '%s'. `novad1 apps` lists them.\n", argv[3]);
+        fw_printf("No app called '%s'. `phylaxd1 apps` lists them.\n", argv[3]);
         return 1;
     }
 
@@ -640,13 +640,13 @@ int fav(int argc, char **argv) {
     if (argc < 3 || !strcmp(argv[2], "list")) {
         if (!csv[0]) {
             fw_printf("No favourites. The bar above the folders is empty.\n");
-            fw_printf("  novad1 fav add <key>   — `d1 apps` lists the keys\n");
+            fw_printf("  phylaxd1 fav add <key>   — `d1 apps` lists the keys\n");
             return 0;
         }
         fw_printf("Favourites: %s\n", csv);
         return 0;
     }
-    if (argc < 4) { fw_printf("novad1 fav add|remove <key> | list | clear\n"); return 1; }
+    if (argc < 4) { fw_printf("phylaxd1 fav add|remove <key> | list | clear\n"); return 1; }
 
     if (!strcmp(argv[2], "clear")) {
         nova::reg_set(NOVA_KEY_PREFIX "Favorites", "");
@@ -658,7 +658,7 @@ int fav(int argc, char **argv) {
     const gui::App *a = gui::apps();
     bool known = false;
     for (unsigned i = 0; i < gui::app_count(); i++) if (!strcmp(a[i].key, argv[3])) known = true;
-    if (!known) { fw_printf("No app called '%s'. `novad1 apps` lists them.\n", argv[3]); return 1; }
+    if (!known) { fw_printf("No app called '%s'. `phylaxd1 apps` lists them.\n", argv[3]); return 1; }
 
     bool changed = !strcmp(argv[2], "remove") ? nova::csv_remove(csv, sizeof(csv), argv[3])
                                               : nova::csv_add(csv, sizeof(csv), argv[3]);
@@ -678,7 +678,7 @@ int lock(int argc, char **argv) {
         fw_printf("Lock: %s\n", kind);
         int secs = nova::reg_int(NOVA_KEY_PREFIX "LockSec", 0);
         if (secs) fw_printf("  locks itself after %ds idle\n", secs);
-        fw_printf("  novad1 pin set <6 digits> | clear | auto <seconds>\n");
+        fw_printf("  phylaxd1 pin set <6 digits> | clear | auto <seconds>\n");
         return 0;
     }
 
@@ -692,7 +692,7 @@ int lock(int argc, char **argv) {
     }
 
     if (!strcmp(argv[2], "auto")) {
-        if (argc < 4) { fw_printf("novad1 pin auto <seconds>, or 0 to never\n"); return 1; }
+        if (argc < 4) { fw_printf("phylaxd1 pin auto <seconds>, or 0 to never\n"); return 1; }
         int s = 0;
         for (const char *p = argv[3]; *p; p++) {
             if (*p < '0' || *p > '9') { fw_printf("Not a number: %s\n", argv[3]); return 1; }
@@ -706,7 +706,7 @@ int lock(int argc, char **argv) {
     }
 
     if (!strcmp(argv[2], "set")) {
-        if (argc < 4) { fw_printf("novad1 pin set <6 digits>\n"); return 1; }
+        if (argc < 4) { fw_printf("phylaxd1 pin set <6 digits>\n"); return 1; }
         const char *pin = argv[3];
         unsigned n = (unsigned)strlen(pin);
         if (n != 6) { fw_printf("A PIN is six digits; that is %u.\n", n); return 1; }
@@ -722,7 +722,7 @@ int lock(int argc, char **argv) {
         log::write("screen lock set");
         return 0;
     }
-    fw_printf("novad1 pin set <6 digits> | clear | auto <seconds>\n");
+    fw_printf("phylaxd1 pin set <6 digits> | clear | auto <seconds>\n");
     return 1;
 }
 
@@ -759,7 +759,7 @@ int incognito(int argc, char **argv) {
         if (rc == 0) log::write("incognito off");
         return rc;
     }
-    fw_printf("novad1 incognito on | off | status\n");
+    fw_printf("phylaxd1 incognito on | off | status\n");
     return 1;
 }
 
@@ -837,7 +837,7 @@ int wifiprobe(void) {
     fw_printf("phone passively as it walks past. None of those are backlog items.\n\n");
     fw_printf("What DOES work:\n");
     fw_printf("  wifi scan        access points — BSSID, SSID, channel, signal\n");
-    fw_printf("  novad1 wardrive      the same, logged to a WiGLE CSV with a position\n");
+    fw_printf("  phylaxd1 wardrive      the same, logged to a WiGLE CSV with a position\n");
     fw_printf("  Bluetooth        nearly everything advertises, and the payload\n");
     fw_printf("                   says what a device is rather than that it exists\n\n");
     fw_printf("Capture belongs to a device with a radio that supports it.\n");
@@ -849,7 +849,7 @@ int wifiprobe(void) {
 // The shell-side twin of the Updates screen, and it takes the same two routes
 // for the same reason: a package cannot install itself.
 //
-// The old version of this command ran `pkg install novad1` unconditionally. With
+// The old version of this command ran `pkg install phylaxd1` unconditionally. With
 // the screen up that is refused — apps_busy_pid finds the GUI holding the image
 // — and refused AFTER the whole download has been paid for, which reads as a
 // broken repo rather than as a thing that was never going to work. It only ever
@@ -862,7 +862,7 @@ int wifiprobe(void) {
 
 int selfupdate(void) {
     char out[512];
-    fw_printf("Nova D1 update\n\n");
+    fw_printf("Phylax D1 update\n\n");
 
     // Straight through the package manager rather than a downloader of its own.
     // It verifies a SHA-256 against the index and validates the package by
@@ -875,7 +875,7 @@ int selfupdate(void) {
     fw_printf("%s", out);
 
     if (!nova::gui::started()) {
-        int rc = fw_shell_run("sudo pkg install novad1", out, sizeof(out));
+        int rc = fw_shell_run("sudo pkg install phylaxd1", out, sizeof(out));
         fw_printf("%s", out);
         if (rc == 0) fw_printf("\nStart the screen when you are ready: `d1 service start`.\n");
         return rc;
@@ -894,9 +894,9 @@ int selfupdate(void) {
         fw_printf("The next start has to come up as this admin with no login prompt,\n");
         fw_printf("or the staged install never runs. `autonomy status` says:\n\n%s\n", sts);
         fw_printf("Either stop the screen and install from here:\n");
-        fw_printf("  novad1 service stop\n");
-        fw_printf("  sudo pkg install novad1\n");
-        fw_printf("  novad1 service start\n\n");
+        fw_printf("  phylaxd1 service stop\n");
+        fw_printf("  sudo pkg install phylaxd1\n");
+        fw_printf("  phylaxd1 service start\n\n");
         fw_printf("or set this account as the autonomous one with `autonomy on`.\n");
         return 1;
     }
@@ -913,7 +913,7 @@ int selfupdate(void) {
     out[0] = 0;
     int rc = fw_shell_run(nova::screens::update_stage_line(), out, sizeof(out));
     if (out[0]) fw_printf("%s", out);
-    if (rc != 0) fw_printf("Run it as `sudo novad1 selfupdate`, or `sudo -v` first.\n");
+    if (rc != 0) fw_printf("Run it as `sudo phylaxd1 selfupdate`, or `sudo -v` first.\n");
     return rc;
 }
 

@@ -249,7 +249,7 @@ bool sd_init(SdCard *c, const SdXfer *x) {
         if (a & 0x80) break;                   // stopped answering entirely
         // §7.2.1: while repeating ACMD41 the host shall issue no other command
         // except CMD0. So this loop does nothing else — but it does LET THE BUS
-        // GO while it waits. The Nova D1 profile puts two radios on the same
+        // GO while it waits. The Phylax D1 profile puts two radios on the same
         // SPI0 as the card, and holding CS low across a second of yielding
         // would turn one card's initialisation into a second in which nothing
         // else on the bus can be spoken to. Deasserting between commands is

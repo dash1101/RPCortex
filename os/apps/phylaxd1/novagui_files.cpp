@@ -110,7 +110,7 @@ static void tail_fit(Canvas &c, int right, int y, const char *s) {
 
 // --- the file viewer ----------------------------------------------------------
 //
-// A WINDOW over the file rather than a copy of it. The Nova D1's log can be
+// A WINDOW over the file rather than a copy of it. The Phylax D1's log can be
 // larger than the whole package arena, so the viewer reads the few hundred bytes
 // it is about to draw with fw_file_read_at and forgets them again. The
 // MicroPython original read the first kilobyte and stopped there; being able to
@@ -846,7 +846,7 @@ private:
 
 // --- Logs -------------------------------------------------------------------------
 //
-// The Nova D1's own event log, newest first. The MicroPython version handed
+// The Phylax D1's own event log, newest first. The MicroPython version handed
 // novalog.tail(40) to a generic text screen, which meant forty lines in RAM at
 // once; this reads the entries that are on the panel and no others.
 

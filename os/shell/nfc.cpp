@@ -65,7 +65,7 @@ extern "C" int fw_i2c_init(unsigned bus, unsigned sda, unsigned scl, unsigned ba
 
 // --- the bus ------------------------------------------------------------------
 //
-// THE PANEL SHARES THIS BUS. On the Nova D1 the display, the RTC and the reader
+// THE PANEL SHARES THIS BUS. On the Phylax D1 the display, the RTC and the reader
 // are all on I2C0, and display.cpp runs it at 1 MHz — deliberately, because a
 // full frame at 400 kHz costs 23 ms and caps the device at 43 frames a second.
 //
@@ -354,7 +354,7 @@ static ReadResult poll_tag(const NfcBus &b, unsigned ms, NfcTarget *out) {
 
 // --- the command ---------------------------------------------------------------
 
-// Where the reader is. Explicit pins win; failing that, the Nova D1's own pin
+// Where the reader is. Explicit pins win; failing that, the Phylax D1's own pin
 // map in the registry, which is the only place on the device that knows.
 //
 // There is no built-in default and there should not be: guessing a pin pair

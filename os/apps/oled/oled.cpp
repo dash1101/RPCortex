@@ -18,7 +18,7 @@
 // nothing that names them. The default is the SSD1309; `oled test` shows a pattern
 // on each in turn, which is the honest way to find out.
 //
-// DEVICE-UNCONFIRMED: the bytes are host-tested against Nova D1's driver, which is
+// DEVICE-UNCONFIRMED: the bytes are host-tested against Phylax D1's driver, which is
 // proven on glass (oled_test); this package has not yet lit a panel itself.
 #include "rpc_app.h"
 #include "oledpanel.h"
@@ -71,7 +71,7 @@ static void settings(int *kind, int *sda, int *scl) {
     }
 }
 
-// Is Nova D1's GUI running? It drives the same panel with its own copy of this code;
+// Is Phylax D1's GUI running? It drives the same panel with its own copy of this code;
 // two drivers on one bus write over each other.
 static bool d1_running(void) {
     FwTaskInfo t[24];
@@ -145,7 +145,7 @@ static int driver_task(void *) {
 
 static int start(int kind, int sda, int scl, bool quiet) {
     if (g_running) { fw_printf("oled is running already: 'oled stop' first.\n"); return 1; }
-    if (d1_running()) { fw_printf("Nova D1's GUI is driving the panel; close it first.\n"); return 1; }
+    if (d1_running()) { fw_printf("Phylax D1's GUI is driving the panel; close it first.\n"); return 1; }
     g.sda = sda; g.scl = scl;
     const char *err = bring_up(kind);
     if (err) { fw_printf("oled: %s.\n", err); return 1; }
@@ -243,7 +243,7 @@ static int oled_cmd(int argc, char **argv) {
     }
     if (s_eq(sub, "test")) {
         if (g_running) { fw_printf("oled is running: 'oled stop' first, so the test has the panel.\n"); return 1; }
-        if (d1_running()) { fw_printf("Nova D1's GUI is driving the panel; close it first.\n"); return 1; }
+        if (d1_running()) { fw_printf("Phylax D1's GUI is driving the panel; close it first.\n"); return 1; }
         g.sda = sda; g.scl = scl;
         const int order[3] = { oledp::KIND_SSD1309, oledp::KIND_SH1106, oledp::KIND_SSD1306 };
         for (int i = 0; i < 3; i++) {

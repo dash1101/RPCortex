@@ -1,5 +1,5 @@
 // Desc: One source of truth for pins and buses. Board profiles, and where a pin came from.
-// File: novaboard.h
+// File: phylaxboard.h
 //
 // The other leaf. Six drivers used to carry their own defaults; every one of
 // them asks here instead, so adding a board is a data change and the drivers do

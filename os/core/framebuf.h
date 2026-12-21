@@ -1,6 +1,6 @@
 // A 1-bit framebuffer, and the drawing on top of it.
 //
-// The Nova D1 GUI is built on MicroPython's `framebuf`, which this OS has no
+// The Phylax D1 GUI is built on MicroPython's `framebuf`, which this OS has no
 // equivalent of — the TUI layer is text on a terminal, not pixels on a panel.
 // So this is the one piece of the port that is genuinely new code rather than a
 // door onto something already here.

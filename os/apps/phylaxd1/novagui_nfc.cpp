@@ -22,7 +22,7 @@
 #include "novacore.h"
 #include "novanfc.h"
 #include "novanfcdump.h"
-#include "novaboard.h"
+#include "phylaxboard.h"
 
 #include "rpc_app.h"
 #include <stdio.h>
@@ -57,7 +57,7 @@ enum { NFC_READ, NFC_DUMP };
 
 // The dump buffer is big (a 4K card is 4 KB of memory plus its masks) and used only while a dump is
 // running, so it is taken from the heap for the length of one dump rather than carried as resident
-// bss that every Nova D1 pays for whether or not it reads a card.
+// bss that every Phylax D1 pays for whether or not it reads a card.
 
 #define NFC_READ_MS 5000
 
@@ -142,7 +142,7 @@ static bool save_dump(const nfcdump::Dump &d, char *saved, unsigned cap) {
     return codes::file_sink_done() && ok;
 }
 
-// The dump being read, static: Nova D1 has no heap (novad1.cpp says why). One
+// The dump being read, static: Phylax D1 has no heap (phylaxd1.cpp says why). One
 // worker at a time: start() refuses while g_nfc_live is set, and only the screen
 // task calls start().
 static nfcdump::Dump g_dump;

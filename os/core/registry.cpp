@@ -117,7 +117,7 @@ bool reg_set(const char *key, const char *value) {
         // REFUSED rather than written device-wide.
         //
         // Falling back to the device table here would mean a background service
-        // that runs before anyone logs in — the Nova D1's screen does exactly
+        // that runs before anyone logs in — the Phylax D1's screen does exactly
         // that — silently setting the default every later account inherits. A
         // preference quietly becoming device policy is the failure this whole
         // split exists to avoid, so it is better to lose the write and let the

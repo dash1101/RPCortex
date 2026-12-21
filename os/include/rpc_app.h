@@ -461,7 +461,7 @@ uint32_t fw_file_size(const char *path);
 //
 // Added at 1.6, because the first three packages that needed it (gpio, i2cscan,
 // dht) found there was nothing here at all — and neither is there a way to
-// build the Nova D1 suite without it.
+// build the Phylax D1 suite without it.
 //
 // Deliberately thin. These are the SDK's own operations with the pin validated
 // and the board's limits applied, not a device framework: a package that wants
@@ -698,7 +698,7 @@ int fw_uart_deinit(unsigned bus);
 // --- system -----------------------------------------------------------------
 //
 // Added at 1.10. Every one of these was already in the OS and simply had no
-// door: the Nova D1 audit found urandom, hashlib, unique_id, reset and the
+// door: the Phylax D1 audit found urandom, hashlib, unique_id, reset and the
 // clock all used and none of them reachable.
 
 // Hardware random. Not a PRNG — this is the ring-oscillator entropy source the
@@ -744,7 +744,7 @@ int fw_time_set(const struct FwTime *in);
 // --- network ----------------------------------------------------------------
 //
 // Added at 1.9, and it was the largest gap by a wide margin. Measured against
-// the v1 Nova D1 sources, `network` appears 78 times — more than every hardware
+// the v1 Phylax D1 sources, `network` appears 78 times — more than every hardware
 // call in it put together — and the ABI had nothing at all.
 //
 // None of this is new capability. The OS already joins networks, resolves
@@ -1009,7 +1009,7 @@ int fw_storage_io(FwStorageIo *out, int max);
 // --- TCP (API 1.14) ---------------------------------------------------------
 //
 // The five calls a server is built from. httpd is a package because of these,
-// and a LAN scanner or the Nova D1's networking wants the same five.
+// and a LAN scanner or the Phylax D1's networking wants the same five.
 //
 // A handle is a small opaque integer, never a pointer: the firmware looks it up
 // in a table it owns, so the worst a bad one can do is return -1. It carries a

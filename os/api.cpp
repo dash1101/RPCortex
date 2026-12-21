@@ -463,7 +463,7 @@ extern "C" int fw_file_rename(const char *from, const char *to) {
 // --- the registry (API 1.19) ------------------------------------------------
 //
 // A package's configuration, in the same store the OS keeps its own in, so
-// `reg` shows it and a factory reset clears it. Nova D1 alone carries about
+// `reg` shows it and a factory reset clears it. Phylax D1 alone carries about
 // sixty keys — pins, radio settings, the home layout, lock state — and until
 // now the only route was fw_shell_run("reg get ..."), which means a package
 // parses text to read its own settings and inherits whatever privileges the
@@ -524,7 +524,7 @@ extern "C" void fw_reg_save(void) {
 // A package is one binary for every board, so it cannot know this at build time,
 // and the things that differ are exactly the things a package cares about: which
 // GPIO the radio has taken, how many pins exist, whether there is a radio at
-// all. Nova D1 picks its pin map from this.
+// all. Phylax D1 picks its pin map from this.
 //
 // The board's own name, not a guess from the pin count — an RP2350A and an
 // RP2040 both report 30 GPIO and are not interchangeable.
@@ -540,7 +540,7 @@ extern "C" int fw_board(char *out, unsigned cap) {
 
 // How busy the machine is, 0-100, sampled since anything last asked.
 //
-// For a status bar: the Nova D1 wants a number next to the clock, the way a
+// For a status bar: the Phylax D1 wants a number next to the clock, the way a
 // desktop shows one. Per CORE, so two cores each fully busy is 100 rather than
 // 200 — the figure people read is "how much of this machine is in use".
 extern "C" uint32_t fw_cpu_percent(void) { task_alive(); return task_cpu_percent(); }
@@ -558,7 +558,7 @@ extern "C" int fw_net_rssi(void) {
 
 // --- running a shell command ------------------------------------------------
 //
-// The Nova D1 has a shell app: a screen with a prompt on it, where a command is
+// The Phylax D1 has a shell app: a screen with a prompt on it, where a command is
 // typed on hardware buttons and its output drawn on an OLED. That needs the
 // command RUN and its output CAPTURED, not a second terminal — there is one
 // serial console and only one thing can own it.

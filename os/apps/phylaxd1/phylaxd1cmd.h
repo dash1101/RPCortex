@@ -1,5 +1,5 @@
 // Desc: The rest of the `d1` command surface — everything that is not pins or the screen.
-// File: novad1cmd.h
+// File: phylaxd1cmd.h
 #ifndef NOVA_D1CMD_H
 #define NOVA_D1CMD_H
 
@@ -9,8 +9,8 @@ namespace cmd {
 // Bring the screen up. `bg` spawns the loop as its own task and returns;
 // otherwise the loop runs here and this does not return until it stops.
 //
-// The ONE implementation, called both by `novad1 gui` and by `service
-// start`/`restart`. Those two used to reach it with fw_shell_run("novad1 gui
+// The ONE implementation, called both by `phylaxd1 gui` and by `service
+// start`/`restart`. Those two used to reach it with fw_shell_run("phylaxd1 gui
 // --bg"), which reads well and killed the device: a package command runs on the
 // shell's task, and the shell dispatching a second package command onto that
 // same task overwrote the first one's record of how to get back out of the
@@ -40,7 +40,7 @@ int wifiprobe(void);
 // device, which is not reproducible from a command running on the shell task.
 int selftest(void);
 
-// Drive the screen from the shell: `novad1 tap cw`, `sel`, `back`, `home`,
+// Drive the screen from the shell: `phylaxd1 tap cw`, `sel`, `back`, `home`,
 // `hold`, `homehold`. Injects the gesture the encoder would have produced.
 //
 // There is one encoder and no other way in, so a screen that misbehaves can

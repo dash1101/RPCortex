@@ -6,7 +6,7 @@
 #include "novanotify.h"
 #include "novaicons.h"
 #include "novacore.h"
-#include "novaboard.h"
+#include "phylaxboard.h"
 #include "display.h"
 #include "novasplash.h"
 #include "novabootcheck.h"
@@ -73,7 +73,7 @@ static Perf     g_perf;
 // jumped to address zero.
 //
 // It needed two service entries to happen, which a malformed `service add`
-// obligingly produced. But one service plus one hand-typed `novad1 gui` is the
+// obligingly produced. But one service plus one hand-typed `phylaxd1 gui` is the
 // same race, and that is an ordinary thing to do.
 static bool     g_claimed;
 
@@ -339,7 +339,7 @@ void explain_unavailable(const App &a) {
 static void draw_status(Canvas &c, Screen *s) {
     // Left: where you are. The screen's own title, or the device name at home.
     const char *title = s ? s->title() : "";
-    if (!title || !*title) title = nova::reg(NOVA_KEY_PREFIX "Name", "Nova D1");
+    if (!title || !*title) title = nova::reg(NOVA_KEY_PREFIX "Name", "Phylax D1");
 
     // Right: the clock. Laid out from the right edge so a longer title never
     // pushes the time somewhere else.
@@ -818,7 +818,7 @@ static void open_category(void) {
 // which is not visible.
 // The lock's arming rule, in one place. THE LAST TEST IS THE ONE THAT MATTERS:
 // a timeout can be set on a device with no code stored — Lock_Kind keeps its
-// last value after `novad1 pin clear` — and arming on the clock alone would put
+// last value after `phylaxd1 pin clear` — and arming on the clock alone would put
 // up a screen that asks for a PIN nothing will ever accept.
 bool lock_due(uint32_t idle_s) {
     int s = nova::reg_int(NOVA_KEY_PREFIX "LockSec", 0);
@@ -888,7 +888,7 @@ bool begin(void) {
 
     g_canvas.attach(g_fb, 128, 64);
     // What somebody else installed, before the first catalogue is built from
-    // it. Marked dirty first because `novad1 apps` may have scanned before the
+    // it. Marked dirty first because `phylaxd1 apps` may have scanned before the
     // runner started — a catalogue that is up to date is not the same as one
     // that has been built.
     napps::mark_dirty();
@@ -945,7 +945,7 @@ bool begin(void) {
     return panel;
 }
 
-// A headless driver — `novad1 tap` — injects gestures into the same queue the
+// A headless driver — `phylaxd1 tap` — injects gestures into the same queue the
 // encoder feeds. But a gesture that lands on a dimmed or dark panel is spent on
 // waking it — see the level check in drain_input — and never reaches the screen.
 // On the glass that is exactly right: the first press you make picking the device

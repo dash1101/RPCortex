@@ -1,4 +1,4 @@
-// Render the Nova D1 screen on the host, to a page you can look at.
+// Render the Phylax D1 screen on the host, to a page you can look at.
 //
 // This is the replacement for the Pyodide simulator, and it is better in the way
 // that matters: it runs the SAME code the device runs. novacanvas and novaicons
@@ -14,13 +14,13 @@
 //
 // Writes a self-contained page: every icon at the size the home screen draws it,
 // and a set of composed screens. No network, no dependencies.
-#include "../apps/novad1/novacanvas.cpp"
-#include "../apps/novad1/novaicons.cpp"
+#include "../apps/phylaxd1/novacanvas.cpp"
+#include "../apps/phylaxd1/novaicons.cpp"
 // The layout tokens and the shared widgets, so the frames below are POSITIONED
 // by the same numbers the device uses instead of by a second set that agreed
 // with them on the day it was written. novaui has no fw_* call in it either,
 // which is what makes that possible.
-#include "../apps/novad1/novaui.cpp"
+#include "../apps/phylaxd1/novaui.cpp"
 
 #include <stdio.h>
 #include <string.h>
@@ -140,7 +140,7 @@ static void render_home(void) {
     for (int phase = 0; phase < 3; phase++) {
         fresh();
         ring(folders, 5, 2, 256 - phase * 128, 1);     // slide 256, 128, 0
-        status_bar("Nova D1", false, -1, 0);
+        status_bar("Phylax D1", false, -1, 0);
         char nm[24];
         snprintf(nm, sizeof(nm), "home ring %d of 3", phase + 1);
         capture(nm);
@@ -151,7 +151,7 @@ static void render_home(void) {
     for (int sel = 0; sel < 3; sel++) {
         fresh();
         ring(apps, 10, sel * 4 + 1, 0, 1);
-        status_bar("Nova D1", false, -1, 0);
+        status_bar("Phylax D1", false, -1, 0);
         char nm[32];
         snprintf(nm, sizeof(nm), "home gallery %d of 3", sel + 1);
         capture(nm);
@@ -202,7 +202,7 @@ static void render_status(void) {
     for (unsigned i = 0; i < sizeof(kStates) / sizeof(kStates[0]); i++) {
         const S &s = kStates[i];
         fresh(128, 16);
-        status_bar("Nova D1", s.usb, s.batt, s.bars);
+        status_bar("Phylax D1", s.usb, s.batt, s.bars);
         capture(s.name);
     }
 }
@@ -216,14 +216,14 @@ static void render_boot(void) {
     capture("boot: ring");
 
     fresh();
-    int full = C.text_width("Nova D1", 2, false);
+    int full = C.text_width("Phylax D1", 2, false);
     int x0 = cx - full / 2;
-    C.text(x0, cy - 13, "Nova D1", 1, 2, false);
+    C.text(x0, cy - 13, "Phylax D1", 1, 2, false);
     C.fill_rect(x0 + full * 2 / 3, cy - 15, full / 3 + 2, 19, 0);
     capture("boot: name wiping in");
 
     fresh();
-    C.text(x0, cy - 13, "Nova D1", 1, 2, false);
+    C.text(x0, cy - 13, "Phylax D1", 1, 2, false);
     C.text_centred(cy + 7, "RPCortex", 1);
     C.hline(cx - 22, cy + 7 + nova::FONT_H + 2, 44, 1);
     capture("boot: signed");
@@ -288,7 +288,7 @@ int main(int argc, char **argv) {
     render_menu();
     render_icons();
 
-    printf("<!doctype html><meta charset=utf-8><title>Nova D1 &mdash; rendered</title>\n");
+    printf("<!doctype html><meta charset=utf-8><title>Phylax D1 &mdash; rendered</title>\n");
     printf("<style>"
            "body{background:#111;color:#ccc;font:13px/1.5 system-ui,sans-serif;margin:24px}"
            "h1{font-size:16px;font-weight:600;color:#eee}"
@@ -299,7 +299,7 @@ int main(int argc, char **argv) {
            "border-radius:3px;display:block}"
            "span{display:block;margin-top:4px;font-size:11px;color:#888}"
            "</style>\n");
-    printf("<h1>Nova D1 &mdash; rendered from the device's own drawing code</h1>\n");
+    printf("<h1>Phylax D1 &mdash; rendered from the device's own drawing code</h1>\n");
     printf("<p>Every pixel here came from novacanvas and novaicons, the same "
            "source the panel runs. Nothing is redrawn or approximated, so an "
            "icon that looks wrong here looks wrong on the device.</p>\n");

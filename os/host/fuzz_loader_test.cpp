@@ -348,7 +348,7 @@ static LoadResult install_slot(const Bytes &img, bool also_load) {
     AppSource src{&s, src_read, (uint32_t)img.size()};
     loader_set_veneer_mode(LOADER_VENEER_SVC);
     // The size of a real slot (RPC_PKG_SLOT_BYTES). It was 160 KB, which was bigger than
-    // Nova D1 and stopped being once the package passed it: every install then failed
+    // Phylax D1 and stopped being once the package passed it: every install then failed
     // with a read error, which the boundary cases below do not count as a refusal.
     SlotBuf sb{nullptr, 256 * 1024};
     sb.buf = (uint8_t *)guarded_alloc(sb.cap);
@@ -540,7 +540,7 @@ int main(void) {
         ck(g_live.empty(), "an unmodified seed leaks", (uint32_t)i);
     }
 
-    Bytes novad1 = read_file(dir + "/novad1.app");
+    Bytes novad1 = read_file(dir + "/phylaxd1.app");
     boundary_cases(seeds, novad1);
     printf("  fuzz loader      boundary cases\n");
 

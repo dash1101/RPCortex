@@ -1,7 +1,7 @@
-// The Nova D1 runner, on the host, with the hardware faked.
+// The Phylax D1 runner, on the host, with the hardware faked.
 //
 // This exists because of a crash that reached a desk: two service entries both
-// ran `novad1 gui --bg`, the second called begin() while the first was drawing,
+// ran `phylaxd1 gui --bg`, the second called begin() while the first was drawing,
 // and begin() reset the screen stack under it. Two tasks then owned one static
 // pool, a slot's vtable pointer was read half-written, and the device jumped to
 // address zero. It took the board down twice before the cause was found.
@@ -25,47 +25,47 @@
 #include "fakefw_d1.inc"
 
 // The real thing, all of it.
-#include "../apps/novad1/novacore.cpp"
-#include "../apps/novad1/novacanvas.cpp"
-#include "../apps/novad1/novaicons.cpp"
-#include "../apps/novad1/novaboard.cpp"
-#include "../apps/novad1/novamodtab.cpp"
-#include "../apps/novad1/novalog.cpp"
-#include "../apps/novad1/novanotify.cpp"
-#include "../apps/novad1/novapower.cpp"
-#include "../apps/novad1/display.cpp"
-#include "../apps/novad1/novainput.cpp"
-#include "../apps/novad1/novaui.cpp"
-#include "../apps/novad1/novaapps.cpp"
-#include "../apps/novad1/novabootcheck.cpp"
-#include "../apps/novad1/novagui_tools.cpp"
-#include "../apps/novad1/novagui_system.cpp"
-#include "../apps/novad1/novakeys.cpp"
-#include "../apps/novad1/novagui_wifi.cpp"
-#include "../apps/novad1/novagui_files.cpp"
-#include "../apps/novad1/novagui_settings.cpp"
-#include "../apps/novad1/novagui_ops.cpp"
-#include "../apps/novad1/novagui_apps.cpp"
-#include "../apps/novad1/novagui_ble.cpp"
-#include "../apps/novad1/novagui_media.cpp"
-#include "../apps/novad1/novagui_contact.cpp"
-#include "../apps/novad1/novagui_nfc.cpp"
-#include "../apps/novad1/novasub.cpp"
-#include "../apps/novad1/novair.cpp"
-#include "../apps/novad1/novanfc.cpp"
-#include "../apps/novad1/novanfcdump.cpp"
-#include "../apps/novad1/novaoui.cpp"
-#include "../apps/novad1/novatotp.cpp"
-#include "../apps/novad1/novagps.cpp"
-#include "../apps/novad1/novawigle.cpp"
-#include "../apps/novad1/novagui_codes.cpp"
-#include "../apps/novad1/novagui_extras.cpp"
-#include "../apps/novad1/novagui_radios.cpp"
-#include "../apps/novad1/novagui_sensors.cpp"
-#include "../apps/novad1/novagui_usb.cpp"
-#include "../apps/novad1/novagui_tasks.cpp"
-#include "../apps/novad1/novagui.cpp"
-#include "../apps/novad1/novad1cmd.cpp"
+#include "../apps/phylaxd1/novacore.cpp"
+#include "../apps/phylaxd1/novacanvas.cpp"
+#include "../apps/phylaxd1/novaicons.cpp"
+#include "../apps/phylaxd1/phylaxboard.cpp"
+#include "../apps/phylaxd1/novamodtab.cpp"
+#include "../apps/phylaxd1/novalog.cpp"
+#include "../apps/phylaxd1/novanotify.cpp"
+#include "../apps/phylaxd1/novapower.cpp"
+#include "../apps/phylaxd1/display.cpp"
+#include "../apps/phylaxd1/novainput.cpp"
+#include "../apps/phylaxd1/novaui.cpp"
+#include "../apps/phylaxd1/novaapps.cpp"
+#include "../apps/phylaxd1/novabootcheck.cpp"
+#include "../apps/phylaxd1/novagui_tools.cpp"
+#include "../apps/phylaxd1/novagui_system.cpp"
+#include "../apps/phylaxd1/novakeys.cpp"
+#include "../apps/phylaxd1/novagui_wifi.cpp"
+#include "../apps/phylaxd1/novagui_files.cpp"
+#include "../apps/phylaxd1/novagui_settings.cpp"
+#include "../apps/phylaxd1/novagui_ops.cpp"
+#include "../apps/phylaxd1/novagui_apps.cpp"
+#include "../apps/phylaxd1/novagui_ble.cpp"
+#include "../apps/phylaxd1/novagui_media.cpp"
+#include "../apps/phylaxd1/novagui_contact.cpp"
+#include "../apps/phylaxd1/novagui_nfc.cpp"
+#include "../apps/phylaxd1/novasub.cpp"
+#include "../apps/phylaxd1/novair.cpp"
+#include "../apps/phylaxd1/novanfc.cpp"
+#include "../apps/phylaxd1/novanfcdump.cpp"
+#include "../apps/phylaxd1/novaoui.cpp"
+#include "../apps/phylaxd1/novatotp.cpp"
+#include "../apps/phylaxd1/novagps.cpp"
+#include "../apps/phylaxd1/novawigle.cpp"
+#include "../apps/phylaxd1/novagui_codes.cpp"
+#include "../apps/phylaxd1/novagui_extras.cpp"
+#include "../apps/phylaxd1/novagui_radios.cpp"
+#include "../apps/phylaxd1/novagui_sensors.cpp"
+#include "../apps/phylaxd1/novagui_usb.cpp"
+#include "../apps/phylaxd1/novagui_tasks.cpp"
+#include "../apps/phylaxd1/novagui.cpp"
+#include "../apps/phylaxd1/phylaxd1cmd.cpp"
 
 static int checks, failures;
 static void ok(bool c, const char *what) {
@@ -1054,15 +1054,15 @@ static void test_update_script(void) {
     using namespace nova::screens;
     g_write_path[0] = g_write_body[0] = 0;
     ok(update_write_script(), "the script is written");
-    ok(!strcmp(g_write_path, "/etc/novad1-update.rps"),
+    ok(!strcmp(g_write_path, "/etc/phylaxd1-update.rps"),
        "under /nova, which boot does not sweep the way it sweeps /tmp");
-    ok(strstr(g_write_body, "\npkg install novad1\n") != nullptr,
+    ok(strstr(g_write_body, "\npkg install phylaxd1\n") != nullptr,
        "the install is a line of its own");
     ok(strstr(g_write_body, "\nreboot\n") != nullptr,
        "and so is the reboot");
     // safeboot's staged command goes through shell_run_line_now, which is
     // run_segment: pipes and redirection, but no connectors. `pkg install
-    // novad1 && reboot` would ask pkg for three packages, two of them named
+    // phylaxd1 && reboot` would ask pkg for three packages, two of them named
     // "&&" and "reboot".
     ok(strstr(g_write_body, "&&") == nullptr,
        "never as a chain, which the staged command cannot split");
@@ -1071,10 +1071,10 @@ static void test_update_script(void) {
     //
     // The LINES, not the words. An earlier version of this matched "reboot"
     // anywhere and passed until the script's own comment said the word.
-    ok(strstr(g_write_body, "\npkg install novad1\n") <
+    ok(strstr(g_write_body, "\npkg install phylaxd1\n") <
        strstr(g_write_body, "\nreboot\n"),
        "install first, reboot after, unconditionally");
-    ok(!strcmp(update_stage_line(), "sudo safeboot script /etc/novad1-update.rps"),
+    ok(!strcmp(update_stage_line(), "sudo safeboot script /etc/phylaxd1-update.rps"),
        "and safeboot is what stages it, with sudo (the staged script runs with it)");
 
     g_write_fails = 1;
@@ -1128,7 +1128,7 @@ static void test_update_screen(void) {
     // --- the repo moves ahead.
     shell_says("pkg search",
                "  bench      1.0   RPCMark, the same workload as the MicroPython build\n"
-               "  novad1     1.4.0 Nova D1 - the handheld multi-tool\n");
+               "  phylaxd1     1.4.0 Phylax D1 - the handheld multi-tool\n");
     upd_send(s, EV_SELECT_HOLD);                    // look again
     for (int i = 0; i < 24; i++) s->tick(33);
 
@@ -1166,7 +1166,7 @@ static void test_update_screen(void) {
 
     // --- the restart is asked for only after the goodbye has been readable.
     for (int i = 0; i < 40; i++) s->tick(33);
-    ok(!strcmp(g_last_shell, "sudo safeboot script /etc/novad1-update.rps"),
+    ok(!strcmp(g_last_shell, "sudo safeboot script /etc/phylaxd1-update.rps"),
        "then safeboot stages it");
 
     // Being here means safeboot did not restart, which on a device is a refusal
@@ -1182,7 +1182,7 @@ static void test_update_screen(void) {
     // runs, and only then is the autonomy answer swapped in — which is also the
     // order it happens in, since autonomy is asked at the moment somebody says
     // yes rather than up front.
-    shell_says("pkg search", "  novad1     1.4.0 Nova D1 - the handheld multi-tool\n");
+    shell_says("pkg search", "  phylaxd1     1.4.0 Phylax D1 - the handheld multi-tool\n");
     upd_send(s, EV_SELECT_HOLD);
     for (int i = 0; i < 24; i++) s->tick(33);
     shell_says("autonomy status", "[:] [autonomy] Off - this device asks for a login.\n");
@@ -1222,7 +1222,7 @@ static void test_update_report(void) {
     screens::update_report_start();
     eq(notify::count(), before, "an ordinary start says nothing and asks nothing");
 
-    // It landed: the fake's `pkg list` reports novad1 at 1.1.0.
+    // It landed: the fake's `pkg list` reports phylaxd1 at 1.1.0.
     fw_reg_set("Apps.NovaD1_UpdFrom", "1.0.0");
     fw_reg_set("Apps.NovaD1_UpdTo",   "1.1.0");
     screens::update_report_start();
@@ -1231,7 +1231,7 @@ static void test_update_report(void) {
     char to[24] = "x";
     fw_reg_get("Apps.NovaD1_UpdTo", to, sizeof(to));
     ok(to[0] == 0, "and is cleared, so it is reported once");
-    ok(!strcmp(g_removed, "/etc/novad1-update.rps"), "the spent script is taken away with it");
+    ok(!strcmp(g_removed, "/etc/phylaxd1-update.rps"), "the spent script is taken away with it");
 
     // It did not: the install was refused, the script rebooted anyway, and the
     // device is back on the version it started on.
@@ -1617,7 +1617,7 @@ static void test_lock_screen(void) {
     eq((int)gui::depth(), 1, "and leaves nothing of itself behind");
     ok(gui::power_gesture_ok(), "and holding HOME reaches the power menu again");
 
-    // Cleared from under it. `novad1 pin clear` over serial empties the code while
+    // Cleared from under it. `phylaxd1 pin clear` over serial empties the code while
     // the screen is up, and with nothing left to match, a lock that did not let go
     // here would be a device locked out of itself — the reboot-only trap a lock
     // exists to not be. On a real board it was found exactly this way: clear said
@@ -1625,7 +1625,7 @@ static void test_lock_screen(void) {
     set_pin("246810");
     screens::lock_engage();
     ok(screens::lock_active(), "re-armed and up, for the cleared-from-under-it case");
-    set_pin("");                          // what `novad1 pin clear` does to the code
+    set_pin("");                          // what `phylaxd1 pin clear` does to the code
     ok(!screens::lock_armed(), "an empty code disarms the lock");
     frame();
     ok(!screens::lock_active(), "and the lock lets go rather than trapping the user");
@@ -1731,7 +1731,7 @@ static void test_lock_yields_to_a_modal(void) {
 
 // --- a headless driver has to reach the lock, and the lock is always dark --------------
 //
-// A hardware pass found `novad1 tap` reaching ordinary screens but not the
+// A hardware pass found `phylaxd1 tap` reaching ordinary screens but not the
 // on-device unlock, which is the one that matters — the lock is a security
 // feature. Every other lock test here drives the pad through the same inject path
 // and it unlocks, so the screen is fine. What none of them did was lock the panel
@@ -1845,10 +1845,10 @@ static void test_tap_reaches_power_and_controls(void) {
     fw_reg_set("Apps.NovaD1_OffSec", "120");
 }
 
-// --- an upgrade from an older Nova D1 must not hit a silent refusal --------------------
+// --- an upgrade from an older Phylax D1 must not hit a silent refusal --------------------
 //
 // `pkg install` stands a running SERVICE aside for an upgrade now, by walking
-// /etc/services.cfg. But a board an OLDER Nova D1 set up starts the screen from a
+// /etc/services.cfg. But a board an OLDER Phylax D1 set up starts the screen from a
 // legacy STARTUP entry, not a service — so the stand-aside found nothing, the
 // package was busy, and the install refused with no hint that a migration was
 // needed. setup migrates it: the startup entry comes out, a service goes in, and
@@ -1864,26 +1864,26 @@ static void test_setup_migrates_a_legacy_startup_entry(void) {
 
     // The legacy state: the screen is a startup entry, and there is no service.
     jobs_reset();
-    jobs_seed(true, "novad1 gui --bg");          // what an older setup wrote
+    jobs_seed(true, "phylaxd1 gui --bg");          // what an older setup wrote
     jobs_seed(true, "ntpd --sync");              // somebody else's — leave it be
-    ok(jobs_has(true, "novad1"), "the board starts the screen from the startup list");
+    ok(jobs_has(true, "phylaxd1"), "the board starts the screen from the startup list");
     eq(jobs_count(false), 0, "and has no service for it");
 
     cmd::setup();
 
-    ok(!jobs_has(true, "novad1"), "setup takes the screen out of the startup list");
+    ok(!jobs_has(true, "phylaxd1"), "setup takes the screen out of the startup list");
     ok(jobs_has(true, "ntpd"),    "and leaves other people's startup entries alone");
-    ok(jobs_has(false, "novad1"), "and registers it as a service instead");
+    ok(jobs_has(false, "phylaxd1"), "and registers it as a service instead");
     eq(jobs_count(false), 1,      "exactly one service, not a pile of them");
 
     // Idempotent — the whole reason the walk re-reads the list every time.
     cmd::setup();
-    ok(!jobs_has(true, "novad1"), "a second run finds nothing left to migrate");
+    ok(!jobs_has(true, "phylaxd1"), "a second run finds nothing left to migrate");
     eq(jobs_count(false), 1,      "and still exactly one service");
 
     // A board already on a service — the ordinary modern case — is left as it is.
     jobs_reset();
-    jobs_seed(false, "novad1 gui --bg");
+    jobs_seed(false, "phylaxd1 gui --bg");
     cmd::setup();
     eq(jobs_count(false), 1, "a board already on a service keeps its one service");
     eq(jobs_count(true),  0, "and grows no startup entry");
@@ -1895,20 +1895,20 @@ static void test_setup_migrates_a_legacy_startup_entry(void) {
 // the cause and the cure while the screen is still a startup entry.
 static void test_service_status_flags_a_legacy_startup_entry(void) {
     using namespace nova;
-    char *argv[] = { (char *)"novad1", (char *)"service", (char *)"status" };
+    char *argv[] = { (char *)"phylaxd1", (char *)"service", (char *)"status" };
 
     jobs_reset();
-    jobs_seed(true, "novad1 gui --bg");          // legacy: startup entry, no service
+    jobs_seed(true, "phylaxd1 gui --bg");          // legacy: startup entry, no service
     printf_reset();
     cmd::service(3, argv);
     ok(strstr(g_printf_buf, "old startup list") != nullptr,
        "status says the board still starts the screen the old way");
-    ok(strstr(g_printf_buf, "novad1 setup") != nullptr,
+    ok(strstr(g_printf_buf, "phylaxd1 setup") != nullptr,
        "and names the command that fixes it");
 
     // A migrated board says none of that.
     jobs_reset();
-    jobs_seed(false, "novad1 gui --bg");
+    jobs_seed(false, "phylaxd1 gui --bg");
     printf_reset();
     cmd::service(3, argv);
     ok(strstr(g_printf_buf, "old startup list") == nullptr,
@@ -2989,7 +2989,7 @@ static void test_lora_messages(void) {
     gui::go_home();
 }
 
-// --- `novad1 apps` says "ready" only when a chip actually answered ---------------
+// --- `phylaxd1 apps` says "ready" only when a chip actually answered ---------------
 //
 // The SPI radios report UNKNOWN presence until their screen probes them, and the
 // listing used to print that as "ready" — which is how a LoRa app looked live on a
@@ -3305,7 +3305,7 @@ static void test_wardrive(void) {
         auto put = [](void *c, const char *s, unsigned n) { H *x = (H *)c; memcpy(x->b + x->n, s, n); x->n += n; x->b[x->n] = 0; return true; };
         codec::Sink k = { put, &h };
         head[0] = 0;
-        wigle::put_header(k, "NovaD1");
+        wigle::put_header(k, "PhylaxD1");
     }
 
     // --- four radios: two of one network, one with no name, one open and with a comma in its name.

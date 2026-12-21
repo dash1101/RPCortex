@@ -77,7 +77,7 @@ struct LoadedApp {
     // two regions in everything that consumes them — the MPU, the pointer
     // checker, the fault reporter — and only the heap thought otherwise.
     //
-    // It used to be one block. A Nova D1 at 123 KB then needed 123 KB in one
+    // It used to be one block. A Phylax D1 at 123 KB then needed 123 KB in one
     // piece, and upgrading it on a device already running it could not find
     // that: the copy being replaced is unloaded first, but the hole it leaves
     // is its own old size and the new image does not fit in it. So the free

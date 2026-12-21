@@ -150,7 +150,7 @@ int apps_fat_slice(const AppSource *whole, const char *arch, FatSliceSrc *ctx, A
 // `blob` is where that half is mapped and `m` the manifest read out of the slot
 // beside it — pkg.cpp does the opening, because it is the half that knows about
 // slots and filesystems. Nothing is copied: this allocates the writable half and
-// nothing else, which for a Nova D1 is 62 KB against 184. Returns app_main's
+// nothing else, which for a Phylax D1 is 62 KB against 184. Returns app_main's
 // value, or -1.
 int apps_launch_pic(const void *blob, const PicManifest *m, int arg, bool quiet);
 

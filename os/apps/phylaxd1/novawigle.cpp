@@ -21,8 +21,8 @@ const char *sec_text(unsigned bits) {
 }
 
 bool put_header(const Sink &k, const char *model) {
-    return put_str(k, "WigleWifi-1.4,appRelease=novad1,model=") && put_str(k, model) &&
-           put_str(k, ",release=1.0,device=NovaD1,display=,board=rp2350,brand=NovaLabs\n"
+    return put_str(k, "WigleWifi-1.4,appRelease=phylaxd1,model=") && put_str(k, model) &&
+           put_str(k, ",release=1.0,device=PhylaxD1,display=,board=rp2350,brand=Phylax\n"
                        "MAC,SSID,AuthMode,FirstSeen,Channel,RSSI,CurrentLatitude,"
                        "CurrentLongitude,AltitudeMeters,AccuracyMeters,Type\n");
 }

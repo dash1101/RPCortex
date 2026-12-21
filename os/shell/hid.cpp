@@ -1,6 +1,6 @@
 // hid / badusb — the device as a USB keyboard.
 //
-// The Nova D1 can be a keyboard as well as a console and a drive, which is what
+// The Phylax D1 can be a keyboard as well as a console and a drive, which is what
 // makes a "rubber ducky" payload — a scripted burst of keystrokes — possible.
 // It is deliberately blunt about the danger: nothing types on its own, the
 // keyboard is idle at boot and only an explicit command here switches it on,

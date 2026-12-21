@@ -393,7 +393,7 @@ ROWS = [
     ("ping_max_ms", "Ping, worst", "ms", "low"),
     ("https_request_s", "HTTPS request", "s", "low"),
     ("upload_kbps", "Upload to the board", "KB/s", "high"),
-    ("package_install_s", "Install Nova D1 from the repository", "s", "low"),
+    ("package_install_s", "Install Phylax D1 from the repository", "s", "low"),
     ("cpu_score", "CPU (bench total)", "", "high"),
     ("bench_filesys", "Filesystem (bench)", "", "high"),
 ]

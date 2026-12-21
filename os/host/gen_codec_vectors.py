@@ -3,7 +3,7 @@
 
     gen_codec_vectors.py [--novad1 DIR] [--tests DIR] [-o codec_vectors.inc]
 
-The Nova D1 codecs (.sub, .ir, .nfc, WiGLE) were written in MicroPython first, and those
+The Phylax D1 codecs (.sub, .ir, .nfc, WiGLE) were written in MicroPython first, and those
 modules are the oracle: this runs them under CPython on a spread of inputs and writes
 what they returned as C++ data. novacodec_test then runs the C++ ports on the same
 inputs and compares. The output is committed, so the test needs nothing but a C++
@@ -18,9 +18,9 @@ import sys
 
 here = os.path.dirname(os.path.abspath(__file__))
 ap = argparse.ArgumentParser()
-ap.add_argument("--novad1", default=os.path.join(here, "..", "..", "..", "RPCortex-repo", "repo", "packages", "novad1"))
+ap.add_argument("--novad1", default=os.path.join(here, "..", "..", "..", "RPCortex-repo", "repo", "packages", "phylaxd1"))
 ap.add_argument("--apps", default=os.path.join(here, "..", "..", "..", "RPCortex-repo", "repo", "novad1-apps"))
-ap.add_argument("--tests", default=os.path.join(here, "..", "..", "..", "RPCortex-repo", "repo", "tests", "novad1"))
+ap.add_argument("--tests", default=os.path.join(here, "..", "..", "..", "RPCortex-repo", "repo", "tests", "phylaxd1"))
 ap.add_argument("-o", "--out", default=os.path.join(here, "codec_vectors.inc"))
 args = ap.parse_args()
 
@@ -394,7 +394,7 @@ w("};\n#define WIGLE_SEC_N (sizeof(kWigleSec) / sizeof(kWigleSec[0]))\n")
 
 w("struct WigleHeaderCase { const char *model; const char *text; };\n")
 w("static const WigleHeaderCase kWigleHeader[] = {\n")
-for model in ("NovaD1", "Nova D1 (proto)", ""):
+for model in ("PhylaxD1", "Phylax D1 (proto)", ""):
     w("    { %s, %s },\n" % (cstr(model), cstr(wd.wigle_header(model))))
 w("};\n#define WIGLE_HEADER_N (sizeof(kWigleHeader) / sizeof(kWigleHeader[0]))\n")
 

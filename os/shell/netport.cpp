@@ -5,7 +5,7 @@
 // console's input, which only the console's own shell may read, so it serves
 // commands typed there and nothing else. This is the same protocol on a second
 // CDC interface that carries nothing but bridge frames, so ANY task may use it:
-// a background job, a service, a package's worker, a Nova D1 menu. A computer
+// a background job, a service, a package's worker, a Phylax D1 menu. A computer
 // running `rpc bridge` holds it open and answers, and the board is online for as
 // long as it is plugged in, on every image (on a Wi-Fi image, when Wi-Fi is not
 // joined).

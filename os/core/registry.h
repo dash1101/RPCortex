@@ -68,7 +68,7 @@ void reg_mark_clean(void);
 // login.
 //
 // WHICH KEYS: exactly the ones beginning "User.", and nothing else. Not the
-// "Apps." namespace, which was the obvious answer and is wrong — the Nova D1
+// "Apps." namespace, which was the obvious answer and is wrong — the Phylax D1
 // keeps `Apps.NovaD1_PIN_sda` there, and which pin the display is wired to is a
 // fact about the hardware. It does not change when somebody else logs in. So a
 // package that wants a preference to follow the person names it "User.<thing>"

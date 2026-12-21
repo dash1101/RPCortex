@@ -6,7 +6,7 @@
 // frequency->register maths (checked against SmartRF/published values, not just
 // round-tripped), band limits, the modem-config bit packing and its
 // LowDataRateOptimize threshold, hex and timing parsing, and the exact text of
-// the lines the mesh agent and the Nova D1 screens parse.
+// the lines the mesh agent and the Phylax D1 screens parse.
 //
 // The firmware pure sections are reached by defining RADIO_HOST_TEST and
 // including the .cpp — the same trick btadv_test uses on bt.cpp. The screen parse
@@ -23,7 +23,7 @@
 #include "../shell/sx1276.cpp"
 
 #define RADIO_PARSE_ONLY
-#include "../apps/novad1/novagui_radios.cpp"
+#include "../apps/phylaxd1/novagui_radios.cpp"
 
 static int checks, failures;
 static void ok(bool c, const char *what) {

@@ -1,6 +1,6 @@
 // Desc: One source of truth for pins and buses. Board profiles, and where a pin came from.
-// File: novaboard.cpp
-#include "novaboard.h"
+// File: phylaxboard.cpp
+#include "phylaxboard.h"
 #include "novacore.h"
 
 #include <string.h>

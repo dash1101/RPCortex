@@ -2,7 +2,7 @@
 // File: display.cpp
 #include "display.h"
 #include "novacore.h"
-#include "novaboard.h"
+#include "phylaxboard.h"
 
 #include <string.h>
 
@@ -212,7 +212,7 @@ bool Display::begin(void) {
             // The screen is simply black.
             //
             // So the default is the one that has actually lit up, and switching
-            // is one command. `novad1 display test` cycles all three with a
+            // is one command. `phylaxd1 display test` cycles all three with a
             // pattern on each, which is the only honest way to tell them apart:
             // they share an address and answer nothing that identifies them.
             // SSD1309, and this is now grounded in a panel rather than in a
@@ -313,7 +313,7 @@ void Display::note_fail(void) {
     have_last_ = false;
     if (++fails_ < 30) return;
     ready_ = false;
-    fw_log(1, "novad1: the panel stopped answering");
+    fw_log(1, "phylaxd1: the panel stopped answering");
 }
 
 Display &display(void) { return g_display; }

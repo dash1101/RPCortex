@@ -174,6 +174,14 @@ int listing_index_of(const char *listing, const char *name) {
     return -1;
 }
 
+int own_listing_index(const char *listing) {
+    int a = listing_index_of(listing, PHYLAX_CMD);
+    int b = listing_index_of(listing, PHYLAX_OLD_CMD);
+    if (a < 0) return b;
+    if (b < 0) return a;
+    return a < b ? a : b;
+}
+
 bool csv_add(char *csv, unsigned cap, const char *field) {
     if (!csv || !field || !*field) return false;
     if (csv_has(csv, field)) return false;

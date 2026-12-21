@@ -129,7 +129,7 @@ void intr_set_clock(IntrClockFn fn);
 // It is catastrophic while the bytes are a file. `put` reads the console
 // directly, so anything another task scanned first never reaches it: the bytes
 // go into the stash, the oldest are dropped when it fills, and the transfer is
-// short by however many were taken. Measured on a Pico 2 W with the Nova D1
+// short by however many were taken. Measured on a Pico 2 W with the Phylax D1
 // screen service running, a 300 KB upload lost 735 bytes — and the survivors
 // were replayed at the prompt afterwards, which is how it was found.
 //

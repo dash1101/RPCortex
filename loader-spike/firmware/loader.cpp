@@ -31,7 +31,7 @@
 #define REL_CHUNK 256
 // Entries read around a symbol looked up out of order. A relocation's symbols
 // are scattered across a large package's table, so a full REL_CHUNK refill per
-// lookup read the table over and over (66 MB for one Nova D1 load, traced).
+// lookup read the table over and over (66 MB for one Phylax D1 load, traced).
 #define SYM_NEAR  16
 #include <stdlib.h>
 
@@ -935,7 +935,7 @@ LoadResult app_load(const AppSource &src, LoadedApp *out) {
 
     // THE SYMBOL TABLE IS NOT READ INTO RAM EITHER.
     //
-    // At ~48 KB for a Nova D1-sized package it was the FOURTH large block the
+    // At ~48 KB for a Phylax D1-sized package it was the FOURTH large block the
     // loader asked for, after the code half, the data half and the veneers —
     // and it was the one that failed. A device with 263 KB free but no 48 KB
     // hole left once those three had carved up the biggest region could not
@@ -977,7 +977,7 @@ LoadResult app_load(const AppSource &src, LoadedApp *out) {
     }
     // THE STRING TABLE IS NOT READ INTO RAM.
     //
-    // It is 32 KB for a Nova D1-sized package and was held for the whole of
+    // It is 32 KB for a Phylax D1-sized package and was held for the whole of
     // relocation, alongside the symbol table and the image itself — a peak of
     // over 200 KB for a package whose image is 123. That is what made an
     // in-place upgrade fail on a device reporting 277 KB free.
@@ -1055,7 +1055,7 @@ LoadResult app_load(const AppSource &src, LoadedApp *out) {
     // RESOLUTIONS ARE MEMOISED, as the slot installer's are. The window above
     // assumes a section's relocations name clustered symbols; with a package
     // folded into one .text by ld -r they do not, and every lookup outside the
-    // window refilled all 4 KB of it. A host trace of Nova D1's load read 66 MB
+    // window refilled all 4 KB of it. A host trace of Phylax D1's load read 66 MB
     // of symbol table for a 365 KB file. 256 direct-mapped entries (3 KB, freed
     // when the load ends, and skipped if the heap cannot spare them) answer most
     // lookups without touching the table. Safe because resolving an index is
@@ -1104,7 +1104,7 @@ LoadResult app_load(const AppSource &src, LoadedApp *out) {
         uint32_t n = sh[i].sh_size / sizeof(Elf32_Rel);
 
         // STREAMED, not read whole, through the shared window at the top of the
-        // file. .rel.text alone is 29 KB on a Nova D1, and a
+        // file. .rel.text alone is 29 KB on a Phylax D1, and a
         // relocation is looked at exactly once in order — there is no reason for
         // the whole section to be resident, and holding it was 29 KB of the peak
         // that stopped a device upgrading its own package.
@@ -1569,7 +1569,7 @@ LoadResult app_pic_measure(const AppSource &src, PicMeasure *out) {
 
     // The veneer pool's CEILING, which is where nearly all the slack in the bound
     // comes from: one veneer per distinct firmware function, bounded by the ABI's
-    // own size. For a Nova D1 that is 2.5 KB reserved against 1.2 KB used.
+    // own size. For a Phylax D1 that is 2.5 KB reserved against 1.2 KB used.
     uint32_t reloc_count = 0;
     for (int i = 0; i < eh.e_shnum; i++)
         if (sh[i].sh_type == SHT_REL) reloc_count += sh[i].sh_size / sizeof(Elf32_Rel);
@@ -1635,7 +1635,7 @@ LoadResult app_pic_install(const AppSource &src, SlotWrite sink, void *sink_ctx,
 
     // --- the symbol table, through a window rather than in RAM.
     //
-    // 71 KB for a Nova D1-sized package, and it was the largest thing this
+    // 71 KB for a Phylax D1-sized package, and it was the largest thing this
     // function held after the blob. Read a window at a time exactly as app_load
     // does — a section's own symbols are contiguous and the relocation loop
     // touches them in bursts, so a 256-entry window turns a read per lookup into
@@ -1669,7 +1669,7 @@ LoadResult app_pic_install(const AppSource &src, SlotWrite sink, void *sink_ctx,
         return g_symwin[idx - symwin_first];
     };
     // The string table is streamed a name at a time, as app_load does: 32 KB for
-    // a Nova D1 and it is only ever wanted one name at a time.
+    // a Phylax D1 and it is only ever wanted one name at a time.
     if (sh[symtab_idx].sh_link >= (uint32_t)eh.e_shnum) { pic_free(names); return LOAD_ERR_READ; }
     const uint32_t strtab_off  = sh[sh[symtab_idx].sh_link].sh_offset;
     const uint32_t strtab_size = sh[sh[symtab_idx].sh_link].sh_size;
@@ -1888,7 +1888,7 @@ LoadResult app_pic_install(const AppSource &src, SlotWrite sink, void *sink_ctx,
     //
     // ONE PASS OVER THE RELOCATIONS, NOT ONE PER PAGE, when they allow it. The
     // walk below used to read every relocation section whose target overlaps a
-    // page for every page: Nova D1 folds its code into one .text with about
+    // page for every page: Phylax D1 folds its code into one .text with about
     // 9,000 relocations, so an install re-read its 70 KB table some sixty times,
     // and a host trace of realapp_test showed 77 MB read from a 365 KB file.
     // Compilers and ld -r emit a section's relocations in offset order, so for
@@ -2005,7 +2005,7 @@ LoadResult app_pic_install(const AppSource &src, SlotWrite sink, void *sink_ctx,
                 case R_ARM_GOT_BREL: {
                     // `site` is a byte offset into the page buffer and is NOT
                     // guaranteed 4-aligned: it comes straight from the ELF
-                    // relocation's r_offset, and one of Nova D1's GOT_BREL sites
+                    // relocation's r_offset, and one of Phylax D1's GOT_BREL sites
                     // lands on a halfword boundary. A uint32_t* cast+deref there is
                     // undefined behaviour — unaligned word access is quietly
                     // allowed on M33 but hard-faults on M0+ (ARMv6-M). memcpy in

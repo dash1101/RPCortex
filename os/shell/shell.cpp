@@ -365,7 +365,7 @@ static bool read_line(const char *prompt, char *buf, size_t max) {
 // in its loop, that is intr_check, and intr_check reads up to 32 bytes off the
 // console looking for a Ctrl+C. Those bytes are stashed for the line editor,
 // which is right when somebody is typing and ruinous when the console is
-// carrying a file: they never reach the loop below. With the Nova D1 screen
+// carrying a file: they never reach the loop below. With the Phylax D1 screen
 // service running, a 300 KB upload lost 735 bytes and timed out; with the same
 // file, the same sender and the service stopped, it was byte-exact. The stash
 // even hands the evidence back — the last 128 stolen bytes are replayed at the

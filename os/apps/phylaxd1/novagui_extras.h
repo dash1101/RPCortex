@@ -2,7 +2,7 @@
 // File: novagui_extras.h
 //
 // The MicroPython suite shipped these as kind:py apps in its app store. Vela II cannot run
-// a package's code inside another package, so they are screens of the Nova D1 package
+// a package's code inside another package, so they are screens of the Phylax D1 package
 // itself, in the Tools folder, where the home settings can hide any of them.
 #ifndef NOVA_GUI_EXTRAS_H
 #define NOVA_GUI_EXTRAS_H

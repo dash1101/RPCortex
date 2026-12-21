@@ -26,7 +26,7 @@
 // The failure was silent throughout: every I2C write is acknowledged whatever
 // the sequence, nothing reports an error, and the glass is simply black.
 //
-// `novad1 display test` cycles all three with a pattern on each. That is the
+// `phylaxd1 display test` cycles all three with a pattern on each. That is the
 // only honest way to identify one of these: ask the person who can see it.
 
 #ifndef NOVA_DISPLAY_H
@@ -71,7 +71,7 @@ public:
     void invert(bool on);
 
     // Bring the panel up as a NAMED controller, ignoring what is configured.
-    // For `novad1 display test`, which is the only honest way to identify one of
+    // For `phylaxd1 display test`, which is the only honest way to identify one of
     // these: they share an I2C address and answer nothing that tells them apart,
     // so the question goes to the person who can see the screen.
     bool begin_as(PanelKind kind);

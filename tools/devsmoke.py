@@ -5,11 +5,11 @@
     tools/devsmoke.py --port /dev/ttyACM1
     tools/devsmoke.py --no-reboot        # start from the shell that is there
     tools/devsmoke.py --password-file F  # the account's password, for sudo
-    tools/devsmoke.py --novad1           # also Nova D1: its service and a screen shot
+    tools/devsmoke.py --phylaxd1         # also Phylax D1 (--novad1 still works): its service and a screen shot
 
 It reboots the board, checks the version, installs and runs a package, and
-reads the memory and memory-protection reports back; with --novad1 it also
-brings the Nova D1 screen up and takes a picture of it (Nova D1 is a v2.1
+reads the memory and memory-protection reports back; with --phylaxd1 it also
+brings the Phylax D1 screen up and takes a picture of it (Phylax D1 is a v2.1
 package, installed on a Pico 2 W by hand, so that is not the default). Anything that does not hold prints a
 line beginning FAIL and the exit status is 1.
 
@@ -37,7 +37,7 @@ Worth reading before trusting a pass.
   * The network. The radio is left exactly as it was found, so packages are
     installed from files already on the device rather than from the
     repository. HTTPS, the package index and OTA are untested here.
-  * Installing Nova D1. It is checked as already installed, loaded,
+  * Installing Phylax D1. It is checked as already installed, loaded,
     running and rendering, but never installed here, because on a Pico 2 W
     running v2.0.0 it cannot be: `pkg install /novad1.app` needs 121728
     bytes for the read-only half in ONE piece, and the largest free block
@@ -290,27 +290,39 @@ def check_install_and_run(b, r, path, name, expect, password=None):
                    out.replace("\n", " | ")[:90])
 
 
-def check_novad1_service(b, r):
+def d1_package(listed):
+    """The Phylax D1 package's name in a 'pkg list': phylaxd1, or novad1 on a
+    board that has not been moved to the new name yet. None when neither."""
+    for name in ("phylaxd1", "novad1"):
+        if re.search(r"^\s*" + name + r"\s", listed, re.M):
+            return name
+    return None
+
+
+def check_d1_service(b, r):
+    """Returns the command to drive the package with, or None."""
     listed = b.send("pkg list", wait=30.0)
-    if "novad1" not in listed:
-        r.fail("novad1 is installed",
+    name = d1_package(listed)
+    if not name:
+        r.fail("phylaxd1 is installed",
                "not in 'pkg list' — install it before running this")
-        return False
-    r.ok("novad1 is installed", "")
+        return None
+    r.ok("{} is installed".format(name), "")
 
     loaded = b.send("apps", wait=30.0)
-    m = re.search(r"novad1\s+(\d+)\s*B", loaded)
-    r.check(m is not None, "novad1 is loaded",
+    m = re.search(name + r"\s+(\d+)\s*B", loaded)
+    r.check(m is not None, "{} is loaded".format(name),
             "{} B resident".format(m.group(1)) if m else loaded[:80])
 
-    b.send("novad1 service start", wait=45.0)
+    b.send("{} service start".format(name), wait=45.0)
     time.sleep(1.5)
-    status = b.send("novad1 service status", wait=30.0)
-    return r.check("running" in status, "novad1 service is running",
-                   status.split("\n")[0][:80] if status else "(no answer)")
+    status = b.send("{} service status".format(name), wait=30.0)
+    r.check("running" in status, "{} service is running".format(name),
+            status.split("\n")[0][:80] if status else "(no answer)")
+    return name
 
 
-def check_shot(b, r):
+def check_shot(b, r, cmd="phylaxd1"):
     """Take a picture of the screen and insist there is something on it.
 
     A screen that draws nothing is, on the device, indistinguishable from a
@@ -319,23 +331,23 @@ def check_shot(b, r):
     glanced at — the right shape, and enough lit pixels to be a picture
     rather than an artefact.
     """
-    out = b.send("novad1 shot", wait=45.0)
+    out = b.send("{} shot".format(cmd), wait=45.0)
     head = re.search(r"(\d+)x(\d+)\s+depth\s+(\d+)", out)
     if not head:
-        r.fail("novad1 shot renders a frame", out.replace("\n", " | ")[:90])
+        r.fail("{} shot renders a frame".format(cmd), out.replace("\n", " | ")[:90])
         return False
     w, h = int(head.group(1)), int(head.group(2))
     rows = [ln for ln in out.split("\n") if len(ln) == w and set(ln) <= set(".#")]
     lit = sum(ln.count("#") for ln in rows)
     if len(rows) < h * 9 // 10:
-        r.fail("novad1 shot renders a frame",
+        r.fail("{} shot renders a frame".format(cmd),
                "{}x{} claimed, {} full rows came back".format(w, h, len(rows)))
         return False
     # One per cent of the panel. A home screen is nearer ten; the floor is
     # set low so that a redesign does not fail this, and a blank or
     # nearly-blank frame still does.
     floor = (w * h) // 100
-    return r.check(lit >= floor, "novad1 shot renders a frame",
+    return r.check(lit >= floor, "{} shot renders a frame".format(cmd),
                    "{}x{}, {} rows, {} pixels lit".format(w, h, len(rows), lit))
 
 
@@ -403,8 +415,8 @@ def main():
     ap.add_argument("--password-file", default=None,
                     help="a file holding the signed-in account's password, for "
                          "the sudo that installing needs")
-    ap.add_argument("--novad1", action="store_true",
-                    help="also check the Nova D1 service and take a screen shot (it must be installed)")
+    ap.add_argument("--phylaxd1", "--novad1", dest="phylaxd1", action="store_true",
+                    help="also check the Phylax D1 service and take a screen shot (it must be installed)")
     ap.add_argument("--greet", default="/greet.app",
                     help="a package file on the DEVICE to install (default: "
                          "/greet.app)")
@@ -431,9 +443,10 @@ def main():
         with open(args.password_file) as f:
             password = f.read().rstrip("\r\n")
     check_install_and_run(b, r, args.greet, "greet", "hello from the greet package", password)
-    if args.novad1:
-        check_novad1_service(b, r)
-        check_shot(b, r)
+    if args.phylaxd1:
+        cmd = check_d1_service(b, r)
+        if cmd:
+            check_shot(b, r, cmd)
     check_meminfo(b, r)
     check_mpu(b, r)
 

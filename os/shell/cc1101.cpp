@@ -1,6 +1,6 @@
 // CC1101 sub-GHz radio — the `subghz` shell command.
 //
-// A firmware driver, not a package: the Nova D1 GUI has to reach it, and a
+// A firmware driver, not a package: the Phylax D1 GUI has to reach it, and a
 // package cannot call another package. So the driver lives here as a
 // self-registering shell command (like bt/btaudio), and the novad1 package
 // drives it through fw_shell_run and parses the text — exactly the shape the BLE
@@ -31,7 +31,7 @@
 // GROUNDING. Every register and sequence below is from the TI CC1101 datasheet
 // (SWRS061) with the register/section cited inline, cross-checked against the
 // ELECHOUSE_CC1101 Arduino library and RadioLib's CC1101 driver, and against the
-// v1 MicroPython driver (RPCortex-repo .../novad1/novacc.py). Where this diverges
+// v1 MicroPython driver (RPCortex-repo .../phylaxd1/novacc.py). Where this diverges
 // from v1 it is because v1 was wrong: v1 is marked "DEVICE-PENDING" (desk-checked,
 // never confirmed on hardware) and it wrote the OOK modulation byte to register
 // 0x10, which is MDMCFG4, not MDMCFG2 (0x12) — see the note at the config block.
@@ -56,7 +56,7 @@
 // ===========================================================================
 
 // The CC1101 crystal. f_carrier = (F_XOSC / 2^16) * FREQ  (datasheet 21 "Frequency
-// Programming", eq. for FREQ2/1/0 0x0D-0x0F). Nova D1 uses a 26 MHz part, the
+// Programming", eq. for FREQ2/1/0 0x0D-0x0F). Phylax D1 uses a 26 MHz part, the
 // common module value; a 27 MHz module would shift every frequency ~4% and is the
 // first thing to suspect if status reads a chip but rx/tx land off-channel.
 #define CC_XOSC_HZ 26000000u
@@ -267,13 +267,13 @@ const char *fs_cwd(void);       // the shell's working directory (fs.cpp)
 
 // --- pins -------------------------------------------------------------------
 //
-// This is firmware and novaboard (the package's pin map) is not linkable from
+// This is firmware and phylaxboard (the package's pin map) is not linkable from
 // here, so the wiring is resolved the one way firmware can: read the registry
 // override the package writes (Apps.NovaD1_PIN_*, device-wide "Apps." keys, so no
 // per-user scope), and fall back to the reference Pico 2 W profile default when
 // the user has set none.
 //
-// THESE DEFAULTS MUST TRACK novaboard.cpp's kPico2W profile. They are copied, not
+// THESE DEFAULTS MUST TRACK phylaxboard.cpp's kPico2W profile. They are copied, not
 // shared, because the two live in different link units; if a pin moves there it
 // moves here. Current Pico 2 W map: SCK 18, MOSI 19, MISO 16 (SPI0), CC_CS 17,
 // CC_GDO0 20.
@@ -297,7 +297,7 @@ static CcPins cc_pins(void) {
     return p;
 }
 
-// SPI0 or SPI1 for a given SCK pin, the same rule novaboard checks against: the
+// SPI0 or SPI1 for a given SCK pin, the same rule phylaxboard checks against: the
 // controller is (gpio / 8) % 2. SCK 18 -> SPI0, which is where the reference
 // board wires all three SPI devices.
 static spi_inst_t *cc_spi_for(unsigned sck) {
@@ -674,7 +674,7 @@ static int sub_tx(const char *arg) {
     int n;
     if (!strcmp(arg, "last")) {
         // Replay the burst still held from the last `subghz rx`. This is the path
-        // the Nova D1 screen uses, so it never has to carry the timing list back.
+        // the Phylax D1 screen uses, so it never has to carry the timing list back.
         n = cc_last_n;
         if (n < 2) { out_err("No capture to replay. Run 'subghz rx' first."); return 1; }
     } else if (arg[0] == '@') {

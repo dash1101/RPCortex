@@ -28,7 +28,7 @@
 //     generated", which is why interrupts are masked inside a slot.
 //
 // DEVICE-UNCONFIRMED, ALL OF IT. No key and no reader have been attached, and
-// the reference board has no pin assigned for one — novaboard leaves ibutton
+// the reference board has no pin assigned for one — phylaxboard leaves ibutton
 // unset on both profiles, because the map has three pins left. What is tested
 // on the host is the CRC and the family naming, in onewire_test. The bit
 // timing, the presence detection and the ROM read have never run.
@@ -200,8 +200,8 @@ static bool num(const char *s, int *out) {
     return true;
 }
 
-// Which pin. Explicit wins, then the Nova D1's pin map. There is no default:
-// novaboard assigns no pin for an iButton on either profile, and bit-banging a
+// Which pin. Explicit wins, then the Phylax D1's pin map. There is no default:
+// phylaxboard assigns no pin for an iButton on either profile, and bit-banging a
 // guessed GPIO means driving something else's line.
 static int resolve_pin(int given) {
     if (given >= 0) return given;

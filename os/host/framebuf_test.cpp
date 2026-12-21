@@ -1,6 +1,6 @@
 // The framebuffer, on the host.
 //
-// This is the piece of the Nova D1 port that is genuinely new code rather than
+// This is the piece of the Phylax D1 port that is genuinely new code rather than
 // a door onto something the OS already did, and it is pure memory work — no
 // pin, no bus, no clock. So it is fully testable here, which matters more than
 // usual: a blit with the wrong stride or a scroll that reads a pixel it has

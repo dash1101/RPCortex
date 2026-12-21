@@ -57,7 +57,7 @@ WHAT IT WRITES
 A version is vMAJOR.MINOR.BUILD with its label: v2.0.640-beta. BUILD is the commit count, so
 every release has a number no other release has, and the tag, the title and the device's comparison
 all carry it. MINOR moves for a step in what the generation runs on or can do (v2.0 already
-covers the four Picos and the ESP32-S3; Nova D1 comes with v2.1) and MAJOR for a new
+covers the four Picos and the ESP32-S3; Phylax D1 comes with v2.1) and MAJOR for a new
 generation; `bump` does both. After a release candidate is cut, kernel.h counts the label on
 (-rc, -rc2, ...), and after a milestone it goes back to -beta; that is committed. After a
 beta nothing changes. A tag is
@@ -133,12 +133,12 @@ VARIANTS = {
     "pico_w": {"btc-nosd": ["--with", "btclassic", "--without", "sd"],
                "nobt": ["--without", "bluetooth"]},
     # A Wi-Fi-only Pico 2 W: 19 KB more RAM and 138 KB less firmware. And the
-    # display hub and drivers, in no standard image until Nova D1 uses them: over
+    # display hub and drivers, in no standard image until Phylax D1 uses them: over
     # the partition beside everything else (measured at build 931), so in place of
     # the Bluetooth audio player, which `features add drivers` reaches as the
     # nearest published trade-off and says so.
     # And one without Bluetooth Classic (the audio player goes with it): BLE stays,
-    # for Nova D1's Bluetooth apps and the RPC Studio link, and the heap gets the
+    # for Phylax D1's Bluetooth apps and the RPC Studio link, and the heap gets the
     # 5 KB Classic holds (measured, build 1112; the player's buffers are only
     # allocated while it plays) and 50 KB of flash back. Without it, `features remove btclassic` could
     # only offer `nobt`, which takes BLE too.

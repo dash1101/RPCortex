@@ -27,7 +27,7 @@
 #define PN532_I2C_ADDR   0x24
 
 // UM0701-02 § 6.2.4: "able to communicate with a host controller in fast mode
-// (up to 400 KHz CLK)". The Nova D1 panel shares this bus and runs it at 1 MHz,
+// (up to 400 KHz CLK)". The Phylax D1 panel shares this bus and runs it at 1 MHz,
 // which is above what the PN532 is specified for — see the note in nfc.cpp.
 #define PN532_I2C_MAX_HZ 400000
 

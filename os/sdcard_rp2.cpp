@@ -28,7 +28,7 @@
 //   5. Pull the card out during `tree /sd`. It must give an error and hand the
 //      prompt back, not hang.
 //
-// THE BUS IS SHARED. On the reference Nova D1 profile SPI0 carries the CC1101,
+// THE BUS IS SHARED. On the reference Phylax D1 profile SPI0 carries the CC1101,
 // the SX1276 and the card, on separate chip selects. This driver re-applies the
 // baud rate and the frame format every time it asserts CS, because a package
 // that used the bus in between will have left it set up for its own device.
@@ -58,7 +58,7 @@
 
 // --- pins --------------------------------------------------------------------
 //
-// The same keys the Nova D1 package writes, and the same defaults its Pico 2 W
+// The same keys the Phylax D1 package writes, and the same defaults its Pico 2 W
 // profile carries — SPI0 on 18/19/16 with the card selected by GPIO 9. The
 // registry wins, so a board somebody has already wired and configured is not
 // re-pinned by a firmware update that ships a different idea.

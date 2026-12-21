@@ -39,7 +39,7 @@ const char *bus_name(BusKind b) {
 // out as: I2C on 4/5, SPI0 on 18/19/16 shared by the sub-GHz radio, the LoRa
 // radio and the SD card with separate selects on 17, 21 and 9; IR on 6/7; the
 // GPS UART on 0/1; the buzzer on 27, the vibration motor on 28, the DHT on 3.
-// None of that is written here, and changing it means editing novaboard alone.
+// None of that is written here, and changing it means editing phylaxboard alone.
 
 static const PinId kPinsDht[]     = { board::PIN_DHT };
 static const PinId kPinsGps[]     = { board::PIN_GPS_TX, board::PIN_GPS_RX };

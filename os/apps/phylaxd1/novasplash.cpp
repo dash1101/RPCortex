@@ -49,11 +49,11 @@ void SplashScreen::draw(Canvas &c) {
     // changed.
     if (t_ >= T_RING) {
         uint32_t into = t_ - T_RING;
-        int full = c.text_width("Nova D1", 2, false);
+        int full = c.text_width("Phylax D1", 2, false);
         int x0   = cx - full / 2;
         int shown = (int)(into * full / (T_NAME - T_RING));
         if (shown > full) shown = full;
-        c.text(x0, cy - 12, "Nova D1", 1, 2, false);
+        c.text(x0, cy - 12, "Phylax D1", 1, 2, false);
         // Mask off what has not arrived yet. Drawing the string and then
         // clearing the remainder is far cheaper than measuring a prefix each
         // frame, and it lands on exactly the same pixels.

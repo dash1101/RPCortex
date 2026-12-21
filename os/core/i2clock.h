@@ -1,6 +1,6 @@
 // One transaction at a time on an I2C block.
 //
-// The Nova D1's display, its clock and its NFC reader share I2C0. The display is flushed by
+// The Phylax D1's display, its clock and its NFC reader share I2C0. The display is flushed by
 // the package's GUI task through fw_i2c_write, and a PN532 exchange runs on whichever task asked
 // for it, so two tasks can be inside the SDK's blocking transfer calls on the same block at the
 // same moment. The SDK's calls are not safe to overlap: the second one's bytes end up in the

@@ -1,4 +1,4 @@
-// Desc: The Nova D1, compiled to WebAssembly, for the simulator on the web.
+// Desc: The Phylax D1, compiled to WebAssembly, for the simulator on the web.
 // File: sim_wasm.cpp
 //
 // The runner and every screen, built from the SAME source files the device runs
@@ -343,7 +343,7 @@ static const SimDir kSimDirs[] = {
     { "/nova",      "music",       1, 0 },
     { "/nova",      "codes",       1, 0 },
     { "/nova/logs", "d1.log",      0, 1432 },
-    { "/pkg",       "novad1.app",  0, 190336 },
+    { "/pkg",       "phylaxd1.app",0, 190336 },
     { "/pkg",       "calc.app",    0, 7968 },
     { "/users",     "root",        1, 0 },
 };
@@ -565,7 +565,7 @@ SIM_EXPORT(sim_build) const char *sim_build(void) {
 #ifdef SIM_STAMP
     return SIM_STAMP;
 #else
-    return "Nova D1 (unstamped build)";
+    return "Phylax D1 (unstamped build)";
 #endif
 }
 

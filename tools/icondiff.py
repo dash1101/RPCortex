@@ -9,7 +9,7 @@ An icon that differs by four pixels is a transcription slip; one that differs by
 two hundred is a different drawing, and only one of those is worth a person's
 time to look at.
 
-    tools/icondiff.py [path/to/novad1/python/package]
+    tools/icondiff.py [path/to/phylaxd1/python/package]
 """
 import subprocess
 import sys
@@ -19,7 +19,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 V2 = os.path.dirname(HERE)
 # A relative default rather than a baked-in path: the two repos sit beside each
 # other in every checkout that has both.
-DEFAULT_V1 = os.path.join(V2, '..', 'RPCortex-repo', 'repo', 'packages', 'novad1')
+DEFAULT_V1 = os.path.join(V2, '..', 'RPCortex-repo', 'repo', 'packages', 'phylaxd1')
 
 W, H, RBIG, RSMALL = 44, 32, 12, 6
 

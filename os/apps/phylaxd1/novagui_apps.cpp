@@ -1126,14 +1126,14 @@ void open_store(void) {
 //
 // The device updating itself from its own screen, with no cable attached.
 //
-// A PACKAGE CANNOT INSTALL ITSELF. `pkg install novad1` asks apps_busy_pid
+// A PACKAGE CANNOT INSTALL ITSELF. `pkg install phylaxd1` asks apps_busy_pid
 // whether anything is executing the image, finds this GUI holding it, and
-// refuses — "'novad1' is running right now (task N)" — after paying for the
+// refuses — "'phylaxd1' is running right now (task N)" — after paying for the
 // whole download. Relocating over code a task is parked inside leaves the copy
 // on flash and the copy in RAM permanently disagreeing, so the refusal is right
 // and there is no flag that turns it off.
 //
-// The one moment novad1 is not resident is a MAINTENANCE BOOT. `safeboot` sets
+// The one moment phylaxd1 is not resident is a MAINTENANCE BOOT. `safeboot` sets
 // System.SafeBoot and restarts; main.cpp then skips pkg_load_installed,
 // jobs_start_services and jobs_run_startup, and runs the staged command with
 // nothing else on the machine. Nothing holds the image, and the heap is as
@@ -1148,15 +1148,15 @@ void open_store(void) {
 //   3. pkg search     what the repo is offering
 //   4. update check   the same question for the firmware, read only
 //   ... the person agrees ...
-//   5. autonomy status, then write /etc/novad1-update.rps
-//   6. safeboot script /etc/novad1-update.rps    stages it and restarts
+//   5. autonomy status, then write /etc/phylaxd1-update.rps
+//   6. safeboot script /etc/phylaxd1-update.rps    stages it and restarts
 //   7. the maintenance boot runs the script: install, then reboot
 //   8. the device comes back on a normal boot, new version, service running
 //
 // TWO SCRIPT LINES, NOT A CHAIN. The staged command goes through
 // shell_run_line_now, which is run_segment: pipes and redirection, but not `;`,
 // `&&` or `||` — those are split in run_line, and only the interactive prompt
-// calls that. `safeboot pkg install novad1 && reboot` asks pkg to install three
+// calls that. `safeboot pkg install phylaxd1 && reboot` asks pkg to install three
 // packages, two of them named "&&" and "reboot". A .rps file gets each of its
 // lines run separately, which is the thing actually wanted.
 //
@@ -1178,7 +1178,7 @@ void open_store(void) {
 // passed on to a script where only sudo can write. One in /nova could be
 // rewritten by any account before the restart. Writing it here needs the
 // same sudo the staging below does (the D1 service has it).
-#define UPD_SCRIPT "/etc/novad1-update.rps"
+#define UPD_SCRIPT "/etc/phylaxd1-update.rps"
 // sudo: a staged command runs with sudo at the next start, so staging one
 // needs it. The script's own lines then run with it and need no word of their
 // own.
@@ -1193,10 +1193,10 @@ void open_store(void) {
 // first non-blank character is '#', and the next person to read this file off a
 // device deserves to know what wrote it.
 static const char kUpdScript[] =
-    "# Nova D1 update. Runs on a maintenance boot, where nothing has loaded\n"
+    "# Phylax D1 update. Runs on a maintenance boot, where nothing has loaded\n"
     "# the package and it can be replaced. The reboot is unconditional: a\n"
     "# failed install must still come back to a device somebody can use.\n"
-    "pkg install novad1\n"
+    "pkg install phylaxd1\n"
     "reboot\n";
 
 // repo_version_cmp, which lives in the firmware and is not on the package ABI.
@@ -1302,7 +1302,7 @@ static void upd_os_compact(const char *row, char *out, unsigned cap) {
     out[n + 1 + m] = 0;
 }
 
-// --- staging, shared with `novad1 selfupdate` ------------------------------------------
+// --- staging, shared with `phylaxd1 selfupdate` ------------------------------------------
 
 // Will a maintenance boot reach the staged command, as somebody who can run it?
 //
@@ -1390,7 +1390,7 @@ void update_report_start(void) {
     char now[16] = "";
     fw_shell_run("pkg list", g_apps_out, APPS_OUT_BYTES);
     store_parse();
-    if (const char *v = upd_row_ver("novad1")) nova::copy(now, sizeof(now), v);
+    if (const char *v = upd_row_ver("phylaxd1")) nova::copy(now, sizeof(now), v);
     g_rows_n = 0;
     g_apps_out[0] = 0;
 
@@ -1481,7 +1481,7 @@ public:
             return;
         }
 
-        row(c, 0, "Nova D1", have_[0] ? have_ : "?", false);
+        row(c, 0, "Phylax D1", have_[0] ? have_ : "?", false);
         row(c, 1, sub_label(d1_), d1_ == UPD_NEWER ? avail_ : "", d1_ == UPD_NEWER);
         row(c, 2, "OS", os_have_[0] ? os_have_ : "?", false);
         row(c, 3, sub_label(os_), os_ == UPD_NEWER ? os_avail_ : "", false);
@@ -1503,7 +1503,7 @@ public:
         if (e == EV_SELECT_HOLD) { begin(); return ui::ACT_STAY; }
         if (e == EV_SELECT && d1_ == UPD_NEWER) {
             snprintf(g_confirm_q, sizeof(g_confirm_q),
-                     "Update Nova D1 to %s? It restarts.", avail_);
+                     "Update Phylax D1 to %s? It restarts.", avail_);
             ui::confirm(g_confirm_q, "Update", stage_yes, this);
             return ui::ACT_STAY;
         }
@@ -1617,7 +1617,7 @@ private:
 
             case S_LIST:
                 store_parse();
-                if (const char *v = upd_row_ver("novad1"))
+                if (const char *v = upd_row_ver("phylaxd1"))
                     nova::copy(have_, sizeof(have_), v);
                 g_rows_n = 0;
                 step_    = S_REPO;
@@ -1626,7 +1626,7 @@ private:
 
             case S_REPO:
                 store_parse();
-                if (const char *v = upd_row_ver("novad1"))
+                if (const char *v = upd_row_ver("phylaxd1"))
                     nova::copy(avail_, sizeof(avail_), v);
                 g_rows_n = 0;
                 d1_      = (int8_t)upd_state(have_, avail_);
@@ -1715,7 +1715,7 @@ void open_updates(void) {
 //
 // This is the whole of the third-party app framework on the screen side, and it
 // is deliberately small. The interesting question was answered in novaapps.h:
-// a Nova D1 screen cannot call into another package, so an app is DATA that
+// a Phylax D1 screen cannot call into another package, so an app is DATA that
 // this interprets rather than code that runs. What is left here is a Menu whose
 // items came off the filesystem instead of out of a static array.
 //

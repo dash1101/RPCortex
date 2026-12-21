@@ -41,7 +41,7 @@ failed. The readings (speeds, timings, free memory) are there to be compared
 with the last pre-release's: a check can pass and still be twice as slow.
 
 What it does not do: anything needing parts wired to the board, the 72-hour
-soak (tools/soak.py), the Nova D1 screen (tools/devsmoke.py), or updating
+soak (tools/soak.py), the Phylax D1 screen (tools/devsmoke.py), or updating
 firmware. It changes nothing on a board but the selftest package, installed or
 updated, and a file in /tmp that it removes; on an ESP32-S3, the hello app
 (installed or reinstalled) and a Pretest.Token setting, left reading "done".

@@ -1,7 +1,7 @@
 // Desc: One encoder and three buttons, turned into four gestures.
 // File: novainput.cpp
 #include "novainput.h"
-#include "novaboard.h"
+#include "phylaxboard.h"
 #include "novacore.h"
 
 #include "rpc_app.h"

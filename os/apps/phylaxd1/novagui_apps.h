@@ -33,7 +33,7 @@ void open_updates(void);
 // precisely so that the single output capture has a single owner.
 void open_user_app(void);
 
-// --- the update flow, shared with `novad1 selfupdate` -------------------------
+// --- the update flow, shared with `phylaxd1 selfupdate` -------------------------
 //
 // A package cannot install itself, so both routes stage the install on a
 // maintenance boot instead. The pieces are here rather than duplicated because

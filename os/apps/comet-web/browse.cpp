@@ -22,7 +22,7 @@
 #include <stdio.h>
 #include <string.h>
 
-// On demand: 78 KB while it runs (its code, when Nova D1 has the flash slot, and
+// On demand: 78 KB while it runs (its code, when Phylax D1 has the flash slot, and
 // the page), none the rest of the time.
 RPC_APP_VER_FLAGS("comet-web", "2.0", RPC_APP_F_ON_DEMAND | RPC_APP_HEAP_KB(40));
 

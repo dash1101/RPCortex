@@ -302,7 +302,7 @@ bool intr_check(void) {
     if (my_term() || my_dom() != 0) return false;
     // Only the shell's own task reads the wire. It is the task that runs every
     // command, a foreground package included, so a command polling for Ctrl+C
-    // still sees it. Any other task — a service, a background job, Nova D1's input
+    // still sees it. Any other task — a service, a background job, Phylax D1's input
     // and display tasks, all of which call this through fw_task_should_stop — would
     // be taking keystrokes meant for whoever is at the prompt, and with nowhere to
     // put them but the stash. A password typed at the login prompt came through

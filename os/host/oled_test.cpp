@@ -1,4 +1,4 @@
-// The oled display driver's panel code (apps/oled/oledpanel.h) against Nova D1's
+// The oled display driver's panel code (apps/oled/oledpanel.h) against Phylax D1's
 // display.cpp, the one proven on glass: both run over a bus that records every byte,
 // and for each controller the start-up sequence, a full frame, a frame with one page
 // changed, and the power, contrast and invert commands must be byte for byte the
@@ -9,10 +9,10 @@
 #include <stdlib.h>
 #include "../include/rpc_app.h"
 #include "fakefw_d1.inc"
-#include "../apps/novad1/novacore.cpp"
-#include "../apps/novad1/novacanvas.cpp"
-#include "../apps/novad1/novaboard.cpp"
-#include "../apps/novad1/display.cpp"
+#include "../apps/phylaxd1/novacore.cpp"
+#include "../apps/phylaxd1/novacanvas.cpp"
+#include "../apps/phylaxd1/phylaxboard.cpp"
+#include "../apps/phylaxd1/display.cpp"
 #include "../apps/oled/oledpanel.h"
 
 static int checks, fails;

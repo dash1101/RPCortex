@@ -1,4 +1,4 @@
-// Third-party Nova D1 apps: the scan, the manifest, and every way one is wrong.
+// Third-party Phylax D1 apps: the scan, the manifest, and every way one is wrong.
 //
 // This is the half of the app framework that has no screen in it, and that is
 // deliberate — a manifest is DATA, so every decision made about one can be
@@ -132,10 +132,10 @@ int fw_board(char *out, unsigned cap) { snprintf(out, cap, "pico2_w"); return 1;
 }  // extern "C"
 
 // The real thing.
-#include "../apps/novad1/novacore.cpp"
-#include "../apps/novad1/novaboard.cpp"
-#include "../apps/novad1/novamodtab.cpp"
-#include "../apps/novad1/novaapps.cpp"
+#include "../apps/phylaxd1/novacore.cpp"
+#include "../apps/phylaxd1/phylaxboard.cpp"
+#include "../apps/phylaxd1/novamodtab.cpp"
+#include "../apps/phylaxd1/novaapps.cpp"
 
 using namespace nova;
 using namespace nova::napps;
@@ -523,7 +523,7 @@ static void test_url_filename(void) {
 // not parse is worse than no sample.
 
 static void test_example(void) {
-    const char *path = "../apps/novad1/examples/devcheck.napp";
+    const char *path = "../apps/phylaxd1/examples/devcheck.napp";
     FILE *f = fopen(path, "rb");
     ok(f != nullptr, "the shipped example exists");
     if (!f) return;

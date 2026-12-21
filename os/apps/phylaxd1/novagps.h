@@ -32,7 +32,7 @@ struct Fix {
 };
 
 // The GPIO -> UART peripheral mapping is a fixed property of the RP2040 and RP2350, not a board
-// choice, so it is derived from the pin. Matches novaboard.cpp's own uart_ctrl().
+// choice, so it is derived from the pin. Matches phylaxboard.cpp's own uart_ctrl().
 inline unsigned uart_bus(int gpio) { return (unsigned)(((gpio / 4) + 1) >> 1) & 1u; }
 
 // Bytes off a UART into whole lines. A line ends at CR or LF, either or both; one too long to be NMEA

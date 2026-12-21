@@ -4,7 +4,7 @@
 #include "novagui.h"
 #include "novakeys.h"
 #include "novacore.h"
-#include "novaboard.h"
+#include "phylaxboard.h"
 #include "novagps.h"
 #include "novawigle.h"
 
@@ -894,7 +894,7 @@ static bool wd_open_part(void) {
         WdOut o = { g_wd_buf, 0, WD_BUF };
         o.b[0] = 0;
         codec::Sink k = { wd_put, &o };
-        if (!wigle::put_header(k, "NovaD1")) return false;
+        if (!wigle::put_header(k, "PhylaxD1")) return false;
         g_wd_bytes = o.n;
         g_wd_len   = 0;
         return fw_file_write(g_wd_path, g_wd_buf, o.n) != 0;

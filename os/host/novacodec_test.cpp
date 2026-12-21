@@ -7,14 +7,14 @@
 // MicroPython modules could not be asked, because they had no limits: output that
 // does not fit, a sink that fills, and a file with more durations than the caller's
 // array.
-#include "../apps/novad1/novasub.cpp"
-#include "../apps/novad1/novair.cpp"
-#include "../apps/novad1/novanfc.cpp"
-#include "../apps/novad1/novaoui.cpp"
-#include "../apps/novad1/novatotp.cpp"
-#include "../apps/novad1/novagps.cpp"
-#include "../apps/novad1/novawigle.cpp"
-#include "../apps/novad1/novanfcdump.cpp"
+#include "../apps/phylaxd1/novasub.cpp"
+#include "../apps/phylaxd1/novair.cpp"
+#include "../apps/phylaxd1/novanfc.cpp"
+#include "../apps/phylaxd1/novaoui.cpp"
+#include "../apps/phylaxd1/novatotp.cpp"
+#include "../apps/phylaxd1/novagps.cpp"
+#include "../apps/phylaxd1/novawigle.cpp"
+#include "../apps/phylaxd1/novanfcdump.cpp"
 
 #include <stdio.h>
 #include <string.h>

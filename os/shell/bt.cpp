@@ -55,7 +55,7 @@
 // A BLE legacy advertisement is at most 31 octets, a run of (length, type,
 // data...) elements. Everything below fills that raw buffer.
 //
-// The two "ping" payloads are the proximity-spam beacons the v1 Nova D1 offered
+// The two "ping" payloads are the proximity-spam beacons the v1 Phylax D1 offered
 // as "Ping iPhone" / "Ping Android": a crafted advertisement that makes a phone
 // nearby raise a pairing/setup card. The formats are public and unauthenticated
 // — which is exactly why the card can be spoofed at all — and are grounded in:

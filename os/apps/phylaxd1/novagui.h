@@ -180,7 +180,7 @@ uint8_t contrast_setting(void);
 void hold_lit(bool on);
 
 // Ask the runner to bring the panel to full brightness at the top of its next
-// drain. For a headless driver — `novad1 tap` — whose injected gesture would
+// drain. For a headless driver — `phylaxd1 tap` — whose injected gesture would
 // otherwise be spent waking a dimmed or dark panel instead of reaching the
 // screen. Safe to call from another task: it only sets a flag, and the wake
 // itself (an I2C write and the level state) happens on the runner's own task

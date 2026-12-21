@@ -133,7 +133,7 @@ recognised".
   write is a property of the address, not of the driver hoping to find something there.
 - **Pins** come from the person (`driver scan i2c 4 5`) or the board profile
   (`Board.I2C` in the registry, `"<sda> <scl>"`, which only sudo can set). Phylax D1's
-  profiles (`novaboard`) name its buses; setting `Board.I2C` from the active profile is
+  profiles (`phylaxboard`) name its buses; setting `Board.I2C` from the active profile is
   the D1 side of this. Nothing is probed on pins nobody named.
 - **Consent.** A scan suggests; it never installs. `sudo driver install <name>` and
   `sudo driver use <class> <name>` are separate steps a person takes.

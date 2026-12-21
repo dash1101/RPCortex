@@ -3,7 +3,7 @@
 #include "novabootcheck.h"
 #include "novagui.h"
 #include "novacore.h"
-#include "novaboard.h"
+#include "phylaxboard.h"
 #include "novamodtab.h"
 #include "novapower.h"
 #include "novalog.h"
@@ -266,12 +266,12 @@ void BootCheckScreen::draw_intro(Canvas &c) {
 
     // The name, wiped in from the left.
     uint32_t into = intro_ - RING_MS;
-    int full  = c.text_width("Nova D1", 2, false);
+    int full  = c.text_width("Phylax D1", 2, false);
     int x0    = cx - full / 2;
     uint32_t span = NAME_MS - RING_MS;
     int shown = span ? (int)(into * (uint32_t)full / span) : full;
     if (shown > full) shown = full;
-    c.text(x0, cy - 13, "Nova D1", 1, 2, false);
+    c.text(x0, cy - 13, "Phylax D1", 1, 2, false);
     if (shown < full) c.fill_rect(x0 + shown, cy - 15, full - shown + 2, 19, 0);
 
     if (intro_ >= NAME_MS) {

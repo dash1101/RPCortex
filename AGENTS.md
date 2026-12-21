@@ -33,7 +33,7 @@ RP2350, run unprivileged under the MPU, Wi-Fi and HTTPS on the wireless boards,
 Bluetooth, a USB drive mode, a script language (`.rps`), and over-the-air updates
 with a recovery ladder.
 
-The OS is a platform. **Nova D1**, a handheld multi-tool UI (`os/apps/novad1`), is
+The OS is a platform. **Phylax D1**, a handheld multi-tool UI (`os/apps/phylaxd1`), is
 the flagship package built on it; it is not part of v2.0 and ships with v2.1.
 
 Boards (`./build.sh <board>`):
@@ -517,7 +517,7 @@ D1's workers do this, on either core), and `link`'s `EXEC`. So:
 
 ### Hardware specifics
 
-- Pin assignments for Nova D1 (v2.1) come from its board profiles (`os/apps/novad1/novaboard.*`), never from per-driver defaults.
+- Pin assignments for Phylax D1 (v2.1) come from its board profiles (`os/apps/phylaxd1/phylaxboard.*`), never from per-driver defaults.
 - **RP2040 MPU:** the smallest region is 256 bytes. A 32-byte window is one
   enabled subregion of a 256-byte region (`mpu_v6_encode_window32`).
 - **Watchdog scratch registers:** `scratch[4]` is the SDK's, `scratch[5]` the

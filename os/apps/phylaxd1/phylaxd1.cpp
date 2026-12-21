@@ -1,31 +1,31 @@
-// Desc: The Nova D1 entry point — the `d1` command and the pin editor.
-// File: novad1.cpp
+// Desc: The Phylax D1 entry point — the `d1` command and the pin editor.
+// File: phylaxd1.cpp
 //
 // Orchestration. This is the only file allowed to know about every layer, and
 // the only one that registers anything with the shell.
 //
-// Nova D1 is a PACKAGE. It is installed with `pkg install novad1` and removed
-// with `pkg remove novad1`, its commands appear and disappear with it, and a
+// Phylax D1 is a PACKAGE. It is installed with `pkg install phylaxd1` and removed
+// with `pkg remove phylaxd1`, its commands appear and disappear with it, and a
 // version that misbehaves costs a command rather than a device. That was true of
 // the MicroPython suite and it stays true here — the alternative, shipping a
 // custom firmware build per device, is what makes a thing nobody can install.
 #include "rpc_app.h"
 #include "novacore.h"
-#include "novaboard.h"
+#include "phylaxboard.h"
 #include "novamodtab.h"
 #include "novagui.h"
 #include "display.h"
-#include "novad1cmd.h"
+#include "phylaxd1cmd.h"
 #include "novalog.h"
 
 #include <string.h>
 #include <stdio.h>
 
-// One version string. It was written out three times — the header, `novad1
-// help` and `novad1 info` — and three copies of a number that must agree is a
+// One version string. It was written out three times — the header, `phylaxd1
+// help` and `phylaxd1 info` — and three copies of a number that must agree is a
 // version that eventually disagrees with itself in a way nobody notices until a
 // bug report quotes the wrong one.
-#define NOVAD1_VER "1.8.2"
+#define PHYLAXD1_VER "1.9.0"
 
 // No heap. Every task a package starts gets a sandbox heap of its own for as long
 // as it runs, 12 KB unless the package says it never allocates; the screen and
@@ -33,7 +33,7 @@
 // (the one allocation, the NFC dump, is static now). On a Pico 2 W with the
 // tailnet node running, those 24 KB were the difference between the screen
 // starting and "no memory to sandbox it".
-RPC_APP_VER_FLAGS("novad1", NOVAD1_VER, RPC_APP_F_NO_HEAP);
+RPC_APP_VER_FLAGS("phylaxd1", PHYLAXD1_VER, RPC_APP_F_NO_HEAP);
 
 namespace {
 
@@ -56,7 +56,7 @@ void pins_show(void) {
     fw_printf("%s (%s)\n", nova::board::board_name(), nova::board::board_id());
     const char *det = nova::board::detect();
     if (!det)
-        fw_printf("  This board has no Nova D1 profile.\n");
+        fw_printf("  This board has no Phylax D1 profile.\n");
     else if (strcmp(det, nova::board::board_id()) != 0)
         fw_printf("  Detected %s, overridden to %s.\n", det, nova::board::board_id());
     fw_printf("\n");
@@ -112,7 +112,7 @@ int cmd_pins(int argc, char **argv) {
     }
 
     if (!strcmp(argv[1], "set")) {
-        if (argc < 4) { fw_printf("Usage: novad1 pins set <name> <gpio>\n"); return 1; }
+        if (argc < 4) { fw_printf("Usage: phylaxd1 pins set <name> <gpio>\n"); return 1; }
         PinId id = nova::board::by_name(argv[2]);
         if (id == PIN_COUNT) { fw_printf("No pin called '%s'.\n", argv[2]); return 1; }
         int g = 0;
@@ -137,7 +137,7 @@ int cmd_pins(int argc, char **argv) {
     }
 
     if (!strcmp(argv[1], "clear")) {
-        if (argc < 3) { fw_printf("Usage: novad1 pins clear <name>\n"); return 1; }
+        if (argc < 3) { fw_printf("Usage: phylaxd1 pins clear <name>\n"); return 1; }
         PinId id = nova::board::by_name(argv[2]);
         if (id == PIN_COUNT) { fw_printf("No pin called '%s'.\n", argv[2]); return 1; }
         nova::board::clear(id);
@@ -148,15 +148,15 @@ int cmd_pins(int argc, char **argv) {
         return 0;
     }
 
-    fw_printf("novad1 pins [check | board [<id>|auto] | set <name> <gpio> | clear <name>]\n");
+    fw_printf("phylaxd1 pins [check | board [<id>|auto] | set <name> <gpio> | clear <name>]\n");
     return 1;
 }
 
 // --- d1 ---------------------------------------------------------------------
 
 void usage(void) {
-    fw_printf("Nova D1 " NOVAD1_VER " - the handheld multi-tool\n\n");
-    fw_printf("  setup                  make it a Nova D1: storage, pins, the boot service\n");
+    fw_printf("Phylax D1 " PHYLAXD1_VER " - the handheld multi-tool\n\n");
+    fw_printf("  setup                  make it a Phylax D1: storage, pins, the boot service\n");
     fw_printf("  gui [--bg]             run the screen, in front or in the background\n");
     fw_printf("  service start|stop|restart|status\n");
     fw_printf("  refresh                restart the screen with the current pins\n");
@@ -177,11 +177,11 @@ void usage(void) {
     fw_printf("  notify [<text>|clear]  the notification queue\n");
     fw_printf("  logs [n|clear]         the event log\n");
     fw_printf("  wifiprobe              can this hardware capture 802.11\n");
-    fw_printf("  selfupdate             fetch and install a newer Nova D1\n");
+    fw_printf("  selfupdate             fetch and install a newer Phylax D1\n");
     fw_printf("\n");
     fw_printf("Not built yet: wardrive, ble, radar, fire, store, web.\n");
-    fw_printf("Short form: `d1` does everything `novad1` does.\n");
-    fw_printf("Wiring is per board — `novad1 pins` needs no registry editing.\n");
+    fw_printf("Short form: `d1` does everything `phylaxd1` does, and so does the old name `novad1`.\n");
+    fw_printf("Wiring is per board — `phylaxd1 pins` needs no registry editing.\n");
 }
 
 // --- d1 scan -------------------------------------------------------------------
@@ -222,7 +222,7 @@ int cmd_scan(void) {
 
 int cmd_gui(int argc, char **argv) {
     bool bg = (argc > 2 && (!strcmp(argv[2], "--bg") || !strcmp(argv[2], "-b")));
-    // The body of this lives in novad1cmd.cpp, because `service start` and
+    // The body of this lives in phylaxd1cmd.cpp, because `service start` and
     // `service restart` need the same thing and used to get it by asking the
     // shell to run this command — which re-enters the package on a task that is
     // already inside it. See screen_start()'s note for what that cost.
@@ -270,7 +270,7 @@ int cmd_display_test(void) {
     // "shown" lines and a screen that never changed.
     if (nova::gui::started()) {
         fw_printf("The screen task is running and would paint over the test.\n");
-        fw_printf("  novad1 service stop     then try again\n");
+        fw_printf("  phylaxd1 service stop     then try again\n");
         return 1;
     }
 
@@ -281,7 +281,7 @@ int cmd_display_test(void) {
     const char *cfg = nova::reg(NOVA_KEY_PREFIX "Display", "");
     if (cfg[0]) {
         fw_printf("Configured: %s  (this overrides the default)\n", cfg);
-        fw_printf("  novad1 display auto     to go back to the default\n\n");
+        fw_printf("  phylaxd1 display auto     to go back to the default\n\n");
     }
 
     fw_printf("Watch the panel. Each controller gets four seconds.\n\n");
@@ -308,7 +308,7 @@ int cmd_display_test(void) {
     c.clear(0);
     nova::display().show(c);
     fw_printf("\nWhichever one you could read is the panel:\n");
-    fw_printf("  novad1 display <that one>\n");
+    fw_printf("  phylaxd1 display <that one>\n");
     fw_printf("If two looked right, prefer the one that was not shifted sideways.\n");
     return 0;
 }
@@ -338,7 +338,7 @@ int cmd_display(int argc, char **argv) {
 int cmd_status(void) {
     char b[24];
     fw_board(b, sizeof(b));
-    fw_printf("Nova D1 " NOVAD1_VER " on %s\n", b);
+    fw_printf("Phylax D1 " PHYLAXD1_VER " on %s\n", b);
     fw_printf("  profile   %s (%s)\n", nova::board::board_id(), nova::board::board_name());
     fw_printf("  display   %s\n", nova::board::display_bus());
     fw_printf("  storage   %s\n", fw_file_exists(NOVA_ROOT) ? NOVA_ROOT : "not created yet");
@@ -366,7 +366,7 @@ int cmd_d1(int argc, char **argv) {
     if (!strcmp(sub, "perf"))    return cmd_perf();
     if (!strcmp(sub, "display")) return cmd_display(argc, argv);
     if (!strcmp(sub, "gui"))     return cmd_gui(argc, argv);
-    // `novad1 start` is what people type, and answering "don't know 'start'"
+    // `phylaxd1 start` is what people type, and answering "don't know 'start'"
     // when `service start` exists is a wall for no reason.
     if (!strcmp(sub, "start")) {
         char *fake[3] = { argv[0], (char *)"service", (char *)"start" };
@@ -411,7 +411,7 @@ int cmd_d1(int argc, char **argv) {
         return 1;
     }
 
-    fw_printf("Nova D1: don't know '%s'. Try `novad1 help`.\n", sub);
+    fw_printf("Phylax D1: don't know '%s'. Try `phylaxd1 help`.\n", sub);
     return 1;
 }
 
@@ -420,11 +420,17 @@ int cmd_d1(int argc, char **argv) {
 extern "C" int app_main(int arg) {
     (void)arg;
     nova::paths_init();
-    // novad1 FIRST, because that is the device's name and it is what the help,
+    // phylaxd1 FIRST, because that is the device's name and it is what the help,
     // the service entry and every message here say. `d1` is the short form kept
     // for typing and for the scripts people already have — the MicroPython
     // suite answered to both and there is no reason to take one away.
-    rpc_register_command("novad1", "Nova D1 - the handheld multi-tool", cmd_d1);
-    rpc_register_command("d1", "Nova D1 - short for novad1", cmd_d1);
+    rpc_register_command("phylaxd1", "Phylax D1 - the handheld multi-tool", cmd_d1);
+    rpc_register_command("d1", "Phylax D1 - short for phylaxd1", cmd_d1);
+    // The name before Phylax D1, answered exactly as before and without comment:
+    // the boot service an older setup wrote ("novad1 gui --bg"), scripts and
+    // habits all still use it. While a package called novad1 is still installed
+    // (between `pkg install phylaxd1` and the replace retiring it) that package
+    // owns the name and this registration is refused, which is harmless.
+    rpc_register_command(PHYLAX_OLD_CMD, "Phylax D1 - its name before the rename", cmd_d1);
     return 0;
 }

@@ -557,7 +557,7 @@ struct TaskShell {
     // Not the console's foreground: a `bg` job or service, or a task a command
     // left running when it returned (a GUI started with --bg). Its domain's
     // Ctrl+C does not reach it; `kill` still does. Inherited by what it spawns.
-    // Without it, Nova D1's input task, started in the background, stopped at
+    // Without it, Phylax D1's input task, started in the background, stopped at
     // the next Ctrl+C anyone typed at the console, or that rpc sent connecting.
     bool        intr_detached;
     const TaskTerm *term;

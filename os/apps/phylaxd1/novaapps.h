@@ -1,15 +1,15 @@
 // Desc: Third-party apps — finding them on disk, and reading what they say.
 // File: novaapps.h
 //
-// A Nova D1 app written by somebody else is ONE TEXT FILE and nothing else. It
+// A Phylax D1 app written by somebody else is ONE TEXT FILE and nothing else. It
 // is never executed; it is read. That is the whole security story, and it is
 // the reason this shape was chosen over the obvious one.
 //
-// The obvious one — a third-party PACKAGE that Nova D1 calls to draw a screen —
-// cannot work. sandbox_enter keeps one package call per task, and a Nova D1
-// screen is already inside one: the GUI task is in Nova D1's sandbox, and so is
+// The obvious one — a third-party PACKAGE that Phylax D1 calls to draw a screen —
+// cannot work. sandbox_enter keeps one package call per task, and a Phylax D1
+// screen is already inside one: the GUI task is in Phylax D1's sandbox, and so is
 // the job task every screen spawns to run a command. So a package command
-// dispatched from any Nova D1 screen is refused by app_run_owner, correctly.
+// dispatched from any Phylax D1 screen is refused by app_run_owner, correctly.
 // The MicroPython suite got away with `exec`ing a downloaded module and said so
 // out loud in its own docs; there is no eval here and no honest equivalent.
 //
@@ -84,7 +84,7 @@ const char *fault_text(NappFault f);
 //
 // A PREFIX rather than the bare stem, so an app called cc1101.napp cannot land
 // a second row in the catalogue under a key a built-in already owns — where
-// `novad1 apps hide cc1101` would hit both of them and the icon map would hand
+// `phylaxd1 apps hide cc1101` would hit both of them and the icon map would hand
 // the newcomer the radio glyph. The MicroPython suite prefixed for a related
 // reason and it was the right instinct.
 #define NAPP_KEY_PREFIX "app_"
@@ -94,7 +94,7 @@ struct NappItem {
     char      key[20];        // NAPP_KEY_PREFIX and the file's stem
     char      label[15];      // app.name, trimmed to fit an icon caption
     char      file[40];       // the name inside NOVA_APPS_DIR
-    char      ver[12];        // app.ver, for `novad1 apps`
+    char      ver[12];        // app.ver, for `phylaxd1 apps`
     Category  cat;
     NappFault fault;          // what the HEADER already knows is wrong
 };

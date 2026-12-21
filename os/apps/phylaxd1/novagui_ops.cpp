@@ -4,7 +4,7 @@
 #include "novagui.h"
 #include "novakeys.h"
 #include "novacore.h"
-#include "novaboard.h"
+#include "phylaxboard.h"
 #include "novamodtab.h"
 #include "novabootcheck.h"
 #include "novapower.h"
@@ -24,7 +24,7 @@ using ui::Action;
 // --- running a command without stopping the screen ----------------------------------
 //
 // fw_shell_run is synchronous, and a real command takes tens of milliseconds at
-// best and several seconds at worst — `novad1 setup` writes to flash, `wifi
+// best and several seconds at worst — `phylaxd1 setup` writes to flash, `wifi
 // autoconnect` waits on a network. Called from on_event it would block the UI
 // loop with the PREVIOUS frame still on the panel, so the device would look dead
 // for exactly as long as the work took and there would be nothing on screen to
@@ -420,7 +420,7 @@ public:
 //
 // The Security group has had four rows about a lock since the port started, and
 // until now nothing on the device ever read what they wrote. Apps.NovaD1_PIN,
-// Lock_Kind and LockSec were set by that screen and by `novad1 pin`, and no code
+// Lock_Kind and LockSec were set by that screen and by `phylaxd1 pin`, and no code
 // anywhere asked for them: the settings were real, the lock was not.
 //
 // Two hooks in the UI leaf were built for this and were unused, which is where
@@ -430,7 +430,7 @@ public:
 //
 // WHAT IT IS, said plainly, because the scope decides the design. It guards the
 // PANEL against somebody picking the device up — not the shell, not the files,
-// not a thief. The code is in the registry in the clear, `novad1 pin clear` over
+// not a thief. The code is in the registry in the clear, `phylaxd1 pin clear` over
 // a cable removes it, and it does NOT engage at boot. That last one is a
 // deliberate limit rather than an oversight: this runs as a boot service on
 // boards whose buttons are not always finished, and a device that comes up
@@ -521,7 +521,7 @@ public:
         c.text_centred(6, t, 1, 2, false);
 
         char name[20];
-        nova::ellipsize(name, sizeof(name), nova::reg(NOVA_KEY_PREFIX "Name", "Nova D1"), 20);
+        nova::ellipsize(name, sizeof(name), nova::reg(NOVA_KEY_PREFIX "Name", "Phylax D1"), 20);
         c.text_centred(28, name, 1);
 
         // The padlock, drawn rather than spelled: at this size a shackle over a
@@ -544,7 +544,7 @@ public:
     bool tick(uint32_t) override {
         // Two ways off this screen, and the second one was missing. The ordinary
         // way is a correct code (g_lock_pass). The other is the lock being cleared
-        // from under it: `novad1 pin clear` over serial sets Lock_Kind to none
+        // from under it: `phylaxd1 pin clear` over serial sets Lock_Kind to none
         // while this screen is up, and it leaves lock_armed() false. Without the
         // second half of this test the screen stayed, and with the code now empty
         // nothing entered on the pad could ever match it — a device locked out of
@@ -688,7 +688,7 @@ static Action power_help(void *, int) {
 
 // The OS's own latch, not a flag of this package's.
 //
-// The MicroPython suite kept its own and everything that was not Nova D1 code
+// The MicroPython suite kept its own and everything that was not Phylax D1 code
 // walked straight past it — `wifi scan` from the shell brought the radio back up
 // while the screen still said incognito. `radio off` puts the lock underneath
 // the network layer, where there is no path around it and it survives a reboot.
@@ -1148,14 +1148,14 @@ static Action fix_clear_log(void *, int) {
 
 static Action fix_wifi_join(void *, int)   { push_output("WiFi", "wifi autoconnect"); return ui::ACT_STAY; }
 static Action fix_wifi_state(void *, int)  { push_output("WiFi", "wifi status"); return ui::ACT_STAY; }
-static Action fix_setup(void *, int)       { push_output("Setup", "novad1 setup"); return ui::ACT_STAY; }
+static Action fix_setup(void *, int)       { push_output("Setup", "phylaxd1 setup"); return ui::ACT_STAY; }
 
 static Action fix_restart(void *, int) {
-    // This one does not get to report back, and it cannot be made to. `novad1
+    // This one does not get to report back, and it cannot be made to. `phylaxd1
     // refresh` stops and restarts the GUI service, so the task that owns this
     // pane is gone before the command it started has finished — the screen
     // people actually see next is the boot check on the way back up.
-    push_output("Restart", "novad1 refresh");
+    push_output("Restart", "phylaxd1 refresh");
     return ui::ACT_STAY;
 }
 
@@ -1222,7 +1222,7 @@ static Action cmd_row(void *, int index);
 
 static const ui::MenuItem kCmdItems[] = {
     { "System info",  cmd_row, nullptr },
-    { "Nova status",  cmd_row, nullptr },
+    { "Phylax status",cmd_row, nullptr },
     { "Memory",       cmd_row, nullptr },
     { "Reclaimable",  cmd_row, nullptr },
     { "Storage",      cmd_row, nullptr },
@@ -1231,7 +1231,7 @@ static const ui::MenuItem kCmdItems[] = {
     { "Pins",         cmd_row, nullptr },
     { "WiFi status",  cmd_row, nullptr },
     { "Radio lock",   cmd_row, nullptr },
-    { "Nova logs",    cmd_row, nullptr },
+    { "Phylax logs",  cmd_row, nullptr },
     { "Version",      cmd_row, nullptr },
 };
 
@@ -1240,16 +1240,16 @@ static const ui::MenuItem kCmdItems[] = {
 // mean copying every row into one at open time.
 static const char *const kCmdLines[] = {
     "sysinfo",
-    "novad1 status",
+    "phylaxd1 status",
     "meminfo",
     "freeup",
     "df",
     "uptime",
     "ps",
-    "novad1 pins",
+    "phylaxd1 pins",
     "wifi status",
     "radio status",
-    "novad1 logs",
+    "phylaxd1 logs",
     "ver",
 };
 

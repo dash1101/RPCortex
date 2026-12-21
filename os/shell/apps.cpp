@@ -1440,7 +1440,7 @@ const void *apps_owner_of(const char *name) {
 // --- packages that load when used ----------------------------------------------
 //
 // A big package used now and then (browse is 78 KB loaded: its code in RAM when
-// Nova D1 has the flash slot, and a 48 KB page) would otherwise hold that memory
+// Phylax D1 has the flash slot, and a 48 KB page) would otherwise hold that memory
 // from boot to power-off. Such a package is loaded once to learn what commands it
 // registers, which are noted here with copies of their names and help lines (the
 // originals point into the image being freed), and unloaded. Typing one of them
@@ -1448,7 +1448,7 @@ const void *apps_owner_of(const char *name) {
 // shell.cpp's dispatch).
 //
 // EVERY package, since this pass, not only those that set RPC_APP_F_ON_DEMAND.
-// A Pico 2 W an hour into use had greet, bench, probe, tuidemo, httpd and Nova D1
+// A Pico 2 W an hour into use had greet, bench, probe, tuidemo, httpd and Phylax D1
 // resident and idle, and could not find room for an HTTPS connection. One that
 // must stay says RPC_APP_F_RESIDENT; one with neither flag (everything built
 // before) stays for RES_IDLE_MS after a use and then goes; one with a task still
@@ -1875,7 +1875,7 @@ int apps_demand_load(const char *cmd, char *pkg, uint32_t cap) {
         pkg[0] = 0;                                  // no use held: nothing to end
         if (!dl.refused) {
             // Say what is in the way. A package's data loads as one piece, so this
-            // is a layout problem as often as a shortage: Nova D1 (68 KB of data)
+            // is a layout problem as often as a shortage: Phylax D1 (68 KB of data)
             // failed with 146 KB free when tailnet came up before it, in pieces of
             // 58 and 49 KB. The order a restart starts them in leaves the room.
             // Two lines: one out_err line is cut at its buffer's width.
@@ -1985,7 +1985,7 @@ static int launch_loaded(LoadedApp *appp, int arg, bool quiet, uint32_t before) 
     DemandLoad *dl = (DemandLoad *)task_shell()->demand_load;
     bool for_use = dl && !strcmp(dl->name, app.header.name);
     // A task it started in app_main is still to run, or running: its code must
-    // stay, whatever else is decided here. (DEVICE-UNCONFIRMED for Nova D1's
+    // stay, whatever else is decided here. (DEVICE-UNCONFIRMED for Phylax D1's
     // screen started by a service under this rule; `httpd bg` was seen staying
     // loaded while it served and unloading after `httpd stop`.)
     bool busy = pkg_tasks_pending(app.image) || task_app_mem_holder(app.image) >= 0;

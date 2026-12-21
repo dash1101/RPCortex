@@ -1,7 +1,7 @@
 // Desc: Battery level and USB power, and the honest gaps in both.
 // File: novapower.cpp
 #include "novapower.h"
-#include "novaboard.h"
+#include "phylaxboard.h"
 #include "novacore.h"
 
 #include "rpc_app.h"

@@ -26,11 +26,11 @@
 //     says so rather than drawing "no tasks" over a list nobody could read.
 //   * A package command cannot be run through fw_shell_run from inside a package
 //     command — the firmware refuses it. `ps`, `kill` and `service` are all
-//     firmware commands, so nothing here shells out to `novad1 ...`.
+//     firmware commands, so nothing here shells out to `phylaxd1 ...`.
 //   * `service remove <n>` RENUMBERS everything after it. The index on the panel
 //     is stale the moment any removal succeeds, so a removal re-reads the list
 //     and finds its entry again. See remove_task below; that lesson cost two
-//     passes in novad1cmd.cpp and there is no reason to pay for it twice.
+//     passes in phylaxd1cmd.cpp and there is no reason to pay for it twice.
 //   * A refresh is a shell round trip. `ps` is sampled once a second, the way
 //     the Resources screen samples its readings; the boot list is not sampled at
 //     all, because it only changes when something changes it.
@@ -134,7 +134,7 @@ static int tasks_shell_task(void *arg) {
 // listing_index_of does the finding, because it is the function that has already
 // been got wrong once and made right — it steps over the leading blanks and over
 // the ANSI escapes a firmware before 2.0.1 leaves in the row. But it matches a
-// SUBSTRING, so with both "novad1 gui" and "novad1 gui --bg" registered, asking
+// SUBSTRING, so with both "phylaxd1 gui" and "phylaxd1 gui --bg" registered, asking
 // for the shorter one finds the longer row first. The answer is read back out of
 // the same listing and compared for equality before anything is removed; a
 // mismatch is reported as the list having changed rather than acted on.
@@ -262,7 +262,7 @@ static bool first_complaint(const char *text, char *out, unsigned cap) {
 }
 
 // The first line that is not blank and not tagged, without any tag. For showing
-// a command's own reply — "Removed: novad1 gui --bg" — in its own words rather
+// a command's own reply — "Removed: phylaxd1 gui --bg" — in its own words rather
 // than in a second set that could drift from it.
 static bool first_reply(const char *text, char *out, unsigned cap) {
     for (const char *p = text; *p; ) {
@@ -471,7 +471,7 @@ static bool ps_sample_tick(uint32_t dt, uint32_t *acc) {
 // list_command in jobs.cpp, with the colour taken out:
 //
 //     "[:] Services:"
-//     "   1  novad1 gui --bg"
+//     "   1  phylaxd1 gui --bg"
 //     "   2  httpd --port 80"
 //     "  Live state is in 'ps'; services run as ordinary tasks."
 //
@@ -573,12 +573,15 @@ static void parse_services(const char *text) {
     g_tasks_svc_read = classify(text, g_tasks_nsvc, "(none)");
 }
 
-// Is this the entry that starts the Nova D1's own screen? Matched on its text,
+// Is this the entry that starts the Phylax D1's own screen? Matched on its text,
 // because a service list holds command lines and nothing else — there is no
-// identity to match on. `novad1 setup` registers "novad1 gui --bg", and the two
-// words together are what tells it apart from `novad1 scan` in a startup list.
+// identity to match on. `phylaxd1 setup` registers "phylaxd1 gui --bg", and the two
+// words together are what tells it apart from `phylaxd1 scan` in a startup list.
 static bool is_screen_service(const char *cmd) {
-    return strstr(cmd, "novad1") != nullptr && strstr(cmd, "gui") != nullptr;
+    // The old name too: a board set up before the rename still has
+    // "novad1 gui --bg", which the alias keeps running.
+    return (strstr(cmd, PHYLAX_CMD) != nullptr || strstr(cmd, PHYLAX_OLD_CMD) != nullptr) &&
+           strstr(cmd, "gui") != nullptr;
 }
 
 // --- what was agreed to ------------------------------------------------------------
@@ -988,9 +991,9 @@ static const char *const kWhyGeneral =
     "does not. To stop this only until the next boot, use Running tasks.";
 
 static const char *const kWhyScreen =
-    "This is what starts the Nova D1 screen at boot. Remove it and the device "
+    "This is what starts the Phylax D1 screen at boot. Remove it and the device "
     "boots to a dark panel with nothing on it to say why. Only the serial shell "
-    "can put it back: novad1 setup.";
+    "can put it back: phylaxd1 setup.";
 
 class ServiceScreen : public Screen {
 public:

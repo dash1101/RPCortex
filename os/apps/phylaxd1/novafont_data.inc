@@ -1,6 +1,6 @@
 // Generated from the MicroPython suite's novafont5x7.py — verified byte for
 // byte against it, and against the firmware's own copy in core/framebuf.cpp.
-// Regenerating: repo/tools/novad1/genfont5x7.py <font.h>
+// Regenerating: repo/tools/phylaxd1/genfont5x7.py <font.h>
 //
 // 5x7, column-packed: one byte per column, bit (1 << row) is a pixel, row 0 at
 // the top. ASCII 0x20 to 0x7e, 95 glyphs, 5 bytes each.

@@ -42,7 +42,7 @@
 //     are in the background.
 //   - Pico 2 W running the tailnet package: 241 KB of 320 KB used, the largest
 //     free block 33 KB; tailnet alone holds 102 KB (46 KB of code it runs from
-//     RAM, the flash slot being Nova D1's). htop then needs a sandbox (two
+//     RAM, the flash slot being Phylax D1's). htop then needs a sandbox (two
 //     blocks of about 12 KB), its own 13 KB and a 12 KB terminal frame. From the
 //     console it started; inside `tabs`, with the tabs' screens and histories
 //     beside it, it was refused (the log showed the histories thrown away and

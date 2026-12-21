@@ -14,7 +14,7 @@ read it out of a template-instantiation error half an hour afterwards.
 """
 import collections, glob, os, re, sys
 
-FILES = sorted(glob.glob(os.path.join(os.path.dirname(__file__), 'apps/novad1/*.cpp')))
+FILES = sorted(glob.glob(os.path.join(os.path.dirname(__file__), 'apps/phylaxd1/*.cpp')))
 
 PATTERNS = [
     re.compile(r'^(?:class|struct)\s+(\w+)\s*(?::|\{)', re.M),      # types

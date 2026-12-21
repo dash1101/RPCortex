@@ -1892,7 +1892,7 @@ static int check_pic(const char *path) {
     // And the slack, because a bound that is merely SAFE can also be useless.
     // Nearly all of it is the veneer pool's ceiling — one per firmware function
     // the ABI exports — and if that clamp ever stops applying the bound jumps to
-    // one veneer per relocation, which for a Nova D1 is 100 KB of a 256 KB slot
+    // one veneer per relocation, which for a Phylax D1 is 100 KB of a 256 KB slot
     // and would start refusing packages that fit perfectly well.
     if (need - real_body > 32u * 1024u) {
         printf("       FAIL body bound %u B overshoots the real %u B by %u\n",
@@ -2514,7 +2514,7 @@ static int check_movw_fixture(void) {
 // and nothing forces it to be 4-aligned: section PLACEMENT is always rounded up
 // to at least 4 bytes (the `al < 4 ? 4 : al` in both layout loops), but the byte
 // offset a relocation sits at WITHIN its own section is whatever the compiler
-// emitted. On Nova D1, one of ~2474 GOT_BREL sites lands on a halfword boundary —
+// emitted. On Phylax D1, one of ~2474 GOT_BREL sites lands on a halfword boundary —
 // harmless on the M33 (unaligned word access is quietly allowed) and a hard fault
 // waiting on an M0+ (ARMv6-M), and undefined behaviour on paper either way.
 //
@@ -2698,7 +2698,7 @@ static uint8_t *build_pic_misalign_object(uint32_t *len_out) {
 // The loader's working tables are allocated before it reads anything. When that
 // failed it returned "out of memory" before clearing the result, and the caller
 // printed the result's detail: whatever its stack held (a soak on a Pico 2 W
-// running Nova D1 and tailnet saw "out of memory - ;" and two junk bytes).
+// running Phylax D1 and tailnet saw "out of memory - ;" and two junk bytes).
 static void *work_none(size_t) { return nullptr; }
 static int check_oom_detail_cleared(void) {
     loader_set_work_allocator(work_none, free);
@@ -2824,7 +2824,7 @@ static const char *kBuildDirs[] = {
 // several objects folded together with `ld -r`. That produces a different
 // section layout from anything the compiler emits directly, and the loader has
 // to handle it identically or a package that builds fine will not load.
-static const char *kNames[] = { "greet", "bench", "stress", "tuidemo", "httpd", "novad1",
+static const char *kNames[] = { "greet", "bench", "stress", "tuidemo", "httpd", "phylaxd1",
                                 "backup", "fileexp", "sysmon" };
 
 // --- the inputs, named rather than skipped (task #101) -----------------------
@@ -2892,7 +2892,7 @@ static void *rh_low(size_t n)   { return rheap_alloc_side(&g_rh, (uint32_t)n, RH
 static void  rh_free(void *p)   { rheap_free(&g_rh, p); }
 
 static int check_no_hole(const char *path) {
-    // A Pico 2 W's heap, and room for Nova D1. Low memory of its own, as alloc32's.
+    // A Pico 2 W's heap, and room for Phylax D1. Low memory of its own, as alloc32's.
     const uint32_t kArena = 320u * 1024u;
     static uint8_t *arena;
     if (!arena) {
@@ -3110,7 +3110,7 @@ int main(int argc, char **argv) {
     // matters — load the second successfully once the first is unloaded.
     if (dir && argc == 1) {
         char path[80];
-        snprintf(path, sizeof(path), "%s/novad1.app", dir);
+        snprintf(path, sizeof(path), "%s/phylaxd1.app", dir);
         FILE *probe_f = fopen(path, "rb");
         // `dir` was chosen because it holds EVERY package, so this file is there
         // by construction. It used to be an `if` with no else, which meant the

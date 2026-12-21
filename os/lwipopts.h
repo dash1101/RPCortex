@@ -30,7 +30,7 @@
 // speedtest), yet 20 buffers cut the speedtest from 2.2 to 1.2 Mbit/s and 26
 // to 2.0 (four runs each). Measured again on v2.0.1112 (2026-12-10, the same
 // Pico 2 W, tailnet up, three runs each), 32 and 26 both averaged 5.89 Mbit/s:
-// the loss above is gone, so 26 it is. Those 9 KB are what let Nova D1 open an
+// the loss above is gone, so 26 it is. Those 9 KB are what let Phylax D1 open an
 // app with a worker beside the tailnet node; with 32, `speedtest` could not even
 // get its sandbox while both ran. Not below 26 without measuring 20 again.
 // MEM_SIZE above is not oversized either: that SSH test took it to 15.5 of 16 KB.

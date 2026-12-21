@@ -143,7 +143,7 @@ declare -A SRC=(
     # frames and controls, and the console mirror's text and pixels.
     [disphub_test]="$CORE/disphub.cpp $CORE/framebuf.cpp"
     [tunes_test]="$CORE/framebuf.cpp"
-    # The oled driver's panel bytes against Nova D1's display.cpp, byte for byte.
+    # The oled driver's panel bytes against Phylax D1's display.cpp, byte for byte.
     [oled_test]=""
     # Who has paired for the Bluetooth link: the credential file and who may revoke what.
     [btcred_test]="$CORE/btcred.cpp"
@@ -183,13 +183,13 @@ declare -A SRC=(
     [onewire_test]="$CORE/onewire.cpp"
     # The two SPI radios: frequency->register maths, band limits, LoRa modem-config
     # packing and its LDRO threshold, hex/timing parsing, and the exact shell text
-    # the mesh agent and the Nova D1 screens parse. Pure sections of shell/cc1101,
-    # shell/sx1276 and apps/novad1/novagui_radios are INCLUDED via RADIO_HOST_TEST /
+    # the mesh agent and the Phylax D1 screens parse. Pure sections of shell/cc1101,
+    # shell/sx1276 and apps/phylaxd1/novagui_radios are INCLUDED via RADIO_HOST_TEST /
     # RADIO_PARSE_ONLY, the same as btadv_test does with bt.cpp.
     [radio_test]=""
     [power_test]="$CORE/powerpolicy.cpp"
     [framebuf_test]="$CORE/framebuf.cpp"
-    # The Nova D1 canvas is INCLUDED by its test, the same as the packages above:
+    # The Phylax D1 canvas is INCLUDED by its test, the same as the packages above:
     # it is a package source with no firmware behind it, which is exactly what
     # lets the drawing code be checked here at all.
     [novacanvas_test]=""
@@ -642,7 +642,7 @@ fi
 
 # A package calls the firmware by INDEX into the ABI table, and the flash slot
 # keeps a package across updates only while those indices hold. The table grows
-# at the end and nowhere else; a symbol inserted in the middle cost Nova D1 its
+# at the end and nowhere else; a symbol inserted in the middle cost Phylax D1 its
 # slot (and the board most of its memory) before this check existed.
 printf '  %-16s ' "abi_order"
 if python3 ../../tools/check-abi-order.py ../.. > "$OUT/abi_order.out" 2>&1; then

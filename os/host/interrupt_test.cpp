@@ -177,7 +177,7 @@ int main(void) {
     //
     // #105. `put` reads the console directly, and every package calls
     // fw_task_should_stop in its loop, which is intr_check, which takes up to
-    // 32 bytes off that same console. On a board with the Nova D1 screen
+    // 32 bytes off that same console. On a board with the Phylax D1 screen
     // service running, a 300 KB upload lost 735 bytes to exactly this. The
     // claim is what stops it.
     //
@@ -412,7 +412,7 @@ int main(void) {
 
     // --- only the shell's task reads the wire ---------------------------------
     //
-    // Background tasks reach intr_check through fw_task_should_stop (Nova D1's
+    // Background tasks reach intr_check through fw_task_should_stop (Phylax D1's
     // input and display tasks do, continuously). If they read the wire they take
     // keystrokes meant for whoever is at the prompt: a password typed at the
     // login screen arrived with characters missing, and a pasted line lost its

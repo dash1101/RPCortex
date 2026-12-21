@@ -3,7 +3,7 @@
 #include "novagui_system.h"
 #include "novagui.h"
 #include "novamodtab.h"
-#include "novaboard.h"
+#include "phylaxboard.h"
 #include "novacore.h"
 #include "display.h"
 #include "novainput.h"
@@ -115,7 +115,7 @@ public:
         if (max < 3) return 0;
         out[0] = "Nothing here can be changed.";
         out[1] = "Pins come from the board";
-        out[2] = "profile: 'novad1 pins'.";
+        out[2] = "profile: 'phylaxd1 pins'.";
         return 3;
     }
 
@@ -151,7 +151,7 @@ public:
         // missing a wire. Say so instead, and add the scrolling when something
         // needs it rather than carrying it for a case that does not exist.
         if (shown < m.npins) {
-            snprintf(line, sizeof(line), "+%u more - novad1 pins", m.npins - shown);
+            snprintf(line, sizeof(line), "+%u more - phylaxd1 pins", m.npins - shown);
             c.text(0, c.height() - ui::FH, line, 1);
         }
         if (m.bus == BUS_NONE) c.text(0, y, "on the board", 1);
@@ -329,7 +329,7 @@ private:
         nova::reg_set(NOVA_KEY_PREFIX "Display", next);
         nova::reg_save();
         ui::notice("Panel", "Set. The screen has to be restarted before it "
-                            "changes: novad1 service restart.");
+                            "changes: phylaxd1 service restart.");
     }
 
     // The timeouts somebody actually wants, not every integer between them —

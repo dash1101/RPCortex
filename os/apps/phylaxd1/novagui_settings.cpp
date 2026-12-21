@@ -6,7 +6,7 @@
 #include "novagui.h"
 #include "novakeys.h"
 #include "novacore.h"
-#include "novaboard.h"
+#include "phylaxboard.h"
 
 #include "rpc_app.h"
 #include <stdio.h>
@@ -296,7 +296,7 @@ protected:
         notify_ = nova::reg_bool(NOVA_KEY_PREFIX "Notify", true);
         led_    = nova::reg_bool(NOVA_KEY_PREFIX "Notify_LED", true);
         buzz_   = nova::reg_bool(NOVA_KEY_PREFIX "Notify_Haptic", true);
-        nova::ellipsize(name_, sizeof(name_), nova::reg(NOVA_KEY_PREFIX "Name", "Nova D1"), 11);
+        nova::ellipsize(name_, sizeof(name_), nova::reg(NOVA_KEY_PREFIX "Name", "Phylax D1"), 11);
     }
 
     void store(void) override {
@@ -337,7 +337,7 @@ protected:
             case R_NAME:
                 // Pre-filled, so changing one character of a name does not mean
                 // typing the whole thing again on a keyboard driven by one knob.
-                ui::keyboard("Device name", nova::reg(NOVA_KEY_PREFIX "Name", "Nova D1"),
+                ui::keyboard("Device name", nova::reg(NOVA_KEY_PREFIX "Name", "Phylax D1"),
                              false, home_name_typed, nullptr, nullptr);
                 break;
             case R_NOTIFY: notify_ = !notify_; dirty_ = true; break;
@@ -534,7 +534,7 @@ public:
         out[1] = "not the shell or the files.";
         out[2] = "It engages on idle and from";
         out[3] = "Power -> Lock, not at boot.";
-        out[4] = "'novad1 pin clear' undoes it.";
+        out[4] = "'phylaxd1 pin clear' undoes it.";
         return 5;
     }
 
@@ -822,7 +822,7 @@ static void bump_cpu_clock(void) {
 // --- Set Time ---------------------------------------------------------------------
 //
 // The clock, set by hand. v1 had this and v2 dropped it, which left a handheld
-// with only Sync Clock — and Sync needs a network. A Nova D1 out in a field with
+// with only Sync Clock — and Sync needs a network. A Phylax D1 out in a field with
 // no WiFi had no way to set its clock at all, which is exactly where it matters
 // most.
 //
@@ -978,7 +978,7 @@ public:
     bool tick(uint32_t dt) override {
         (void)dt;
         if (!g_said[0]) return false;
-        ui::notice(g_said_title ? g_said_title : "Nova D1", g_said);
+        ui::notice(g_said_title ? g_said_title : "Phylax D1", g_said);
         g_said[0] = 0;
         return true;
     }
@@ -1093,7 +1093,7 @@ public:
     bool tick(uint32_t dt) override {
         (void)dt;
         if (!g_said[0]) return false;
-        ui::notice(g_said_title ? g_said_title : "Nova D1", g_said);
+        ui::notice(g_said_title ? g_said_title : "Phylax D1", g_said);
         g_said[0] = 0;
         return true;
     }
@@ -1236,9 +1236,9 @@ public:
         nova::copy(ver_, sizeof(ver_), "?");
         g_listing[0] = 0;
         fw_shell_run("pkg list", g_listing, sizeof(g_listing));
-        const char *p = strstr(g_listing, "novad1");
+        const char *p = strstr(g_listing, PHYLAX_CMD);
         if (p) {
-            p += 6;
+            p += sizeof(PHYLAX_CMD) - 1;
             while (*p == ' ') p++;
             unsigned n = 0;
             while (p[n] && p[n] != ' ' && p[n] != '\n' && n + 1 < sizeof(ver_)) n++;
@@ -1330,7 +1330,7 @@ private:
 };
 
 const char *const DeviceScreen::kLabels[DeviceScreen::R_COUNT] = {
-    "Board", "ID", "OS", "Release", "Nova D1", "Up", "Heap", "Flash",
+    "Board", "ID", "OS", "Release", "Phylax D1", "Up", "Heap", "Flash",
 };
 
 void open_set_device(void) { gui::push<DeviceScreen>(); }

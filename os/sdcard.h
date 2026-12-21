@@ -11,7 +11,7 @@
 //                   that makes "/sd/..." reach the card instead of littlefs.
 //
 // COMPILED ONLY WHERE IT FITS. RPC_HAS_SD is set by os/CMakeLists.txt for the
-// RP2350 boards — pico2_w and pico2, which is what Nova D1 targets. A Pico W
+// RP2350 boards — pico2_w and pico2, which is what Phylax D1 targets. A Pico W
 // has 66 KB of firmware headroom and no room for a second filesystem it has no
 // slot to put a card in. Everything below is inside that guard, and the two
 // call sites outside this file (storage.cpp's routing and shell.cpp's
@@ -91,7 +91,7 @@ struct SdInfo {
 
 void sd_info(SdInfo *out);
 
-// The SPI pins, kept in the registry (the keys Nova D1's profile writes). Null, or
+// The SPI pins, kept in the registry (the keys Phylax D1's profile writes). Null, or
 // a message when the combination cannot be one RP2 SPI controller: SCK on a pin
 // with gpio % 4 == 2, MOSI on % 4 == 3, MISO on % 4 == 0, all three on the same
 // controller ((gpio / 8) % 2), CS on any free pin. A mounted card is let go first.

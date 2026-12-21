@@ -148,7 +148,7 @@ FEATURES = (
             "LoRa (SX1276), with the nfc, ibutton, subghz and lora commands and the NFC calls "
             "packages make (fw_nfc_*).",
             # Not in the RP2040 boards' standard images: their slots are the
-            # smallest, and the boards these add-ons are wired to (Nova D1) are the
+            # smallest, and the boards these add-ons are wired to (Phylax D1) are the
             # RP2350 ones. Either can still have them: ./build.sh pico_w --with peripherals.
             BOARDS, aliases=("periph", "addons"),
             default=lambda board: CHIP[board] == "RP2350"),
@@ -164,7 +164,7 @@ FEATURES = (
     # The display hub (fw_display_*, the `display` command and the console on the
     # screen), the `driver` command and its I2C scan: where driver packages meet the
     # programs that use them. In no standard image yet: nothing published uses the
-    # hub until Nova D1 moves onto it, and with the multiarch and autoswap work the
+    # hub until Phylax D1 moves onto it, and with the multiarch and autoswap work the
     # RP2350 slots cannot carry its 8 KB for nothing (the Pico 2 W image was 4.5 KB
     # over its partition with all three). A release publishes pico2_w-nobta-drv and
     # pico2-noperiph-drv, which `sudo features add drivers` reaches as the nearest

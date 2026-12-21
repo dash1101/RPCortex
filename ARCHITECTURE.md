@@ -513,7 +513,7 @@ Phylax D1 was explicitly out of scope until the OS was otherwise shipping: a sui
 rather than a package, targeting one board, and the piece most likely to want
 ABI additions. It went ahead anyway, and the second half of that prediction was
 right — the ABI grew the registry calls, `fw_storage_roots`, `fw_shell_run` and
-the power reading to carry it. It is `novad1` in the v2 index, and ships with v2.1.
+the power reading to carry it. It is `phylaxd1` in the v2 index (it replaces `novad1`, its name before), and ships with v2.1.
 
 ## Networking, and the one-owner rule
 

@@ -166,7 +166,7 @@ static void set_volume_delta(int delta) {
 
 // --- the encoder and the buttons ------------------------------------------------------
 //
-// Polled every 2 ms by a task of its own (the same decoder as Nova D1's, Buxton's
+// Polled every 2 ms by a task of its own (the same decoder as Phylax D1's, Buxton's
 // full-step table): quadrature is decoded from consecutive samples, so it cannot live
 // in a screen loop that sleeps. Buttons are active low with pull-ups, debounced by
 // requiring a level to hold for 10 ms.

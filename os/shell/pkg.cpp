@@ -98,7 +98,7 @@ static void index_walk(PkgIndexFn cb, void *ctx) {
 // Two ways a package can be installed now, and this half is the new one. A
 // position-independent package built for a sandboxed board keeps its read-only
 // half — .text, .rodata and its firmware veneers — in a flash slot and executes
-// it in place, so only the writable half is resident: 62 KB for a Nova D1
+// it in place, so only the writable half is resident: 62 KB for a Phylax D1
 // instead of 184. Everything else keeps the copy-to-RAM path it always had.
 //
 // The decision itself is pkg_route (pkgslot.cpp), which is pure and host-tested.
@@ -123,7 +123,7 @@ static void index_walk(PkgIndexFn cb, void *ctx) {
 
 // A slot, read once.
 //
-// pkgslot_open CRCs the whole body — 150 KB for a Nova D1 — so asking "which
+// pkgslot_open CRCs the whole body — 150 KB for a Phylax D1 — so asking "which
 // slot holds this package" once per installed package during the boot walk would
 // pay for that per package. The answer only changes when this file writes a
 // slot, and it forgets it there.
@@ -635,7 +635,7 @@ static bool install_fat(const char *file, bool quiet, bool consume) {
 // --- installs that wait for the next start ------------------------------------------
 //
 // A download that is verified but cannot be loaded beside what is running (wasm 1.1
-// needs 72 KB in one piece; a Pico 2 W running Nova D1 and tailnet has 130 KB free in
+// needs 72 KB in one piece; a Pico 2 W running Phylax D1 and tailnet has 130 KB free in
 // smaller pieces) is kept here and installed at the next start: after the system
 // packages, before any package loads or service starts, which is the emptiest the heap
 // ever is with the OS up. One file per package, "<name>@<version>".
@@ -980,7 +980,7 @@ bool pkg_install_file(const char *file, bool quiet, bool consume) {
             out_multi("                       nothing loads it at boot");
             out_multi("    reboot");
             out_multi("    pkg install %s", name);
-            out_multi("    novad1 setup       to put the service back");
+            out_multi("    phylaxd1 setup     to put the service back (Phylax D1)");
         }
         // Put back what was working. The file was never touched, so this is a
         // genuine restore rather than a hope — and a failed upgrade leaving the

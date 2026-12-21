@@ -18,7 +18,7 @@
 #include "novagui_codes.h"
 #include "novakeys.h"
 #include "novacore.h"
-#include "novaboard.h"
+#include "phylaxboard.h"
 #include "novanotify.h"
 #include "novatotp.h"
 #include "display.h"

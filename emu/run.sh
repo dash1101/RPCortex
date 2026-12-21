@@ -10,7 +10,7 @@
 #     emu/run.sh 40           boot, run for 40 seconds
 #
 # WHAT IT IS NOT. The model is an RP2040, so: no CYW43, therefore no WiFi and no
-# Bluetooth; 264 KB of RAM rather than 520, so Nova D1's ~61 KB image is tight
+# Bluetooth; 264 KB of RAM rather than 520, so Phylax D1's ~61 KB image is tight
 # and may not load; and no USB, which is why the emulator build also puts the
 # console on UART0. Everything else — the scheduler, both cores, littlefs on
 # real emulated flash, the loader, the shell, packages — is the same code the

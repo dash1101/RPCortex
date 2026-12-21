@@ -1034,9 +1034,9 @@ static const WigleSecCase kWigleSec[] = {
 #define WIGLE_SEC_N (sizeof(kWigleSec) / sizeof(kWigleSec[0]))
 struct WigleHeaderCase { const char *model; const char *text; };
 static const WigleHeaderCase kWigleHeader[] = {
-    { "NovaD1", "WigleWifi-1.4,appRelease=novad1,model=NovaD1,release=1.0,device=NovaD1,display=,board=rp2350,brand=NovaLabs\nMAC,SSID,AuthMode,FirstSeen,Channel,RSSI,CurrentLatitude,CurrentLongitude,AltitudeMeters,AccuracyMeters,Type\n" },
-    { "Nova D1 (proto)", "WigleWifi-1.4,appRelease=novad1,model=Nova D1 (proto),release=1.0,device=NovaD1,display=,board=rp2350,brand=NovaLabs\nMAC,SSID,AuthMode,FirstSeen,Channel,RSSI,CurrentLatitude,CurrentLongitude,AltitudeMeters,AccuracyMeters,Type\n" },
-    { "", "WigleWifi-1.4,appRelease=novad1,model=,release=1.0,device=NovaD1,display=,board=rp2350,brand=NovaLabs\nMAC,SSID,AuthMode,FirstSeen,Channel,RSSI,CurrentLatitude,CurrentLongitude,AltitudeMeters,AccuracyMeters,Type\n" },
+    { "PhylaxD1", "WigleWifi-1.4,appRelease=phylaxd1,model=PhylaxD1,release=1.0,device=PhylaxD1,display=,board=rp2350,brand=Phylax\nMAC,SSID,AuthMode,FirstSeen,Channel,RSSI,CurrentLatitude,CurrentLongitude,AltitudeMeters,AccuracyMeters,Type\n" },
+    { "Phylax D1 (proto)", "WigleWifi-1.4,appRelease=phylaxd1,model=Phylax D1 (proto),release=1.0,device=PhylaxD1,display=,board=rp2350,brand=Phylax\nMAC,SSID,AuthMode,FirstSeen,Channel,RSSI,CurrentLatitude,CurrentLongitude,AltitudeMeters,AccuracyMeters,Type\n" },
+    { "", "WigleWifi-1.4,appRelease=phylaxd1,model=,release=1.0,device=PhylaxD1,display=,board=rp2350,brand=Phylax\nMAC,SSID,AuthMode,FirstSeen,Channel,RSSI,CurrentLatitude,CurrentLongitude,AltitudeMeters,AccuracyMeters,Type\n" },
 };
 #define WIGLE_HEADER_N (sizeof(kWigleHeader) / sizeof(kWigleHeader[0]))
 struct WigleFieldCase { const char *in; const char *out; };

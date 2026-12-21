@@ -6,14 +6,14 @@
 // finished wiring should tell you what is missing rather than quietly not having
 // the feature.
 //
-// PINS COME FROM novaboard AND NOWHERE ELSE. This table names the SIGNALS a
+// PINS COME FROM phylaxboard AND NOWHERE ELSE. This table names the SIGNALS a
 // module needs, never GPIO numbers — so a board profile change or somebody's
 // `d1 pins set` is picked up here without editing anything. The two files
 // drifting is exactly the failure this arrangement exists to prevent.
 #ifndef NOVA_MODTAB_H
 #define NOVA_MODTAB_H
 
-#include "novaboard.h"
+#include "phylaxboard.h"
 
 namespace nova {
 
@@ -60,7 +60,7 @@ struct Module {
     BusKind     bus;
     Category    cat;
 
-    // The signals it needs, resolved through novaboard at the time of asking.
+    // The signals it needs, resolved through phylaxboard at the time of asking.
     // The first is the one reported when something is unwired, so it should be
     // the module's own select or data line rather than a shared bus pin.
     const board::PinId *pins;
