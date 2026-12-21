@@ -10,7 +10,7 @@
 // A position-independent package splits in two. The read-only half — .text,
 // .rodata and the SVC veneers — holds no absolute address, so it can be written
 // to flash once and executed in place. Only the writable half is resident, which
-// for Nova D1 is 60 KB instead of 180. app_pic_install produces that blob and a
+// for Phylax D1 is 60 KB instead of 180. app_pic_install produces that blob and a
 // recipe for the writable half; this is where both are put so that a later boot
 // can find them without the .app file, and without trusting anything.
 //
@@ -49,7 +49,7 @@
 // fail the magic or the metadata CRC. Both are answers; neither runs a hybrid.
 //
 // CONFIRMED ON A PICO 2 W (2026-11-20): erase, program, commit and executing from
-// the slot. Nova D1 1.7.1 was installed into it three times over, loaded with
+// the slot. Phylax D1 1.7.1 was installed into it three times over, loaded with
 // 80 KB resident (its read-only half is about 190 KB, so the code stayed in
 // flash), and its screen task ran and rendered from there.
 // DEVICE-UNCONFIRMED: power lost in the middle of an erase or a program, which
@@ -228,6 +228,37 @@ uint32_t pkgslot_body_capacity(uint32_t slot_bytes);
 
 PkgRoute pkg_route(const PkgRouteIn &in);
 const char *pkg_route_str(PkgRoute r);
+
+// Which goes first when `pkg upgrade` moves a board from a package to the one an
+// index entry says replaces it (a rename: novad1 became phylaxd1).
+//
+// NEW_FIRST is the default and the safe one: the old package goes only once the
+// new one is in, so a failed download leaves the board as it was. It cannot work
+// when the old package is still in the way of the new one:
+//   * it holds the flash slot. slot_available() gives a slot to its own package
+//     or to nobody, so the new one would be copied into RAM (184 KB in one piece
+//     for Phylax D1, which a running board does not have), and once the old one
+//     was retired nothing would ever move the new one into the slot.
+//   * it is loaded. It owns the command names the new one takes over as aliases,
+//     so the new one's registrations are refused while both are in.
+//   * something is running in it (its boot service, normally). pkg_remove refuses
+//     a busy package, so the retire after the install would fail and leave both.
+// Then the new package is downloaded and its checksum proved FIRST, the old one's
+// services are stood aside and it is removed, and the new one installed into the
+// room it left. What is lost on a failure from there is the old package's code,
+// never its settings: the registry and its files are not a package's to remove.
+enum PkgReplaceOrder {
+    PKG_REPLACE_NEW_FIRST = 0,
+    PKG_REPLACE_OLD_FIRST,
+};
+
+struct PkgReplaceIn {
+    bool old_in_slot;       // the slot holds the package being replaced
+    bool old_resident;      // it is loaded
+    bool old_busy;          // a task is inside it
+};
+
+PkgReplaceOrder pkg_replace_order(const PkgReplaceIn &in);
 
 // CRC-32 (the reflected 0xEDB88320 polynomial, as zip and PNG use). Exposed
 // because the test computes expected values with it.

@@ -75,6 +75,11 @@ PkgRoute pkg_route(const PkgRouteIn &in) {
     return PKG_ROUTE_SLOT;
 }
 
+PkgReplaceOrder pkg_replace_order(const PkgReplaceIn &in) {
+    if (in.old_in_slot || in.old_resident || in.old_busy) return PKG_REPLACE_OLD_FIRST;
+    return PKG_REPLACE_NEW_FIRST;
+}
+
 const char *pkg_route_str(PkgRoute r) {
     switch (r) {
     case PKG_ROUTE_COPY:    return "copy to RAM";

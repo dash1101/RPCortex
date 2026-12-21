@@ -52,4 +52,16 @@ void pkg_each_installed(PkgEachFn cb, void *ctx);
 bool pkg_peek_header(const char *name, RpcAppHeader *out);
 bool pkg_uninstall(const char *name);
 
+// For `pkg upgrade` moving a board to a package that replaces another
+// (pkg_replace_order, pkgslot.h): whether the flash slot holds `name`, and the
+// install that takes the old package out first. `file` is a verified download.
+// The old package's services are stood aside, it is removed (which frees the
+// slot and its command names), `file` is installed, and the services are started
+// again: a service line naming the old command runs through the new package's
+// alias. False when the old one could not be stopped or removed (then nothing
+// changed and the services are back), or when the install itself failed
+// (pkg_install_failed_for_memory says whether that was memory alone).
+bool pkg_holds_slot(const char *name);
+bool pkg_install_in_place_of(const char *file, const char *old, bool quiet);
+
 #endif  // RPC_PKG_H

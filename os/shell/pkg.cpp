@@ -1234,6 +1234,32 @@ bool pkg_peek_header(const char *name, RpcAppHeader *out) {
 
 bool pkg_uninstall(const char *name) { return pkg_remove(name); }
 
+bool pkg_holds_slot(const char *name) { return name && slot_holding(name) >= 0; }
+
+// DEVICE-UNCONFIRMED: host-tested only through pkg_replace_order; the move from
+// novad1 to phylaxd1 has not run on a board.
+bool pkg_install_in_place_of(const char *file, const char *old, bool quiet) {
+    g_install_oom = false;
+    g_held_n = 0;
+    // Its screen service, normally. Stood aside exactly as an upgrade of the
+    // package itself would stand it aside; anything else inside it is a reason
+    // to change nothing.
+    if (apps_busy_pid(old) >= 0 && !services_stand_aside(old, quiet)) {
+        services_resume(quiet);
+        out_errp("pkg", "'%s' is in use and was left as it is.", old);
+        return false;
+    }
+    if (!pkg_remove(old)) {
+        services_resume(quiet);
+        return false;
+    }
+    bool ok = pkg_install_file(file, quiet, /*consume*/true);
+    // The install's own hold has normally started them already (and emptied the
+    // list); this is for the paths that return before it is declared.
+    services_resume(quiet);
+    return ok;
+}
+
 #include "drvpause.h"
 int pkg_repo_command(int argc, char **argv);   // pkgrepo.cpp
 

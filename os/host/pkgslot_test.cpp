@@ -435,6 +435,18 @@ int main(void) {
         ok(pkg_route(taken) == PKG_ROUTE_COPY,
            "the slot already holds another package: copy to RAM");
 
+        // A renamed package that holds the slot (novad1 -> phylaxd1): with the
+        // old one still there the new one is refused the slot, which is why
+        // pkg_replace_order takes the old one out first.
+        ok(pkg_replace_order(PkgReplaceIn{ true, false, false }) == PKG_REPLACE_OLD_FIRST,
+           "a replaced package in the slot goes before its replacement installs");
+        ok(pkg_replace_order(PkgReplaceIn{ false, true, false }) == PKG_REPLACE_OLD_FIRST,
+           "a loaded one too: it owns the command names the new one takes over");
+        ok(pkg_replace_order(PkgReplaceIn{ false, false, true }) == PKG_REPLACE_OLD_FIRST,
+           "and a busy one: its retire would be refused afterwards");
+        ok(pkg_replace_order(PkgReplaceIn{ false, false, false }) == PKG_REPLACE_NEW_FIRST,
+           "otherwise the new one first, so a failed download changes nothing");
+
         // An RP2040 as it really arrives: no sandbox AND no slots.
         PkgRouteIn rp2040 = in; rp2040.svc = false; rp2040.slot_bytes = 0;
         ok(pkg_route(rp2040) == PKG_ROUTE_COPY, "an RP2040 board: copy to RAM");

@@ -17,6 +17,8 @@
 #include "sha256.h"
 #include "interrupt.h"
 #include "pkg.h"
+#include "pkgslot.h"
+#include "apps.h"
 #include "pkgwasm.h"
 #include "registry.h"
 #include "persist.h"
@@ -185,7 +187,10 @@ int pkg_fetch_update(void) {
 // the list and this is not the last try, so the caller can refresh the list.
 enum { INSTALL_STALE = 2 };
 
-static int fetch_install_once(const char *name, bool last_try) {
+// `in_place_of`, when given, is an installed package this one replaces and which
+// is in its way (pkg_replace_order): it is taken out after the download has been
+// proved and before the install, by pkg_install_in_place_of.
+static int fetch_install_once(const char *name, bool last_try, const char *in_place_of = nullptr) {
     // The repository's wasm is a package, for the boards that load one.
     if (RPC_WASM_BUILTIN && !strcmp(name, "wasm")) {
         out_ok("The WebAssembly runtime is built into this firmware; there is nothing to install.");
@@ -279,7 +284,9 @@ static int fetch_install_once(const char *name, bool last_try) {
         out_multi("  Installed unverified - only the transport was authenticated.");
     }
 
-    if (!pkg_install_file(TMP_PKG, /*quiet*/true, /*consume*/true)) {
+    bool installed = in_place_of ? pkg_install_in_place_of(TMP_PKG, in_place_of, /*quiet*/true)
+                                 : pkg_install_file(TMP_PKG, /*quiet*/true, /*consume*/true);
+    if (!installed) {
         // Verified, and refused only because memory is in pieces around what is
         // running: kept, and installed at the next start before anything loads.
         if (pkg_install_failed_for_memory() && pkg_at_boot_queue(TMP_PKG, e.name, e.ver)) {
@@ -308,9 +315,9 @@ static bool group_parts(const char *name, char *out, size_t cap) {
 }
 
 // One package by name, refreshing the list once if it disagrees with the repository.
-static int install_with_refresh(const char *name, int first) {
+static int install_with_refresh(const char *name, int first, const char *in_place_of = nullptr) {
     for (int attempt = first; attempt < 2; attempt++) {
-        int rc = fetch_install_once(name, /*last_try*/ attempt == 1);
+        int rc = fetch_install_once(name, /*last_try*/ attempt == 1, in_place_of);
         if (rc != INSTALL_STALE) return rc;
         // A list that disagrees with the repository: fetch it and try once
         // more. A fresh board used to stop here with "Checksum mismatch", from
@@ -319,6 +326,28 @@ static int install_with_refresh(const char *name, int first) {
         if (pkg_fetch_update() != 0) return 1;
     }
     return 1;
+}
+
+static bool replaced_here(const RepoEntry *e, char *first, size_t cap);
+static void retire_replaced(const RepoEntry *e);
+
+// Install `e`, which replaces `old`, installed here. Usually the new one goes in
+// first and the old one after, so a failed download changes nothing. Not when
+// the old one is in the way: it holds the flash slot, or is loaded, or its
+// service is running (pkgslot.h, pkg_replace_order, says what each would cost).
+// Then it goes first, once the download is proved. Whatever else `e` replaces
+// goes after.
+static int install_replacing(const RepoEntry *e, const char *old, int first) {
+    PkgReplaceIn ri{ pkg_holds_slot(old), apps_resident(old), apps_busy_pid(old) >= 0 };
+    int rc;
+    if (pkg_replace_order(ri) == PKG_REPLACE_OLD_FIRST) {
+        out_info("%s is in use here; it is removed once %s has downloaded.", old, e->name);
+        rc = install_with_refresh(e->name, first, old);
+    } else {
+        rc = install_with_refresh(e->name, first);
+    }
+    if (rc == 0) retire_replaced(e);
+    return rc;
 }
 
 int pkg_fetch_install(const char *name) {
@@ -361,6 +390,18 @@ int pkg_fetch_install(const char *name) {
             p = c + 1;
         }
         return worst;
+    }
+    // Asked for by name on a board that has what it replaces (`pkg install
+    // phylaxd1` where novad1 is): the same move `pkg upgrade` makes, rather than
+    // a second copy beside the first fighting it for the slot and the names.
+    {
+        RepoEntry e;
+        char old[REPO_NAME_MAX];
+        if (find_in_any_repo(name, &e) && e.replaces[0] && !e.parts[0] &&
+            replaced_here(&e, old, sizeof(old))) {
+            out_info("%s replaces %s", e.name, e.replaces);
+            return install_replacing(&e, old, first);
+        }
     }
     return install_with_refresh(name, first);
 }
@@ -466,9 +507,7 @@ static void replace_old(UpCtx *u, const RepoEntry *e) {
     }
     u->found++;
     out_info("%s replaces %s", e->name, e->replaces);
-    int rc = pkg_fetch_install(e->name);
-    count(u, rc);
-    if (rc == 0) retire_replaced(e);
+    count(u, install_replacing(e, old, 0));
 }
 
 static bool upgrade_cb(void *ctx, const RepoEntry *e) {

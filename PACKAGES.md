@@ -210,7 +210,15 @@ says which boards the entry is offered to (`armv6m` unless `meta.json` narrows i
   `hwkit` replaces `gpio,i2cscan,ws2812,dht,pnp`). `sudo pkg upgrade` installs it on
   a board that has any of them and then removes those; it also removes them from a
   board where the replacement was installed by hand. The old ones go only after the
-  new one is in. `pkg install` of the replacement alone leaves them.
+  new one is in, unless the first of them is in the new one's way: it holds the flash
+  slot, is loaded, or has a task running in it (a rename such as `novad1` becoming
+  `phylaxd1`, whose screen runs as a service from the slot). Then the new package is
+  downloaded and its checksum proved first, the old one's services are stood aside and
+  it is removed, and the new one installs into the room it left; the services start
+  again, a line naming the old command running through the new one's alias
+  (`pkg_replace_order`, loader-spike/firmware/pkgslot.h). A failure after that point
+  costs the old package's code, never its settings or files. `pkg install` of the
+  replacement by name on a board that has what it replaces does the same.
 - `parts`: the entry is a group, a name for several packages (`comet` is
   `comet-web,comet-search,comet-ask`). `pkg install comet` installs each part in
   turn; a part that is itself a group is refused (one level only). The entry
