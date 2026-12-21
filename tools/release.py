@@ -11,6 +11,7 @@
                                           checked by a program checked (out/check.json from
                                           ./check, releases/boards.json, the notes)
     tools/release.py label beta|rc|final  how finished the next release is: v2.0.640-beta, v2.0.702-rc, v2.0.731
+    tools/release.py label patch          a patch on the last release candidate: -rc2 gives -rc2.1
     tools/release.py bump minor           v2.0 -> v2.1     (edits os/kernel/kernel.h)
     tools/release.py bump major "Name"    v2.1 -> v3.0     (new codename)
 
@@ -377,12 +378,30 @@ def bump(v, what, name=None):
     return v
 
 
+# A release candidate's label: -rc, -rc2, ..., and -rcN.M for a patch on rcN
+# (-rc2.1 is the first patch on rc2). A patch is still a pre-release, on the
+# rolling channel only, and the candidate after it is rc N+1: -rc2.1 is
+# followed by -rc3, never -rc2.2 by accident.
+RC_LABEL = re.compile(r"^-rc(\d*)(?:\.(\d+))?$")
+
+
 def rc_after(suffix):
     """The label of the release candidate that follows one labelled `suffix` ('' if it was not an rc)."""
-    m = re.match(r"^-rc(\d*)$", suffix or "")
+    m = RC_LABEL.match(suffix or "")
     if not m:
         return "-rc"
     return "-rc%d" % ((int(m.group(1)) if m.group(1) else 1) + 1)
+
+
+def rc_patch_after(suffix):
+    """The label of a patch on the release candidate labelled `suffix`: -rc2 gives
+    -rc2.1, -rc2.1 gives -rc2.2, plain -rc gives -rc1.1. None when `suffix` is not
+    an rc (a patch is only ever on a candidate)."""
+    m = RC_LABEL.match(suffix or "")
+    if not m:
+        return None
+    n = int(m.group(1)) if m.group(1) else 1
+    return "-rc%d.%d" % (n, (int(m.group(2)) if m.group(2) else 0) + 1)
 
 
 def relabel(v, what, last_published=None):
@@ -394,8 +413,14 @@ def relabel(v, what, last_published=None):
         v["suffix"] = ""
     elif what == "rc":
         v["suffix"] = rc_after(last_published) if (last_published or "").startswith("-rc") else "-rc"
+    elif what == "patch":
+        p = rc_patch_after(last_published)
+        if not p:
+            raise SystemExit("a patch label (-rcN.M) is a patch on the last published release "
+                             "candidate, and the last release was not one")
+        v["suffix"] = p
     else:
-        raise SystemExit("a label is beta, rc or final")
+        raise SystemExit("a label is beta, rc, patch or final")
     return v
 
 
@@ -1326,7 +1351,7 @@ def main():
     b.add_argument("--yes", action="store_true")
     b.set_defaults(fn=cmd_bump)
     lb = sub.add_parser("label")
-    lb.add_argument("what", choices=("beta", "rc", "final"))
+    lb.add_argument("what", choices=("beta", "rc", "patch", "final"))
     lb.set_defaults(fn=cmd_label)
     a = ap.parse_args()
     sys.exit(a.fn(a) or 0)

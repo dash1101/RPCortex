@@ -11,6 +11,7 @@ int main() {
     // a milestone follows milestones.
     ck(!strcmp(updchan_pick(nullptr, "-beta"), "rolling"), "a beta with nothing set is rolling");
     ck(!strcmp(updchan_pick("", "-rc2"), "rolling"), "an rc with nothing set is rolling");
+    ck(!strcmp(updchan_pick("", "-rc2.1"), "rolling"), "a patch on an rc (-rc2.1) is rolling too");
     ck(!strcmp(updchan_pick("", ""), "stable"), "a final image with nothing set is stable");
     ck(!strcmp(updchan_pick(nullptr, nullptr), "stable"), "no label at all is final");
     // What was set wins, either way round.

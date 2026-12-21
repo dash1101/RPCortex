@@ -89,6 +89,22 @@ class Labels(unittest.TestCase):
         self.assertEqual(r.last_label(h), "-rc2")
         self.assertEqual(r.last_label({"releases": [{"display": "v2.02"}]}), "")
         self.assertIsNone(r.last_label({"releases": []}))
+    def test_a_patch_on_a_release_candidate(self):
+        # -rcN.M: a patch on rcN. It is a pre-release, the candidate after it is
+        # rc N+1, and a second patch is .2.
+        self.assertEqual(r.display(r.relabel(self.v("-rc3"), "patch", "-rc2")), "v2.0-rc2.1")
+        self.assertEqual(r.display(r.relabel(self.v("-rc3"), "patch", "-rc2.1")), "v2.0-rc2.2")
+        self.assertEqual(r.display(r.relabel(self.v("-rc2"), "patch", "-rc")), "v2.0-rc1.1")
+        with self.assertRaises(SystemExit): r.relabel(self.v("-beta"), "patch", "-beta")
+        with self.assertRaises(SystemExit): r.relabel(self.v("-beta"), "patch", "")
+        self.assertEqual(r.display(r.next_after(self.v("-rc2.1"))), "v2.0-rc3")
+        self.assertEqual(r.display(r.next_after(self.v("-rc2.2"))), "v2.0-rc3")
+        self.assertEqual(r.display(r.relabel(self.v("-rc2.1"), "rc", "-rc2.1")), "v2.0-rc3")
+        self.assertEqual(r.last_label({"releases": [{"display": "v2.0.1210-rc2.1"}]}), "-rc2.1")
+        self.assertEqual(r.tag_for(self.v("-rc2.1"), 1210), "v2.0.1210-rc2.1")
+        self.assertEqual(r.title_for(self.v("-rc2.1"), 1210), "RPCortex v2.0.1210-rc2.1")
+        self.assertEqual(r.comparable(self.v("-rc2.1"), 1210), "2.0.1210")
+
     def test_the_rc_after_something_that_was_not_an_rc_is_the_first(self):
         for was in ("-beta", "", None):
             self.assertEqual(r.rc_after(was), "-rc")

@@ -21,6 +21,7 @@ its commands.
   |---|---|
   | `v2.0.640-beta` | A beta of v2.0, built at commit 640. |
   | `v2.0.702-rc`, `v2.0.715-rc2` | Release candidates; each further one counts up. |
+  | `v2.0.1210-rc2.1` | A patch on rc2 (`-rcN.M`): a fix release between two candidates. Still a pre-release, rolling only; the next candidate after it is rc3. |
   | `v2.0.731` | No longer a beta: the label is dropped. |
   | `v2.1.800-beta` | The next minor, a beta again until it settles. |
 
@@ -37,7 +38,10 @@ build of whatever is running, so the builds in between are told apart by their n
 
 The version in `os/kernel/kernel.h` is the line and label the **next** release will carry (MAJOR,
 MINOR, label); the build is added when it is cut. `tools/release.py label beta|rc|final` changes the
-label (counting release candidates automatically), and `bump minor` / `bump major "Name"` move the line.
+label (counting release candidates automatically), `label patch` makes the next release a patch on
+the last published candidate (`-rc2` gives `-rc2.1`, `-rc2.1` gives `-rc2.2`), and `bump minor` /
+`bump major "Name"` move the line. After a candidate or a patch on one is cut, `kernel.h` steps to
+the next candidate (`-rc2` and `-rc2.1` both become `-rc3`).
 
 ## Channels and milestones
 
