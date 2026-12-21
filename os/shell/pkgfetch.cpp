@@ -514,6 +514,21 @@ static bool upgrade_cb(void *ctx, const RepoEntry *e) {
     // the new one; otherwise it stays on the board, unmaintained, for good.
     if (e->replaces[0]) retire_replaced(e);
 
+    // Installed, and another entry replaces it (novad1, with phylaxd1 listed): that
+    // entry moves the board across, so upgrading this one first only downloads a
+    // package about to be removed, and its new copy, loaded, is what the move then
+    // has to stop. Upgraded as usual when the replacement cannot run here yet (a
+    // newer RPCortex, say), since then it stays.
+    {
+        RepoEntry r;
+        RepoBuild rb;
+        char why[REPO_NEEDS_MAX];
+        if (find_replacement_in_any_repo(e->name, &r) &&
+            repo_pick_build(&r, MY_ARCH, arch_runs_here(r.arch), &rb) &&
+            repo_compat(&r, &rb, why, sizeof(why)) == PKGCOMPAT_OK)
+            return true;
+    }
+
     bool newer = repo_version_cmp(e->ver, have) > 0;
     if (!newer) {
         // Same version. Rebuilt, or genuinely identical? Compared with the build
