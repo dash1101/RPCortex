@@ -150,5 +150,19 @@ class Images(unittest.TestCase):
         self.assertTrue(pretest.image_for("pico2_w").endswith(os.path.join("out", "rpcortex-v2-pico2_w.uf2")))
 
 
+
+class SameBoard(unittest.TestCase):
+    # The USB maker in the by-id name changed from Nova Labs to Phylax; a board
+    # flashed across that comes back under the new name with its serial.
+    def test_a_board_is_followed_by_its_serial(self):
+        old = "/dev/serial/by-id/usb-Nova_Labs_RPCortex_CA1AD872F9D9CC80-if00"
+        names = ["/dev/serial/by-id/usb-Phylax_RPCortex_CA1AD872F9D9CC80-if05",
+                 "/dev/serial/by-id/usb-Phylax_RPCortex_CA1AD872F9D9CC80-if00",
+                 "/dev/serial/by-id/usb-Phylax_RPCortex_E665983523988936-if00"]
+        self.assertEqual(pretest.same_board(old, names), names[1])
+        self.assertEqual(pretest.same_board(names[2], names), names[2])
+        self.assertEqual(pretest.same_board("/dev/ttyACM0", names), "/dev/ttyACM0")
+        self.assertEqual(pretest.same_board(old, []), old)
+
 if __name__ == "__main__":
     unittest.main()

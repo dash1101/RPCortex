@@ -95,6 +95,23 @@ def stable(port):
     return port
 
 
+def same_board(port, names=None):
+    """`port`'s by-id name as it is now. The name carries the USB maker as well as
+    the serial number (usb-Nova_Labs_RPCortex_<serial>-if00), and the maker changed
+    to Phylax: a board flashed from before that to after it comes back under a
+    new name with the same serial. Found by the serial; `port` itself when it is
+    not a by-id name or nothing with its serial is there."""
+    import glob
+    m = re.search(r"_([^_/]+)-(if\d+)$", port)
+    if not m:
+        return port
+    names = names if names is not None else glob.glob("/dev/serial/by-id/*")
+    for p in names:
+        if os.path.basename(p).endswith("_%s-%s" % (m.group(1), m.group(2))):
+            return p
+    return port
+
+
 # The boards flashed with esptool, and the image `rpc flash` gives them: the whole
 # image for offset 0 (tools/release.py, ESP_BOARDS).
 ESP_BOARDS = ("esp32s3",)
@@ -130,6 +147,7 @@ def flash(port, user):
         # 90 s, not 30: a first boot after a flash can take a while, and killing
         # rpc between the username and the password left the console waiting for a
         # password nobody would type.
+        port = same_board(port)
         if os.path.exists(port) and rpc(port, user, "exec", "echo up", timeout=90)[0] == 0:
             return port
     print("{}: did not come back after the flash".format(port))
