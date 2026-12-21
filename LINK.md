@@ -186,7 +186,7 @@ Web Bluetooth is in Chromium browsers (Chrome, Edge, Opera) on Windows, macOS,
 ChromeOS and Android, and on Linux where the browser has it switched on
 (`chrome://flags/#enable-web-bluetooth`). Firefox and Safari do not have it. The page
 must be served over https or from localhost. The browser tool's copy on
-rpc.novalabs.app shares that site's origin, so the credentials it keeps are that
+rpc.phylaxlabs.app shares that site's origin, so the credentials it keeps are that
 origin's.
 
 ## Framing

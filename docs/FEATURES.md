@@ -69,7 +69,7 @@ switch, and without static state other firmware reaches into.
 | Package networking (`tunnel`) | Stays compiled in | It *is* ABI (`fw_udp_*`, `fw_tun_*`, outbound `fw_tcp_connect`) wired into lwIP's callbacks and its netif list. 4 KB. |
 | SSH server and client | Stays compiled in | Runs inside lwIP's receive callbacks, on top of mbedTLS and the SSH core, and its sessions are shell tasks with their own terminals. 31 to 34 KB. A package cannot own lwIP callbacks or create login sessions. |
 | microSD | Stays compiled in, for now | The card is a filesystem root the firmware mounts (`/sd`), read by `ls`, `cp` and packages. As a `storage` driver (DRIVERS.md) it needs the mount to become a hub first: v2.1. 12 to 14 KB. |
-| Add-on drivers (`peripherals`: NFC, iButton, sub-GHz, LoRa) | Candidates for driver packages | Plain SPI, I2C and 1-Wire code. Packages call `fw_nfc_*` directly (Nova D1 does, in v2.1), so NFC moves when they can use a driver instead. 14 to 15 KB. |
+| Add-on drivers (`peripherals`: NFC, iButton, sub-GHz, LoRa) | Candidates for driver packages | Plain SPI, I2C and 1-Wire code. Packages call `fw_nfc_*` directly (Phylax D1 does, in v2.1), so NFC moves when they can use a driver instead. 14 to 15 KB. |
 | Wi-Fi (cyw43 driver, lwIP, mbedTLS) | Stays compiled in | The radio driver runs from an interrupt and a background worker on the core that started it; lwIP's timers and pools are static and shared by every network user; mbedTLS's verified roots are a table in flash. 516 KB of flash and 99 KB of RAM on a Pico 2 W. |
 | Bluetooth (btstack) | Stays compiled in | Its run loop is driven by the cyw43 interrupt path and keeps static state (the HCI transport, the key store in RAM: core/btbank.c). 138 KB and 19 KB of RAM on a Pico 2 W. |
 

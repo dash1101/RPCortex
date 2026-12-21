@@ -7,7 +7,7 @@ body:
       value: |
         Thanks for reporting it. The board, the output of `ver` and the steps that lead to it are what make a bug fixable.
 
-        - A security problem goes to support@novalabs.app instead of an issue (SECURITY.md).
+        - A security problem goes to support@phylaxlabs.app instead of an issue (SECURITY.md).
         - Problems with `rpc`, the desktop app, the browser tool or the Android app belong in [RPCortex Studio](https://github.com/dash1101/rpcortex-studio/issues).
         - A package that will not download or is missing from `pkg search` belongs in [RPCortex-repo](https://github.com/dash1101/RPCortex-repo/issues).
         - Questions are quicker on [Discord](https://discord.gg/hcEWwSNDBa).

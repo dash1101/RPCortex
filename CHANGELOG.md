@@ -66,6 +66,7 @@ Summary:
 
 - Fewer, better named packages. `comet` is the web from the shell, one command: `comet <address or words>` reads a page, `comet search <words>`, `comet wiki <topic>` and `comet ask <question>` do the rest. `pkg install comet` installs three packages behind it, `comet-web`, `comet-search` and `comet-ask`, which load apart, so using one never loads the others' buffers (`comet search` stays at 2 KB of data). The shell finds a package's command as a subcommand of another word (`comet search` runs `comet-search`, the way git finds `git-<name>`), which any package family can use; built-in commands' own subcommands are never shadowed. The old `browse`, `www`, `search`, `websearch`, `wiki` and `ask` commands are gone. `hwkit` is gpio, i2cscan, ws2812, dht and pnp in one package with the same commands. `rpcmark` is bench, renamed (`bench` still works). `pkg upgrade` moves a board over: it installs the new package, then removes the ones it replaces. The index has a new `parts` key for a name that installs several packages.
 - `driver scan` finds the pnp scan in hwkit (and still in the pnp package, for a board that has not upgraded yet).
+- NovaLabs is now Phylax: the project's site is rpc.phylaxlabs.app and the contact address support@phylaxlabs.app, in the README, the licence and the issue forms. Boards are unaffected; the old address keeps working.
 
 ### Known issues
 

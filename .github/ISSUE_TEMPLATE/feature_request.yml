@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Ideas are welcome. The [roadmap](https://rpc.novalabs.app/roadmap) shows what is already planned, and an open issue may already cover it.
+        Ideas are welcome. The [roadmap](https://rpc.phylaxlabs.app/roadmap) shows what is already planned, and an open issue may already cover it.
 
         Flash and RAM are tight on every board, so the most useful requests say what the feature is for. A feature can often be a package instead of part of the firmware (PACKAGES.md), and a package can be written and shared without waiting on a release.
   - type: textarea

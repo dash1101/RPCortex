@@ -4,7 +4,7 @@ contact_links:
     url: https://discord.gg/hcEWwSNDBa
     about: Setting up a board, how a command works, or whether something is a bug. Ask on Discord.
   - name: Documentation
-    url: https://rpc.novalabs.app/docs
+    url: https://rpc.phylaxlabs.app/docs
     about: Getting started, the commands, packages and the link protocol.
   - name: Security problems
     url: https://github.com/dash1101/RPCortex/blob/main/SECURITY.md

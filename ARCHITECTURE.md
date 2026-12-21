@@ -410,7 +410,7 @@ does not have to unpick it.
 
 **Landed** — `core/tui.cpp`, `core/tuikey.cpp`, `core/tuilist.cpp` and
 `shell/tuiterm.cpp`, with `edit` and `settings` as its first two clients and
-Nova D1's whole screen system as the third. Mouse tracking is in `tuikey`.
+Phylax D1's whole screen system as the third. Mouse tracking is in `tuikey`.
 
 Recorded below so the shape is not re-derived later. v1 had five
 independent TUIs (`settings`, `sysmon`, `fileexp`, `editor`, `desktop`), each
@@ -468,7 +468,7 @@ not move are the context switch, storage and the network layer, and those live
 in the OS rather than in packages — so a package author never meets them.
 
 **Locking a package to one board stays legitimate.** A package for one device
-(Nova D1, in v2.1) targets specific hardware and pins; a package that declares one architecture and one board is
+(Phylax D1, in v2.1) targets specific hardware and pins; a package that declares one architecture and one board is
 being honest, not lazy. The index already carries `arch`, and refusing to
 install where it cannot run is better than faulting later. Compatibility is a
 default to make easy, not a rule to enforce.
@@ -509,7 +509,7 @@ ported (`i2cscan`, `gpio` and `dht` now live together in `hwkit`, and `ask` is
 `comet ask`). Three others never needed
 porting — the editor, `ntp` and `picofetch` are firmware commands here.
 
-Nova D1 was explicitly out of scope until the OS was otherwise shipping: a suite
+Phylax D1 was explicitly out of scope until the OS was otherwise shipping: a suite
 rather than a package, targeting one board, and the piece most likely to want
 ABI additions. It went ahead anyway, and the second half of that prediction was
 right — the ABI grew the registry calls, `fw_storage_roots`, `fw_shell_run` and
@@ -897,7 +897,7 @@ believed until it has been checked against the thing it claims to describe.
 `intr_check` is how a long-running command notices Ctrl+C: it reads what is waiting on
 the console, looks for 0x03, and sets everything else aside in a stash that the line
 editor drains first. It is also what `fw_task_should_stop` calls, so every background
-package that polls for a stop request was a second reader of the console. Nova D1's
+package that polls for a stop request was a second reader of the console. Phylax D1's
 input and display tasks poll continuously.
 
 That showed up three ways, all as lost keystrokes. A pasted line of about 130 bytes

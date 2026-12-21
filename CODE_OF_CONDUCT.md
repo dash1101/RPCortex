@@ -13,4 +13,4 @@ place to be.
 This applies in the issues and pull requests of the RPCortex repositories, and
 on the RPCortex Discord. The maintainer may edit or remove anything that breaks
 it, and block anyone who keeps at it. To raise a problem privately, email
-support@novalabs.app.
+support@phylaxlabs.app.

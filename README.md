@@ -6,7 +6,7 @@
   <a href="https://github.com/dash1101/RPCortex/releases/latest"><img src="https://img.shields.io/github/v/release/dash1101/RPCortex?label=Stable&color=2dd4be"></a>
   <a href="https://github.com/dash1101/RPCortex/releases"><img src="https://img.shields.io/github/v/release/dash1101/RPCortex?include_prereleases&label=Latest%20build&color=64748b"></a>
   <a href="https://github.com/dash1101/RPCortex/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-RPCortex-fb923c"></a>
-  <a href="https://rpc.novalabs.app"><img src="https://img.shields.io/badge/docs-rpc.novalabs.app-2dd4be"></a>
+  <a href="https://rpc.phylaxlabs.app"><img src="https://img.shields.io/badge/docs-rpc.phylaxlabs.app-2dd4be"></a>
   <a href="https://discord.gg/hcEWwSNDBa"><img src="https://img.shields.io/badge/chat-Discord-5865F2"></a>
 </p>
 
@@ -14,7 +14,7 @@
   <a href="https://github.com/dash1101/RPCortex">RPCortex</a> ·
   <a href="https://github.com/dash1101/rpcortex-studio">RPCortex Studio</a> ·
   <a href="https://github.com/dash1101/RPCortex-repo">RPCortex-repo</a> ·
-  <a href="https://rpc.novalabs.app">rpc.novalabs.app</a>
+  <a href="https://rpc.phylaxlabs.app">rpc.phylaxlabs.app</a>
 </p>
 
 # RPCortex Vela II
@@ -65,8 +65,8 @@ The shell and commands will feel familiar, and `.rps` scripts carry over unchang
 
 ## Put it on the board
 
-The easiest way is [rpc.novalabs.app/get](https://rpc.novalabs.app/get), which picks
-the right file for the board, or the [browser flasher](https://rpc.novalabs.app/flash)
+The easiest way is [rpc.phylaxlabs.app/get](https://rpc.phylaxlabs.app/get), which picks
+the right file for the board, or the [browser flasher](https://rpc.phylaxlabs.app/flash)
 (Chrome, Edge or Opera), which puts it on over USB from the page. By hand:
 
 **A Pico:**
@@ -210,7 +210,7 @@ files and settings. [docs/FEATURES.md](docs/FEATURES.md) explains how that works
 [RPCortex Studio](https://github.com/dash1101/rpcortex-studio) is the companion
 program for Linux, macOS and Windows: a full-screen app for the device (`rpc tui`), the
 `rpc` command-line tool and a desktop app. There's also a browser version at
-[rpc.novalabs.app/studio](https://rpc.novalabs.app/studio). They run commands, move
+[rpc.phylaxlabs.app/studio](https://rpc.phylaxlabs.app/studio). They run commands, move
 files both ways, install packages and flash firmware, over the board's USB serial port
 (the protocol is in [LINK.md](LINK.md)).
 
@@ -293,7 +293,7 @@ The RPCortex License. The source is public to read and learn from; anything else
 needs written permission. See [LICENSE](LICENSE).
 
 Built by [dash1101](https://github.com/dash1101) ·
-[rpc.novalabs.app](https://rpc.novalabs.app) ·
+[rpc.phylaxlabs.app](https://rpc.phylaxlabs.app) ·
 [Discord](https://discord.gg/hcEWwSNDBa)
 
 <sub>An LLM was used to assist development and cut down on time. The design and the

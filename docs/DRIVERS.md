@@ -35,7 +35,7 @@ whichever panel is fitted. The other classes get their hubs with their first dri
 |---|---|---|---|
 | display | `fw_display_*` (API 1.36) | `oled`: SSD1306, SSD1309, SH1106 over I2C | 128x64 mono; colour panels (ST7789) need frames handed over rather than copied: v2.1 |
 | sensor | readings by name and unit, polled | `bme280` | |
-| input | one event shape for keys, encoders and touch | a rotary encoder (Nova D1's, in v2.1) | |
+| input | one event shape for keys, encoders and touch | a rotary encoder (Phylax D1's, in v2.1) | |
 | radio | sub-GHz and LoRa packets | the `peripherals` code, moved out | packages call `fw_nfc_*` directly today |
 | storage | block devices under a mount | the microSD driver | needs the mount to become a hub |
 
@@ -132,7 +132,7 @@ recognised".
   driver needs no new scan table; the probes themselves stay in the scan, because what is safe to
   write is a property of the address, not of the driver hoping to find something there.
 - **Pins** come from the person (`driver scan i2c 4 5`) or the board profile
-  (`Board.I2C` in the registry, `"<sda> <scl>"`, which only sudo can set). Nova D1's
+  (`Board.I2C` in the registry, `"<sda> <scl>"`, which only sudo can set). Phylax D1's
   profiles (`novaboard`) name its buses; setting `Board.I2C` from the active profile is
   the D1 side of this. Nothing is probed on pins nobody named.
 - **Consent.** A scan suggests; it never installs. `sudo driver install <name>` and
@@ -162,7 +162,7 @@ The plan instead:
 - **At boot, opt-in** (not built; it would be a `Driver.Scan` setting): one presence-only scan of `Board.I2C` before
   the drivers start, and a line at the console when something answers that no installed
   driver claims.
-- **On demand**: `driver scan`, and a package's own screen for it (Nova D1's, in v2.1).
+- **On demand**: `driver scan`, and a package's own screen for it (Phylax D1's, in v2.1).
 - **Hot-plug where the hardware says so**: a card-detect switch for microSD, an
   interrupt or presence pin a board profile names. An edge on it runs the scan for that
   slot.

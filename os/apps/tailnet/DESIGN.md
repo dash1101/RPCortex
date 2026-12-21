@@ -214,7 +214,7 @@ whole, a 1.7 KB relay copy buffer), and 4 KB of tunnel queue spent on ACKs in
 MTU-sized slots.
 
 **Running from flash.** The board's one package slot is 256 KB and goes to the
-first package that asks for it. Nova D1 (v2.1) uses about 220 KB of it by its build
+first package that asks for it. Phylax D1 (v2.1) uses about 220 KB of it by its build
 (190 KB of code, 7 KB of data initialisers and its relocation recipes), which leaves
 under 40 KB; tailnet's read-only half is about 52 KB with its header and recipes.
 Two packages in one slot would not fit today, and a bigger package region would
@@ -341,7 +341,7 @@ still lets it join; it is simply not reachable.
   by a startup line.
 
 DEVICE-UNCONFIRMED: the package running from the flash slot (the test board's slot
-held Nova D1), an interactive login (no auth key, a login URL and a follow-up),
+held Phylax D1), an interactive login (no auth key, a login URL and a follow-up),
 the `tunnel` feature on a Pico W or an ESP32-S3 (both build), a relay in a second
 region (every peer seen shared the board's home region or went direct).
 

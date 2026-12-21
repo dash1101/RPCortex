@@ -629,7 +629,7 @@ the read-only half; the string table, the symbol table and the relocation recipe
 have each been the one to fail) against the largest free block, not the package
 against free memory (`loader-spike/firmware/loader.cpp`, "TWO ALLOCATIONS"). The
 `wasm` package, for example, needs 72 KB in one piece, which a Pico 2 W running
-Nova D1 and tailnet does not have (53 KB, measured). `os/host/realapp_test.cpp`
+Phylax D1 and tailnet does not have (53 KB, measured). `os/host/realapp_test.cpp`
 measures the install cost for every package in the build and fails when one would
 not install; it is worth reading its numbers when a package grows.
 
@@ -642,7 +642,7 @@ the failures; `pkg list` shows it as "at the next restart"; `sudo pkg remove <na
 cancels it; a newer copy installed by hand in the meantime makes it a no-op. The
 file is renamed `.try` while it installs, so an install that brings the board down
 is dropped at the next start rather than tried at every one, and a maintenance boot
-skips the step. Seen on a Pico 2 W (wasm 1.0 to 1.1, next to Nova D1 and tailnet,
+skips the step. Seen on a Pico 2 W (wasm 1.0 to 1.1, next to Phylax D1 and tailnet,
 2026-12-17).
 
 ## Testing without a board

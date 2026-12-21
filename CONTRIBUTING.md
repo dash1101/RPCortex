@@ -12,14 +12,14 @@ are accepted under its section 5: whoever submits one gives the author a
 permanent, royalty-free right to use, change and distribute it as part of
 RPCortex, and confirms it is theirs to give. Code copied from elsewhere needs a
 licence that allows that, and a note saying where it came from. Reusing RPCortex
-itself in another project needs written permission (support@novalabs.app).
+itself in another project needs written permission (support@phylaxlabs.app).
 
 ## Where things go
 
 | What | Where |
 |---|---|
 | A bug in the OS, a command or a package built in this tree | [Issues](https://github.com/dash1101/RPCortex/issues/new/choose), the bug form |
-| An idea | Issues, the feature form; the [roadmap](https://rpc.novalabs.app/roadmap) has what is planned |
+| An idea | Issues, the feature form; the [roadmap](https://rpc.phylaxlabs.app/roadmap) has what is planned |
 | A question | [Discord](https://discord.gg/hcEWwSNDBa) |
 | A security problem | Email, never an issue: [SECURITY.md](SECURITY.md) |
 | `rpc`, the desktop app, the browser tool, Android | [rpcortex-studio](https://github.com/dash1101/rpcortex-studio) |
