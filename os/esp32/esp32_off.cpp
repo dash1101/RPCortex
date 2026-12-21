@@ -51,6 +51,10 @@ void driver_register(void) {
     cmd_register(&c);
 }
 void driver_boot(void) {}
+// No drivers, so none to pause while a download needs the memory (drvpause.h).
+void driver_pause_begin(void) {}
+void driver_pause_end(void) {}
+bool driver_pause_one(void) { return false; }
 
 // --- boot hooks main.cpp calls ----------------------------------------------------
 // No CPU clock or power-state control yet; the chip runs at ESP-IDF's default.
