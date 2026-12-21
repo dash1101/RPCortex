@@ -106,6 +106,13 @@ class Finding(unittest.TestCase):
         self.assertIsNone(B.console_for("BBBB2222", self.NAMES))
         self.assertIsNone(B.console_for("AAAA", self.NAMES))       # a prefix is not a serial
 
+    def test_the_maker_name_does_not_matter(self):
+        # The USB manufacturer string was "Nova Labs" and is "Phylax" since the
+        # rename; a board keeps its serial across a flash, so both are found.
+        names = self.NAMES + ["/dev/serial/by-id/usb-Phylax_RPCortex_DDDD4444-if00"]
+        self.assertEqual(B.console_for("DDDD4444", names), names[-1])
+        self.assertEqual(B.console_for("AAAA1111", names), names[0])
+
     def test_a_board_not_in_the_config_is_named(self):
         cfg = {"board": [{"serial": "AAAA1111"}, {"serial": "11:22:33"}]}
         self.assertEqual(B.unknown_consoles(cfg, self.NAMES), [("CCCC3333", self.NAMES[3])])

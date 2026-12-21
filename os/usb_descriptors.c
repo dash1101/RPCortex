@@ -54,7 +54,7 @@
 // USBMSC-DESIGN.md saying so.
 #define USBD_PID 0x0011
 
-#define USBD_MANUFACTURER "Nova Labs"
+#define USBD_MANUFACTURER "Phylax"
 #define USBD_PRODUCT      "RPCortex"
 
 #define USBD_ITF_CDC       0     // and 1 — CDC is two interfaces
