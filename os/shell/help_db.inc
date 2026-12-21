@@ -248,7 +248,7 @@ H("pkg", "p", "package uninstall app software repo upgrade add fat build target 
   "pkg update\trefresh the package list\n"
   "pkg search [text]\twhat is available\n"
   "pkg info <name>\tdetails, what it needs, whether it verifies\n"
-  "pkg install <name>\tinstall from the repository\n"
+  "pkg install [-y] <name>\tinstall from the repository (-y: no question)\n"
   "pkg install <path>\tinstall a file already here (.app, .wasm)\n"
   "pkg upgrade\tupdate everything that has a newer version\n"
   "pkg remove <name>\tuninstall\n"

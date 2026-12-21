@@ -43,6 +43,8 @@
 #include <stdio.h>
 #include <string.h>
 #include "path.h"
+#include "session.h"
+#include "sudo.h"
 
 const char *fs_cwd(void);
 #include <stdlib.h>
@@ -165,6 +167,23 @@ bool find_in_any_repo(const char *name, RepoEntry *out) {
         if (n == 0) { free(buf); continue; }
         buf[n] = 0;
         bool hit = repo_find(buf, n, name, out);
+        free(buf);
+        if (hit) return true;
+    }
+    return false;
+}
+
+// The entry that replaced `name` (a rename: novad1 is phylaxd1), from the first
+// cached repository that has one. repo_find_replacement says what counts.
+bool find_replacement_in_any_repo(const char *name, RepoEntry *out) {
+    for (int i = 0; i < 8; i++) {
+        char path[40]; cache_path(i, path, sizeof(path));
+        char *buf = (char *)malloc(INDEX_MAX);
+        if (!buf) return false;
+        uint32_t n = storage_read_file(path, (uint8_t *)buf, INDEX_MAX - 1);
+        if (n == 0) { free(buf); continue; }
+        buf[n] = 0;
+        bool hit = repo_find_replacement(buf, n, name, out);
         free(buf);
         if (hit) return true;
     }
@@ -382,6 +401,37 @@ static int do_info(const char *name) {
 
 // A path, or a bare file name with a package's extension (`pkg install
 // hello.wasm` in the directory it is in); anything else is a name in the repo.
+// `pkg install <old name>` for a package that was renamed (an entry's `replaces`
+// lists it: novad1 became phylaxd1). Installing the old one would put a second
+// copy beside the new one, fighting it for the flash slot and the command names,
+// so the person is offered the new one instead, and nothing else. Where nobody
+// can be asked (a script, a service, link's EXEC from RPC Studio) or with -y,
+// the new one is installed and the notice still printed.
+//
+// Writes the name to install into `out` and returns true; false when the person
+// said no, and nothing is to be installed.
+static bool resolve_renamed(const char *name, bool assume_yes, char *out, size_t cap) {
+    snprintf(out, cap, "%s", name);
+    RepoEntry r;
+    if (!find_replacement_in_any_repo(name, &r)) return true;
+    char shown[32];
+    repo_display_name(&r, shown, sizeof(shown));
+    out_info("%s was renamed: it is %s (%s) now.", name, shown, r.name);
+    if (!assume_yes && sudo_can_ask() == SUDO_CAN_ASK) {
+        char q[64], ans[8];
+        snprintf(q, sizeof(q), "Install %s instead? [Y/n]", r.name);
+        ans[0] = 0;
+        session_prompt(q, ans, sizeof(ans), false);
+        if (!repo_answer_yes(ans)) {
+            out_info("Nothing was installed.");
+            out_multi("  'pkg info %s' says what it is; 'pkg install %s' installs it.", r.name, r.name);
+            return false;
+        }
+    }
+    snprintf(out, cap, "%s", r.name);
+    return true;
+}
+
 static bool looks_like_file(const char *a) {
     if (strchr(a, '/')) return true;
     size_t n = strlen(a);
@@ -400,7 +450,7 @@ int pkg_repo_command(int argc, char **argv) {
         return do_info(argv[2]);
     }
     if (!strcmp(sub, "install")) {
-        if (argc < 3) { out_multi("Usage: pkg install <name|file> [name...]"); return 1; }
+        if (argc < 3) { out_multi("Usage: pkg install [-y] <name|file> [name...]"); return 1; }
 
         // Every name given, not just the first. Installing one package at a
         // time is the common case and taking several is free; silently doing
@@ -410,8 +460,12 @@ int pkg_repo_command(int argc, char **argv) {
         // Distinguishing on the shape of the argument keeps one verb doing one
         // job from the user's side.
         int failed = 0, done = 0;
+        bool assume_yes = false;
+        for (int i = 2; i < argc; i++)
+            if (!strcmp(argv[i], "-y") || !strcmp(argv[i], "--yes")) assume_yes = true;
         for (int i = 2; i < argc; i++) {
             int rc;
+            if (!strcmp(argv[i], "-y") || !strcmp(argv[i], "--yes")) continue;
             if (looks_like_file(argv[i])) {
                 char path[160];
                 if (!path_resolve(fs_cwd(), argv[i], path, sizeof(path))) {
@@ -421,8 +475,13 @@ int pkg_repo_command(int argc, char **argv) {
                     rc = pkg_install_file(path, false) ? 0 : 1;
                 }
             } else {
-                rc = pkg_fetch_install(argv[i]);
-                if (rc == PKG_FETCH_AT_BOOT) rc = 0;    // said; it installs at the next start
+                char want[REPO_NAME_MAX];
+                if (!resolve_renamed(argv[i], assume_yes, want, sizeof(want))) {
+                    rc = 1;                              // asked, and told no
+                } else {
+                    rc = pkg_fetch_install(want);
+                    if (rc == PKG_FETCH_AT_BOOT) rc = 0;    // said; it installs at the next start
+                }
             }
             if (rc) failed++;
             else    done++;

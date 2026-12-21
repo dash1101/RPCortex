@@ -109,6 +109,26 @@ uint32_t repo_walk(const char *json, uint32_t len, RepoEntryFn cb, void *ctx);
 // people type "rpcmark". Returns false when absent.
 bool repo_find(const char *json, uint32_t len, const char *name, RepoEntry *out);
 
+// Renamed packages. `list` is a comma-separated list of names, as `replaces` is;
+// true when `name` is one of them (case-insensitively, spaces around the commas
+// ignored). A name that is only part of one ("nova" in "novad1") is not.
+bool repo_list_has(const char *list, const char *name);
+
+// The entry that took `name`'s place: the first whose `replaces` lists it and
+// which is not `name` itself. It is what `pkg install <old name>` offers instead
+// (novad1 is phylaxd1 now). A group is never one: its parts replace things, the
+// group does not. False when nothing replaces `name`.
+bool repo_find_replacement(const char *json, uint32_t len, const char *name, RepoEntry *out);
+
+// The short name a package goes by, for a sentence: the part of `desc` before
+// " - " ("Phylax D1 - the handheld multi-tool" gives "Phylax D1"), or `name` when
+// the description has no such part or it would not fit. Always terminated.
+void repo_display_name(const RepoEntry *e, char *out, uint32_t cap);
+
+// The answer to "Install phylaxd1 instead? [Y/n]". Enter, y and yes are yes;
+// anything else, n and no included, is no, so a stray key installs nothing.
+bool repo_answer_yes(const char *typed);
+
 // Compare two dotted versions numerically: "1.10.0" is newer than "1.9.0",
 // which a string compare gets backwards. Returns >0 when a is newer, 0 when
 // equal, <0 when older. Missing components count as zero, so "2.1" == "2.1.0".

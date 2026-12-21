@@ -405,6 +405,43 @@ int main(void) {
            "replaces: a list that does not fit is dropped, the entry stays installable");
     }
 
+    // --- a renamed package: what `pkg install <old name>` offers instead ------------------------
+    {
+        const char *idx = "{\"packages\":["
+            "{\"name\":\"novad1\",\"ver\":\"1.8.2\",\"desc\":\"Phylax D1's old name\",\"url\":\"https://x/novad1.app\"},"
+            "{\"name\":\"phylaxd1\",\"ver\":\"1.9.0\",\"desc\":\"Phylax D1 - the handheld multi-tool\","
+            "\"url\":\"https://x/phylaxd1.app\",\"replaces\":\"novad1\"},"
+            "{\"name\":\"hwkit\",\"ver\":\"1.0\",\"desc\":\"no dash here\",\"url\":\"https://x/hwkit.app\","
+            "\"replaces\":\"gpio, i2cscan ,dht\"},"
+            "{\"name\":\"comet\",\"ver\":\"2.0\",\"url\":\"https://x/comet-web.app\","
+            "\"parts\":\"comet-web\",\"replaces\":\"browse\"}]}";
+        const uint32_t n = (uint32_t)strlen(idx);
+        RepoEntry e;
+        ok(repo_find_replacement(idx, n, "novad1", &e) && !strcmp(e.name, "phylaxd1"),
+           "rename: the old name finds the package that replaced it, though its own entry is still listed");
+        ok(repo_find_replacement(idx, n, "NovaD1", &e) && !strcmp(e.name, "phylaxd1"), "rename: any case");
+        ok(!repo_find_replacement(idx, n, "phylaxd1", &e), "rename: the new name is not redirected");
+        ok(!repo_find_replacement(idx, n, "nova", &e) && !repo_find_replacement(idx, n, "d1", &e),
+           "rename: part of a name is not the name");
+        ok(repo_find_replacement(idx, n, "i2cscan", &e) && !strcmp(e.name, "hwkit"),
+           "rename: spaces around the commas do not hide a name");
+        ok(!repo_find_replacement(idx, n, "browse", &e), "rename: a group is never the replacement");
+        ok(!repo_find_replacement(idx, n, "greet", &e), "rename: nothing replaces an ordinary name");
+
+        char dn[24];
+        ok(repo_find(idx, n, "phylaxd1", &e) && (repo_display_name(&e, dn, sizeof(dn)), !strcmp(dn, "Phylax D1")),
+           "display name: the description up to ' - '");
+        ok(repo_find(idx, n, "hwkit", &e) && (repo_display_name(&e, dn, sizeof(dn)), !strcmp(dn, "hwkit")),
+           "display name: the package name when the description has no ' - '");
+        ok(repo_find(idx, n, "phylaxd1", &e) && (repo_display_name(&e, dn, 4), strlen(dn) == 3),
+           "display name: cut to the buffer, terminated");
+
+        ok(repo_answer_yes("") && repo_answer_yes("y") && repo_answer_yes("Y") && repo_answer_yes("yes") &&
+           repo_answer_yes(" YES "), "answer: Enter, y and yes install");
+        ok(!repo_answer_yes("n") && !repo_answer_yes("no") && !repo_answer_yes("x") && !repo_answer_yes("yep") &&
+           !repo_answer_yes(nullptr), "answer: n, no and anything else install nothing");
+    }
+
     // --- parts: a group names the packages it installs ---------------------------------------
     {
         const char *idx = "{\"packages\":[{\"name\":\"comet\",\"ver\":\"2.0\",\"url\":\"https://x/comet-web.app\","

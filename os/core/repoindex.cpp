@@ -250,6 +250,63 @@ bool repo_find(const char *json, uint32_t len, const char *name, RepoEntry *out)
     return f.hit;
 }
 
+bool repo_list_has(const char *list, const char *name) {
+    if (!list || !name || !*name) return false;
+    size_t nl = strlen(name);
+    const char *p = list;
+    while (*p) {
+        while (*p == ' ' || *p == ',') p++;
+        const char *q = p;
+        while (*q && *q != ',') q++;
+        const char *end = q;
+        while (end > p && end[-1] == ' ') end--;
+        if ((size_t)(end - p) == nl) {
+            size_t i = 0;
+            while (i < nl && lower(p[i]) == lower(name[i])) i++;
+            if (i == nl) return true;
+        }
+        p = q;
+    }
+    return false;
+}
+
+struct ReplCtx { const char *want; RepoEntry *out; bool hit; };
+
+static bool repl_cb(void *ctx, const RepoEntry *e) {
+    ReplCtx *r = (ReplCtx *)ctx;
+    if (e->parts[0] || ieq(e->name, r->want) || !repo_list_has(e->replaces, r->want)) return true;
+    *r->out = *e;
+    r->hit = true;
+    return false;
+}
+
+bool repo_find_replacement(const char *json, uint32_t len, const char *name, RepoEntry *out) {
+    ReplCtx r{name, out, false};
+    repo_walk(json, len, repl_cb, &r);
+    return r.hit;
+}
+
+void repo_display_name(const RepoEntry *e, char *out, uint32_t cap) {
+    if (!cap) return;
+    const char *dash = strstr(e->desc, " - ");
+    size_t n = dash ? (size_t)(dash - e->desc) : 0;
+    const char *src = (n && n < cap && n <= 24) ? e->desc : e->name;
+    if (src == e->name) n = strlen(e->name);
+    if (n >= cap) n = cap - 1;
+    memcpy(out, src, n);
+    out[n] = 0;
+}
+
+bool repo_answer_yes(const char *typed) {
+    if (!typed) return false;
+    while (*typed == ' ') typed++;
+    size_t n = strlen(typed);
+    while (n && (typed[n - 1] == ' ' || typed[n - 1] == '\r' || typed[n - 1] == '\n')) n--;
+    if (n == 0) return true;
+    if (n == 1) return lower(typed[0]) == 'y';
+    return n == 3 && lower(typed[0]) == 'y' && lower(typed[1]) == 'e' && lower(typed[2]) == 's';
+}
+
 // The number at the front of a component. It saturates rather than wrapping: a
 // version like 99999999999 overflows a 32-bit long on the device, and signed
 // overflow is undefined, not merely wrong.

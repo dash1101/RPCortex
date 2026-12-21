@@ -43,6 +43,8 @@ void cache_path(int index, char *out, size_t cap);
 bool require_index(char **buf, uint32_t *len);
 // Search every cached repository in order; earlier ones win a name collision.
 bool find_in_any_repo(const char *name, RepoEntry *out);
+// The entry whose `replaces` lists `name` (the package it was renamed to).
+bool find_replacement_in_any_repo(const char *name, RepoEntry *out);
 void walk_all_repos(RepoEntryFn cb, void *ctx);
 // Each configured repository URL, in order.
 typedef bool (*RepoUrlFn)(void *ctx, const char *url, int index);
