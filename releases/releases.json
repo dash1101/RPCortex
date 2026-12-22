@@ -2,6 +2,298 @@
   "schema": 1,
   "releases": [
     {
+      "tag": "v2.0.1217-rc2.1",
+      "display": "v2.0.1217-rc2.1",
+      "version": "2.0",
+      "build": 1217,
+      "commit": "91c5658ef408b05266c16b5276b90fd062e594cd",
+      "codename": "Vela II",
+      "date": "2026-12-22",
+      "prerelease": true,
+      "stable": false,
+      "title": "RPCortex v2.0.1217-rc2.1",
+      "summary": "A patch on rc2. Nova D1 is Phylax D1 (the package, its command and the USB maker name), and `pkg upgrade` moves a board across with its settings; with it, the fixes since rc2: over-the-air updates on a full Pico 2 W, signed release lists on a Pico W, and packages that wait for a restart when memory is short.",
+      "notes": {
+        "new": [
+          "**The shell in a browser.** The real RPCortex shell, compiled to WebAssembly (`os/host/build_shell_sim.sh`), for a page on the RPCortex site: its boot, scheduler, filesystem, accounts, sudo, every built-in command and the editor are the same code a board runs, and the network, radios, USB and updates say they need a real board. The page that uses it is not published yet.",
+          "**`pkg install` knows renamed packages.** Asked for a name that a newer entry `replaces` (`pkg install novad1`), it says what the package is called now and asks `Install phylaxd1 instead? [Y/n]`: Enter or y installs the new one, anything else installs nothing (the old one is not put beside it). Where nobody can be asked (a script, a service, RPC Studio through the link) or with `-y`, the new one is installed and the notice is still printed. It follows the index, so any later rename works the same way. Answered `n` at a Pico 2 W's console, and run through RPC Studio's link, which installs without asking.",
+          "A package that downloads and checks out but has no room in memory next to what is running waits for the next restart, and installs then, before any package loads or service starts. On a Pico 2 W running Nova D1 and tailnet, wasm 1.1 needs 72 KB in one piece and the running board has at most 53 KB; it now installs at the next start without clearing the services by hand. `pkg list` shows what is waiting, `sudo pkg remove` cancels it, and an install that brings the board down at start is dropped rather than tried again.",
+          "**Eight packages for the ESP32-S3.** greet, calc, rpcmark, gzip (with gunzip, zcat and tar), tuidemo, comet-search, backup and fileexp are built from their unchanged sources as WebAssembly too, and the repository lists that build beside the ARM ones (`packages/wasm/`), so `pkg install calc` on an ESP32-S3 installs it; the Picos keep their native builds. On the ESP32-S3 a package's other commands are its first argument (`gzip tar czf ...`). Installed from the repository and run on the board: calc, greet, rpcmark, gzip.",
+          "**`bus` at the shell.** `bus` lists the message bus's counters and every subscription (its pattern, the package holding it, what waits in its queue, what it lost); `bus pub <topic> <text>` publishes, and `bus sub <pattern> [secs]` prints what arrives until Ctrl+C, text as text and anything else as hex. For trying a package that publishes or listens without writing a second one. About 2 KB of firmware on every board.",
+          "**The clock sets itself.** A board with Wi-Fi asks `System.NTP_Server` (pool.ntp.org unless set) right after the boot join, quietly, and logs how it went; `System.Clock_Auto false` turns it off. A board without Wi-Fi gets its time from RPC Studio: the link's HELLO now says `time=` (the board's clock, Unix seconds), and Studio sets the clock when it is more than a minute out. Every board's clock was wrong before this (between two weeks and a year out). Seen on all five boards.",
+          "Packages can take the place of others: an index entry may say `replaces` (a renamed or merged package), and `pkg upgrade` installs it on a board that has any of them, then removes those. The old ones stay until the new one is in, unless one is in its way (below, Improved).",
+          "Package API 1.38: **Bluetooth audio** for packages (`fw_bta_*`: find a speaker, connect, play a WAV to it, pause, volume, status), the code the `btaudio` command runs, which now also has `btaudio disconnect`; and a **message bus** (`fw_bus_*`) so packages can send each other small messages on named topics without knowing of each other. Not yet tried with a speaker.",
+          "**MagicDNS** in the tailnet package: when the tailnet has it on, every machine on it answers to its name (`ssh pi`, `ping laptop.tailnet.example`), from the device's own commands and from packages. The firmware side is `fw_dns_local_set` (API 1.38): a package hands over names, the resolver looks there before asking a DNS server.",
+          "A feature of its own for the Bluetooth link to RPC Studio (`blelink`, on by default, so no standard image changes): left out, a Pico W has room for Bluetooth audio and the display hub together, about 16 KB (`./build.sh pico_w --with btclassic,btaudio,drivers --without ssh,blelink` keeps the microSD driver and leaves 1 KB of the slot; also leaving out `sd` leaves 15 KB; Studio then reaches the board by USB, SSH or Wi-Fi as before). The image boots and passes the board checks on a Pico W, display contract included; the audio and a real panel have not run yet.",
+          "`tools/release.py image media-player` builds a custom image and stops: nothing is published or offered by `update`. Any image works the same way (`image pico_w --with a,b --without c`), and `image` alone lists the presets.",
+          "A **big slot** for the Pico W (`bigslot`, for custom images only): the firmware runs from the whole 1664 KB reserve instead of half of it, which leaves room for Bluetooth audio, the display hub, microSD and SSH together (798 KB to spare). The half it takes is where an update is staged and where the USB drive's transfer area lives, so a big-slot image has neither: it is updated with `rpc flash` (BOOTSEL), and `update` and `download` say so instead of writing over the running firmware. The filesystem does not move, so a board keeps its files going to and from a standard image. `tools/release.py image media-player` builds it; `media-player-ota` is the one without SSH that stays in the normal slot.",
+          "**tunes**, a music player package: WAV files from `/music` or the SD card to a Bluetooth speaker, drawn on a 128x64 display through the display hub, worked with an EC11 encoder and two buttons (or the keyboard, or `tunes play`, `tunes stop`, `tunes vol`, `tunes speaker`). The speaker and the volume are remembered, a track that ends starts the next, and the music keeps playing after the player is closed. The pins default to the Pico W player board's (encoder GP6, GP7, push GP8, buttons GP10 and GP11, clear of the display and the SD card) and `tunes pins` changes them.",
+          "Native packages build as WebAssembly apps too, from the same source: `wasm-sdk/c/rpc_app_wasm.cpp` carries the `fw_*` calls a package makes over to the WebAssembly runtime's, and `tools/pkgwasm.py` (or `\"wasm\": true` in `pkgbuild.json`) builds the module. greet, calc, rpcmark, gzip, tuidemo, comet-search, backup and fileexp carry it as a third slice in their fat files when the build has a wasm32 clang (wasi-sdk), so they install on the ESP32-S3. What each lacks there (fileexp's shell actions, backup's restore, gzip's working directory) is in PACKAGES.md. Installed from the repository and run on an ESP32-S3: calc, greet, rpcmark and gzip; the other four have not run on a board yet.",
+          "`tools/pkgbuild.py` prints how much RAM each build takes while it runs (data, bss, stack, heap) and warns when a target goes over what it is advised to stay under."
+        ],
+        "improved": [
+          "`pkg upgrade` can move a board to a package that replaces one in its way. The old one used to go only after the new one was in, which cannot work when the old one holds the flash slot (the new one went to RAM, 184 KB in one piece for Phylax D1), is loaded (it owns the command names) or runs a service (its removal was refused). In those cases the new package is now downloaded and checked first, the old one stopped and removed, and the new one installed into the room it left, with the services started again. `pkg install` of the replacement by name does the same, and `pkg upgrade` no longer upgrades a package it is about to replace. On a Pico 2 W running novad1 from the flash slot with its service: one download, novad1 out, phylaxd1 in the slot, the service running again through the `novad1` alias.",
+          "An update or package download that is short of memory for its secure connection now stops a running driver (the OLED, say) for the length of the download, and starts it again afterwards, instead of failing. It tries with the driver running first. Only `update` and `pkg` do this; a package's own downloads never stop the display. On the media-player Pico W with the OLED driver running (39 KB free), a cold `update check` over its own Wi-Fi now succeeds, and the panel comes back by itself. If a driver does not start again, the board restarts so that everything comes back as it was.",
+          "Boards with Bluetooth have about 7 KB more firmware room: Bluetooth's AES-128 now runs on the AES that TLS already carries, instead of a second copy with its own tables. Measured when it landed: the Pico W had 14 KB of its slot left, the Pico 2 W 13 KB. Later work has used most of that; on 2026-12-16 the standard images had 5 to 6 KB left (RELEASING.md).",
+          "Every Pico image has about 3.5 KB more firmware room. Console output on a Pico now goes straight to the SDK's stdio driver instead of through the C library's `fwrite`, which was the only thing still using newlib's FILE layer (its buffering, locking and file table). Same bytes, same CR/LF handling. Measured at build 1193 against the same commit without it: Pico 5 to 9 KB of slot left, Pico W 10 to 14 KB, Pico 2 4 to 7 KB, Pico 2 W 5 to 8 KB. The ESP32-S3 keeps the C library's stdio.",
+          "The Pico 2 and Pico 2 W have 8 KB more firmware room. The package catalogue they ship (what `pkg search` offers before the board has been online) is carried deflated, 4.6 KB instead of 13 KB of JSON, and unpacked only when it is written out: on a first boot, or after a firmware update that brings a different one. A board updating to this build writes its shipped catalogue once more, unless the one it has came from `pkg update`. Measured at build 1194: Pico 2 7 to 15 KB of slot left, Pico 2 W 8 to 16 KB. Checked on a Pico 2: the file it wrote is byte for byte the catalogue the build carried.",
+          "`features` opens with the flash in one line: the firmware's size against its slot, what is left, and the filesystem's size. RPC Studio's image view reads it."
+        ],
+        "fixed": [
+          "The login prompt mentions the `root` and `guest` accounts only while those are the only ones; a board with its own accounts no longer suggests them.",
+          "**A Pico 2 or Pico 2 W updates over the air with a full filesystem.** `update install` downloaded the whole image into the filesystem before writing it into the other partition, so a Pico 2 W with its usual packages (Nova D1, tailnet, comet: 452 KB free of 1.8 MB) refused a 1010 KB update with \"Not enough room\". When the image does not fit, it now goes straight into the partition that is not running as it arrives. That partition's first sector is written last, and only after the download has matched the release's checksum both as received and as read back from flash: a download cut short or tampered with leaves a partition that never starts and the running firmware as it was. What that partition kept to go back to is given up when the download starts rather than when it ends. With room for the file, the update goes the old way.",
+          "**A signed release list is no longer called \"not signed\" when its signature simply did not download.** `update check`, `update install` and `update system` held the list in memory while they opened a second HTTPS connection for its signature, and on a Pico W with 39 KB free that second connection did not fit (\"no 1632-byte block for the request\"). The board then said the list was not signed and offered `--unsigned`. The signature is now downloaded first, before the list is read into memory, and a signature that cannot be downloaded is reported as not checked, refused, and never answered with `--unsigned`. Only a 404 or a file with no signature line counts as unsigned. Seen and checked on a breadboard Pico W (media-player image, build 1195).",
+          "When a package cannot be loaded for lack of a big enough free piece, the advice names `sudo tailnet down` only when tailnet is actually loaded.",
+          "A Pico W whose Wi-Fi does not join by itself (auto-join off, the default) no longer spends 8 KB of its heap for two minutes after every start, waiting for a network to fetch its system packages. The wait only starts when Wi-Fi will come up on its own; otherwise the log says that `sudo update system install` fetches them. On the media-player image that was the difference between 32 and 40 KB free after a start.",
+          "`pkg upgrade` retires a package another one replaces even when the new one was installed by hand. A board with comet installed next to browse kept browse for good, since only a fresh install of the replacement ever removed the old one.",
+          "`pkg help` shows the usage without asking for sudo.",
+          "**Bluetooth audio answers a speaker's pairing request.** btstack leaves a pairing confirmation to the program and nothing answered it, so connecting a speaker that had not paired before waited out the timeout and failed. A request is now accepted only while a connect is running, and only from the speaker it is connecting to; any other device's request is refused and logged. An old speaker asking for a PIN gets 0000. A connect the speaker refused also counted as connected; it is checked now, and every connect logs how it went (`log`). The wait is 15 s, room for pairing. Pairing with a real speaker has not been tried yet. tunes 1.2: on the speakers screen, play connects the speaker like the push does.",
+          "**The ESP32-S3's recovery ladder restores the previous firmware.** Its firmware rung was a stub, so a board that failed to start four times said \"no saved firmware\" with the firmware it ran before sitting whole in the other app partition (the one `update rollback --now` starts). That rung now switches to it, and `failboot 3` says which one it would start. Tried with `failboot 3`: build 1184 in ota_0 went back to 1182 in ota_1, files kept.",
+          "Checking a release's signature takes 1 KB less stack. The check ran close to the end of the shell's 8 KB (7.7 KB at its peak under `update check`), so any command that called it from a little deeper overflowed the stack and the board restarted.",
+          "**A Bluetooth Classic scan names what it finds.** Every speaker showed as an address with 0 dBm: the inquiry ran in the default mode, which reports neither the name nor the signal. It asks for both now (RSSI and extended inquiry data), and a device that still gives no name is asked for it afterwards, one at a time, within 12 s. `bt scan classic`, `tunes speaker scan` and the tunes speakers screen all show names. Seen on a Pico W: a monitor and a computer listed by name.",
+          "**tunes 1.1: the speakers screen no longer freezes the player.** Scanning (6 s) and connecting (up to 10 s) stopped every control and left the screen as it was, so a press looked ignored. They run in the background now: the screen counts the seconds, the knob and buttons keep working, and back leaves at any time. The list starts with \"Scan again\" (holding the push there scans too), for a speaker switched on after the first scan. Play with no speaker connected says \"Connecting...\" before it connects the saved one, and with none saved opens the speakers screen. Tried on a Pico W with an OLED, an EC11 and two buttons.",
+          "`pkg install` fetches the package list once more before saying a package is not built for this board: a list from before a build for it was published (the ESP32-S3's WebAssembly builds) gave that answer about a package it could install.",
+          "A WebAssembly app given a relative file name now finds it from the shell's working directory, as a native command does; before, every relative name was looked for under `/` (the runtime resolves it, `.` and `..` included). Seen with gzip on the ESP32-S3 (the runtime: built in on the ESP32-S3, the `wasm` package 1.1 on the Picos).",
+          "`gzip --help` and `tar --help` print the usage instead of \"unknown option\", and `--` ends gzip's options (gzip 1.1).",
+          "Nova D1 1.8.2: with no screen wired, its GUI service gave up but left the knob-reading task running, which kept the whole package (83 KB) in memory. On a Pico 2 W with tailnet that left the largest free block at 16 KB, and the next package could not start. The task now stops with the failed start; the same board keeps a 56 KB block.",
+          "On the Pico 2, Pico 2 W and ESP32-S3, HTTPS to sites on Cloudflare's SSL.com certificate chain (example.com among them) is trusted: SSL.com TLS ECC Root CA 2022 joins the built-in roots. The Pico and Pico W keep their shorter list, which has no slot to spare; those sites work there through RPC Studio's bridge, or with the root added to `/os/ca.pem`.",
+          "A package's background task (one it starts with `fw_task_spawn`) lost track of its package as soon as the command that started it returned, so the message bus and the MagicDNS name table refused every call it made. The task held a pointer to the command's name in a copy on the shell's stack; each task keeps its own copy of the name now, and it is the package's name, so a command named differently from its package (`comet`) is credited to the package too.",
+          "**tailnet 0.3**: MagicDNS works. `ping dash-pc` and `nslookup dash-pc.<tailnet>.ts.net` resolve to tailnet addresses (needs this firmware: with the old one the names were refused, as above). The package in the index had been built before MagicDNS was added to it. `tailnet status -v` shows whether the tailnet has MagicDNS on and how many names the board answers for.",
+          "`comet` (the page reader) loads and reads pages on a Pico W: its page and history come from the heap while it runs rather than from the package's data block, which had to be found in one 30 KB piece at load and often was not, and on an RP2040 the page keeps half as many lines and links (a long page is cut, and says so).",
+          "`comet` no longer restarts a Pico W that is on Wi-Fi. Its addresses were held on the stack, which on an RP2040 is the shell's own 8 KB, and the HTTPS handshake underneath ran off its end. They come from the heap now, and the page is given back while the next one is fetched; with the handshake reaching the certificate's signature check, the shell's stack now peaks at 6 of its 8 KB. The page itself still does not open over Wi-Fi on a Pico W (see Known issues); through RPC Studio's bridge, and over plain HTTP, it does.",
+          "Loading a package takes 4 KB less memory: the loader's flash page is taken only by an install into a flash slot, which a Pico W never does. With an SSH session open, a Pico W had too little left to load even a small package.",
+          "`btaudio` (and `tunes`) play mono files: the encoder is stereo, and a mono file was handed to it at half the samples it reads. A file at a rate other than 44.1 kHz is refused with the command to convert it, where it used to play at the wrong speed.",
+          "A service that fails now leaves its exit code in the log (`service restarted after failing with exit 1`), the only trace of why when its own words went to no terminal.",
+          "`tabs`: Ctrl+B no longer has to be followed fast. A mouse movement or a focus change from the terminal, arriving between Ctrl+B and the next key, used to cancel the prefix; it now waits."
+        ],
+        "security": [],
+        "changed": [
+          "**Nova D1 is Phylax D1.** The package is `phylaxd1` and so is its command; `novad1` and `d1` still answer exactly as before, so a boot service or a script that says `novad1 gui --bg` keeps working, and `phylaxd1 setup` replaces such a service rather than adding a second one. The index entry says it replaces `novad1`, so `pkg upgrade` (or `pkg install phylaxd1`) moves a board across. Settings stay where they are: the registry keys keep their `Apps.NovaD1_` names and saved files stay under `/nova` (the board's registry holds 64 keys and a package can neither list nor remove one, so copying them to new names could fill it). WiGLE exports name the device PhylaxD1 and the brand Phylax, in the same format. Moved on a Pico 2 W: novad1 1.8.1 with its screen service and changed settings, on rc2, then this build and `pkg upgrade`; phylaxd1 went into the flash slot, the settings were as they were, and `novad1` and `d1` answered. That board has no screen wired, so the screen itself was not seen.",
+          "The USB device's maker name is Phylax instead of Nova Labs. On Linux the board's `/dev/serial/by-id` names change with the next flash (`usb-Phylax_RPCortex_<serial>-if00`); the serial number is the same, and RPC Studio and `tools/boards.py` find a board either way.",
+          "Fewer, better named packages. `comet` is the web from the shell, one command: `comet <address or words>` reads a page, `comet search <words>`, `comet wiki <topic>` and `comet ask <question>` do the rest. `pkg install comet` installs three packages behind it, `comet-web`, `comet-search` and `comet-ask`, which load apart, so using one never loads the others' buffers (`comet search` stays at 2 KB of data). The shell finds a package's command as a subcommand of another word (`comet search` runs `comet-search`, the way git finds `git-<name>`), which any package family can use; built-in commands' own subcommands are never shadowed. The old `browse`, `www`, `search`, `websearch`, `wiki` and `ask` commands are gone. `hwkit` is gpio, i2cscan, ws2812, dht and pnp in one package with the same commands. `rpcmark` is bench, renamed (`bench` still works). `pkg upgrade` moves a board over: it installs the new package, then removes the ones it replaces. The index has a new `parts` key for a name that installs several packages.",
+          "`driver scan` finds the pnp scan in hwkit (and still in the pnp package, for a board that has not upgraded yet).",
+          "NovaLabs is now Phylax: the project's site is rpc.phylaxlabs.app and the contact address support@phylaxlabs.app, in the README, the licence and the issue forms. Boards are unaffected; the old address keeps working."
+        ],
+        "issues": [
+          "A Pico 2 W on rc2 or earlier still needs room for the whole image (about 1 MB) to update over the air, since that firmware does the download: `pkg remove` what is not needed first, or update from a computer with `rpc flash`. From this release on, the download goes straight into the other partition when it has to.",
+          "`features add` and `features remove` (an image with other features, applied at the next restart) still download the image into the filesystem first, and on a full Pico 2 W say there is no room. `rpc flash` with the image works.",
+          "On the media-player Pico W image (`release.py image media-player`), HTTPS over Wi-Fi runs out of memory while the SSH server is on: the server's 8 KB is what the certificate check then lacks. SSH logins work. With the OLED app running, an SSH session leaves 10 KB free (the server takes 8 KB, a session about 21 KB more), so a package such as `tunes` does not load inside one; at the board's own console it does. Packages install through RPC Studio's bridge, or with `sudo ssh server off` for the install. Plain HTTP over Wi-Fi works. Measured again on 2026-12-17 (build 1195): GitHub now serves only a Let's Encrypt RSA chain (YR2, then Root YR cross-signed by ISRG Root X1), and checking it from cold needs about 50 KB free. With the OLED app running the board has 39 KB and `update check` cannot connect; with that app stopped (50 KB) it connects and finishes. A connection resumed from an earlier one skips the check and works. The standard Pico W image has 66 KB free and is not affected.",
+          "On a Pico W, `comet` cannot open an HTTPS page over Wi-Fi with the reader loaded: the certificate check runs out of memory (24 KB free), and the page says so. Through the bridge it opens.",
+          "On a Pico 2 W running the tailnet node, `comet <address>` says \"Not enough memory for a page\": with 61 KB free, the loaded reader leaves too little for the larger heap it asks for, and its 23 KB page does not fit the 12 KB default. `comet search`, `comet wiki` and `comet ask` work there."
+        ]
+      },
+      "assets": [
+        {
+          "board": "pico2_w",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.1217-rc2.1-pico2_w.bin",
+          "size": 1029152,
+          "sha256": "247ce107edd16a4db2f3db17629e163897b60d3034dc141378dee8d304c02269",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.1217-rc2.1/rpcortex-v2.0.1217-rc2.1-pico2_w.bin"
+        },
+        {
+          "board": "pico2_w",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.1217-rc2.1-pico2_w.uf2",
+          "size": 2083328,
+          "sha256": "4bd3e768f8861efc83b17caa8966c952b4a6c939942d64a702eafe97ba0ba66b",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.1217-rc2.1/rpcortex-v2.0.1217-rc2.1-pico2_w.uf2"
+        },
+        {
+          "board": "pico_w",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.1217-rc2.1-pico_w.bin",
+          "size": 839264,
+          "sha256": "80238949810534190783c56ab40c819b4e4a05e82116fbc83809f5614c3a3227",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.1217-rc2.1/rpcortex-v2.0.1217-rc2.1-pico_w.bin"
+        },
+        {
+          "board": "pico_w",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.1217-rc2.1-pico_w.uf2",
+          "size": 1678848,
+          "sha256": "17f7ee5c2f21dd09009642864b06d2d091869594f992f3ba7b3fa7acab37b755",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.1217-rc2.1/rpcortex-v2.0.1217-rc2.1-pico_w.uf2"
+        },
+        {
+          "board": "pico2",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.1217-rc2.1-pico2.bin",
+          "size": 506212,
+          "sha256": "a27bbc67ea0ba408b68ef10efe840995551b55ea4cd9b0f214d38b4d01f6a3ef",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.1217-rc2.1/rpcortex-v2.0.1217-rc2.1-pico2.bin"
+        },
+        {
+          "board": "pico2",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.1217-rc2.1-pico2.uf2",
+          "size": 1037312,
+          "sha256": "f8602f654506b1879628c9fa38d8b80082b8ce2147a4182fd77addef41976bc9",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.1217-rc2.1/rpcortex-v2.0.1217-rc2.1-pico2.uf2"
+        },
+        {
+          "board": "pico",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.1217-rc2.1-pico.bin",
+          "size": 385676,
+          "sha256": "6598b7acd2b532aaca4c710232dd731ce19b0ac6004defe96116114e69c1c6ce",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.1217-rc2.1/rpcortex-v2.0.1217-rc2.1-pico.bin"
+        },
+        {
+          "board": "pico",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.1217-rc2.1-pico.uf2",
+          "size": 771584,
+          "sha256": "270909b97f542e255afe5bc68275369e65aba35d363cebe9e5c189e62f900f67",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.1217-rc2.1/rpcortex-v2.0.1217-rc2.1-pico.uf2"
+        },
+        {
+          "board": "esp32s3",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.1217-rc2.1-esp32s3.bin",
+          "size": 1551760,
+          "sha256": "7059962f34c6ce69623c8f7b922165ef4b5ca426c5ec1137631ab31bd4a39084",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.1217-rc2.1/rpcortex-v2.0.1217-rc2.1-esp32s3.bin"
+        },
+        {
+          "board": "esp32s3",
+          "kind": "factory",
+          "file": "rpcortex-v2.0.1217-rc2.1-esp32s3.factory.bin",
+          "size": 1617296,
+          "sha256": "9fd16f8165b410c61a232e4b0e8363fa3ce3acb19848a72cfb34a1f3d16d4fde",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.1217-rc2.1/rpcortex-v2.0.1217-rc2.1-esp32s3.factory.bin"
+        },
+        {
+          "board": "pico2_w",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.1217-rc2.1-pico2_w-nobt.bin",
+          "size": 894856,
+          "sha256": "753f76196f694a03e6f85506aca78383b309f6231f33edcfeb9f7c719bed4d09",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.1217-rc2.1/rpcortex-v2.0.1217-rc2.1-pico2_w-nobt.bin",
+          "variant": "nobt"
+        },
+        {
+          "board": "pico2_w",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.1217-rc2.1-pico2_w-nobt.uf2",
+          "size": 1814528,
+          "sha256": "46f2d0a522066157612c9e6c06d96779129d82dc7c6ff143f44c034d8d827fd4",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.1217-rc2.1/rpcortex-v2.0.1217-rc2.1-pico2_w-nobt.uf2",
+          "variant": "nobt"
+        },
+        {
+          "board": "pico2_w",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.1217-rc2.1-pico2_w-nobta-drv.bin",
+          "size": 1000264,
+          "sha256": "f06056773eb98e8f3d846b51ecb9ae550386b7275bd76f7813036ce604bfde6f",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.1217-rc2.1/rpcortex-v2.0.1217-rc2.1-pico2_w-nobta-drv.bin",
+          "variant": "nobta-drv"
+        },
+        {
+          "board": "pico2_w",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.1217-rc2.1-pico2_w-nobta-drv.uf2",
+          "size": 2025472,
+          "sha256": "93fbe49240f64d57304c8a370ced9e7df0ce56d938ba806b81ec28124ed8881f",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.1217-rc2.1/rpcortex-v2.0.1217-rc2.1-pico2_w-nobta-drv.uf2",
+          "variant": "nobta-drv"
+        },
+        {
+          "board": "pico2_w",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.1217-rc2.1-pico2_w-nobtc.bin",
+          "size": 975292,
+          "sha256": "ce3ac15bb6ad4d9e7223bd2795c439b6db6e628d15fcd015846715c47954d42b",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.1217-rc2.1/rpcortex-v2.0.1217-rc2.1-pico2_w-nobtc.bin",
+          "variant": "nobtc"
+        },
+        {
+          "board": "pico2_w",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.1217-rc2.1-pico2_w-nobtc.uf2",
+          "size": 1975296,
+          "sha256": "aef7c9897f26cea2537d6c2b77fd51c97bc20eed4e4f141d309d7ae88f4c5035",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.1217-rc2.1/rpcortex-v2.0.1217-rc2.1-pico2_w-nobtc.uf2",
+          "variant": "nobtc"
+        },
+        {
+          "board": "pico_w",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.1217-rc2.1-pico_w-btc-nosd.bin",
+          "size": 841068,
+          "sha256": "2f4794c1e6ecf83549963fe39013960fe740e259e1545b88aceb198744991fcf",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.1217-rc2.1/rpcortex-v2.0.1217-rc2.1-pico_w-btc-nosd.bin",
+          "variant": "btc-nosd"
+        },
+        {
+          "board": "pico_w",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.1217-rc2.1-pico_w-btc-nosd.uf2",
+          "size": 1682432,
+          "sha256": "42d9d30913d166d57488ec14e7535aeb82e9d4064ba7da6f0894da7b026c2479",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.1217-rc2.1/rpcortex-v2.0.1217-rc2.1-pico_w-btc-nosd.uf2",
+          "variant": "btc-nosd"
+        },
+        {
+          "board": "pico_w",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.1217-rc2.1-pico_w-nobt.bin",
+          "size": 757220,
+          "sha256": "7da502e56c770672c5ee71afa49fdd854bd426f7c21ed75efd9fd4825a874873",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.1217-rc2.1/rpcortex-v2.0.1217-rc2.1-pico_w-nobt.bin",
+          "variant": "nobt"
+        },
+        {
+          "board": "pico_w",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.1217-rc2.1-pico_w-nobt.uf2",
+          "size": 1514496,
+          "sha256": "171eb8f5c53c9087bc87ac03b6599bf9bb96f688ff6aef565d01aa6f20366e33",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.1217-rc2.1/rpcortex-v2.0.1217-rc2.1-pico_w-nobt.uf2",
+          "variant": "nobt"
+        },
+        {
+          "board": "pico2",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.1217-rc2.1-pico2-noperiph-drv.bin",
+          "size": 500508,
+          "sha256": "6fdb5c4f483241a62b5f1679789f43bec21aac500c3f69663a899e5a135dfddb",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.1217-rc2.1/rpcortex-v2.0.1217-rc2.1-pico2-noperiph-drv.bin",
+          "variant": "noperiph-drv"
+        },
+        {
+          "board": "pico2",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.1217-rc2.1-pico2-noperiph-drv.uf2",
+          "size": 1026048,
+          "sha256": "ee69b09faff70b9108a753537c4b9cf28c3f5d80ab799c1585a3a5b157e11e25",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.1217-rc2.1/rpcortex-v2.0.1217-rc2.1-pico2-noperiph-drv.uf2",
+          "variant": "noperiph-drv"
+        },
+        {
+          "board": "pico",
+          "kind": "bin",
+          "file": "rpcortex-v2.0.1217-rc2.1-pico-nosd-drv.bin",
+          "size": 381188,
+          "sha256": "5ddaf863675d56b715f6ccef25f37393e6098162fbd63ac7d122889d0ee06290",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.1217-rc2.1/rpcortex-v2.0.1217-rc2.1-pico-nosd-drv.bin",
+          "variant": "nosd-drv"
+        },
+        {
+          "board": "pico",
+          "kind": "uf2",
+          "file": "rpcortex-v2.0.1217-rc2.1-pico-nosd-drv.uf2",
+          "size": 762880,
+          "sha256": "121856060d2a6062fedc9590172162d1d9e9db60942d407e3473b6593ba9bb15",
+          "url": "https://github.com/dash1101/RPCortex/releases/download/v2.0.1217-rc2.1/rpcortex-v2.0.1217-rc2.1-pico-nosd-drv.uf2",
+          "variant": "nosd-drv"
+        }
+      ],
+      "url": "https://github.com/dash1101/RPCortex/releases/tag/v2.0.1217-rc2.1",
+      "previous": "v2.0.1134-rc2"
+    },
+    {
       "tag": "v2.0.1134-rc2",
       "display": "v2.0.1134-rc2",
       "version": "2.0",

@@ -8,6 +8,22 @@ good notes is in `RELEASING.md`.
 
 ## Unreleased
 
+Summary: 
+
+### New
+
+### Improved
+
+### Fixed
+
+### Security
+
+### Changed
+
+### Known issues
+
+## v2.0.1217-rc2.1, 2026-12-22
+
 Summary: A patch on rc2. Nova D1 is Phylax D1 (the package, its command and the USB maker name), and `pkg upgrade` moves a board across with its settings; with it, the fixes since rc2: over-the-air updates on a full Pico 2 W, signed release lists on a Pico W, and packages that wait for a restart when memory is short.
 
 ### New

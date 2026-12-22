@@ -5,42 +5,42 @@
   "packages": [
     {
       "name": "pico2_w",
-      "ver": "2.0.1134",
-      "desc": "RPCortex v2.0.1134-rc2 Vela II for pico2_w",
+      "ver": "2.0.1217",
+      "desc": "RPCortex v2.0.1217-rc2.1 Vela II for pico2_w",
       "author": "dash1101",
       "arch": "armv8m",
-      "size": 1029812,
-      "sha256": "e644c043320092aed1019d2b448247be97009ad2d186804dd2249105cf51ac7d",
+      "size": 1029152,
+      "sha256": "247ce107edd16a4db2f3db17629e163897b60d3034dc141378dee8d304c02269",
       "url": "https://raw.githubusercontent.com/dash1101/RPCortex/main/releases/rpcortex-v2-pico2_w.bin"
     },
     {
       "name": "pico2_w-nobt",
-      "ver": "2.0.1134",
-      "desc": "RPCortex v2.0.1134-rc2 Vela II for pico2_w (nobt)",
+      "ver": "2.0.1217",
+      "desc": "RPCortex v2.0.1217-rc2.1 Vela II for pico2_w (nobt)",
       "author": "dash1101",
       "arch": "armv8m",
-      "size": 891036,
-      "sha256": "ce341bfe3cd9f75232b0a4e18016d2f6e23c80161aaa5c0e0057ce4d94f2f412",
+      "size": 894856,
+      "sha256": "753f76196f694a03e6f85506aca78383b309f6231f33edcfeb9f7c719bed4d09",
       "url": "https://raw.githubusercontent.com/dash1101/RPCortex/main/releases/rpcortex-v2-pico2_w-nobt.bin"
     },
     {
       "name": "pico2_w-nobta-drv",
-      "ver": "2.0.1134",
-      "desc": "RPCortex v2.0.1134-rc2 Vela II for pico2_w (nobta-drv)",
+      "ver": "2.0.1217",
+      "desc": "RPCortex v2.0.1217-rc2.1 Vela II for pico2_w (nobta-drv)",
       "author": "dash1101",
       "arch": "armv8m",
-      "size": 1001668,
-      "sha256": "a30951852a7198993b6437203d20220c86ba32cdace90a694b56cb8f7d037565",
+      "size": 1000264,
+      "sha256": "f06056773eb98e8f3d846b51ecb9ae550386b7275bd76f7813036ce604bfde6f",
       "url": "https://raw.githubusercontent.com/dash1101/RPCortex/main/releases/rpcortex-v2-pico2_w-nobta-drv.bin"
     },
     {
       "name": "pico2_w-nobtc",
-      "ver": "2.0.1134",
-      "desc": "RPCortex v2.0.1134-rc2 Vela II for pico2_w (nobtc)",
+      "ver": "2.0.1217",
+      "desc": "RPCortex v2.0.1217-rc2.1 Vela II for pico2_w (nobtc)",
       "author": "dash1101",
       "arch": "armv8m",
-      "size": 978664,
-      "sha256": "ae61618fe677e3655589c0657a2e9ddc098a4cc92fcec1697ebbe29f2ce7a959",
+      "size": 975292,
+      "sha256": "ce3ac15bb6ad4d9e7223bd2795c439b6db6e628d15fcd015846715c47954d42b",
       "url": "https://raw.githubusercontent.com/dash1101/RPCortex/main/releases/rpcortex-v2-pico2_w-nobtc.bin"
     }
   ]

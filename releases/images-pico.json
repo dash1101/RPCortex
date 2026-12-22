@@ -5,22 +5,22 @@
   "packages": [
     {
       "name": "pico",
-      "ver": "2.0.1134",
-      "desc": "RPCortex v2.0.1134-rc2 Vela II for pico",
+      "ver": "2.0.1217",
+      "desc": "RPCortex v2.0.1217-rc2.1 Vela II for pico",
       "author": "dash1101",
       "arch": "armv6m",
-      "size": 380240,
-      "sha256": "8c7c91f2c89fbe704fbfa924cb5f3e19ec263636a8612836d5a1e63002457e24",
+      "size": 385676,
+      "sha256": "6598b7acd2b532aaca4c710232dd731ce19b0ac6004defe96116114e69c1c6ce",
       "url": "https://raw.githubusercontent.com/dash1101/RPCortex/main/releases/rpcortex-v2-pico.bin"
     },
     {
       "name": "pico-nosd-drv",
-      "ver": "2.0.1134",
-      "desc": "RPCortex v2.0.1134-rc2 Vela II for pico (nosd-drv)",
+      "ver": "2.0.1217",
+      "desc": "RPCortex v2.0.1217-rc2.1 Vela II for pico (nosd-drv)",
       "author": "dash1101",
       "arch": "armv6m",
-      "size": 374760,
-      "sha256": "c11cc86094a7c7ab7463ee5b6138160d4fd161c8b4a7655a8fc0bf298e95a838",
+      "size": 381188,
+      "sha256": "5ddaf863675d56b715f6ccef25f37393e6098162fbd63ac7d122889d0ee06290",
       "url": "https://raw.githubusercontent.com/dash1101/RPCortex/main/releases/rpcortex-v2-pico-nosd-drv.bin"
     }
   ]

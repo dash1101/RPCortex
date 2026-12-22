@@ -5,12 +5,12 @@
   "packages": [
     {
       "name": "esp32s3",
-      "ver": "2.0.1134",
-      "desc": "RPCortex v2.0.1134-rc2 Vela II for esp32s3",
+      "ver": "2.0.1217",
+      "desc": "RPCortex v2.0.1217-rc2.1 Vela II for esp32s3",
       "author": "dash1101",
       "arch": "xtensa",
-      "size": 1538848,
-      "sha256": "e1580b2e33286b8b660a6d71ea2acb5ff42753314258ac40cec39d0f01295e22",
+      "size": 1551760,
+      "sha256": "7059962f34c6ce69623c8f7b922165ef4b5ca426c5ec1137631ab31bd4a39084",
       "url": "https://raw.githubusercontent.com/dash1101/RPCortex/main/releases/rpcortex-v2-esp32s3.bin"
     }
   ]
