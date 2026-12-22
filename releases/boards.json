@@ -31,7 +31,7 @@
       "filesystem_kb": 384,
       "sandbox": false,
       "status": "verified",
-      "verified_build": 1132,
+      "verified_build": 1215,
       "notes": "Pretest passes. SSH over Wi-Fi and the Bluetooth link to RPC Studio run on it; Bluetooth Classic (speaker audio) is left out to make room for SSH. No package sandbox, and a 96 KB heap."
     },
     {
