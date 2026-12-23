@@ -383,16 +383,6 @@ int fw_shell_run(const char *line, char *out, uint32_t cap) {
         return rc;
     }
     static const struct { const char *from, *to; } swaps[] = {
-        { "Network: dash_",      "Network: Nova" },
-        { "Govee_H6199_1B59",    "Desk Lamp" },
-        { "Quest 3S",            "Headphones" },
-        { "JBL Flip 5",          "Kitchen Speaker" },
-        { "Soundcore 2",         "Shelf Speaker" },
-        { "D9:33:36:32:1B:59",   "C2:5A:4E:00:01:10" },
-        { "37:96:7B:89:C2:EB",   "3A:5A:4E:00:01:20" },
-        { "53:0A:FB:D0:FF:87",   "C2:5A:4E:00:01:30" },
-        { "C8:7B:23:11:04:9A",   "02:5A:4E:00:02:10" },
-        { "30:21:5B:9E:44:10",   "02:5A:4E:00:02:20" },
         { "v2.0-beta (build 315)", SIM_OS_TAG },
         { "2.0.315",             SIM_OS_VER },
         { "bench      1.0 ",     "rpcmark    1.2 " },

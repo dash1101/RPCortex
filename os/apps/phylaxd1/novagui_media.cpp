@@ -1303,7 +1303,7 @@ static bool media_looks_mac(const char *p) {
 
 // Rows as os/shell/bt.cpp prints them:
 //
-//     "  C8:7B:23:11:04:9A  BR    -62 dBm  JBL Flip 5"
+//     "  02:5A:4E:00:02:10  BR    -62 dBm  Kitchen Speaker"
 //
 // The name is whatever follows the reading, and it may be empty. Everything
 // before it is fixed-width, but the address is found rather than assumed so a

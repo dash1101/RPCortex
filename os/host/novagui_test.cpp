@@ -643,13 +643,13 @@ static void test_media_parsing(void) {
     media_status_read(
         "[:] Bluetooth audio\n"
         "  Name       RPCortex\n"
-        "  Speaker    C8:7B:23:11:04:9A\n"
+        "  Speaker    02:5A:4E:00:02:10\n"
         "  Playing    /nova/music/Ambient/drift.wav\n"
         "  Position   37%  (44100 Hz, 2 channels)\n"
         "  Volume     65%\n"
         "  Underruns  4\n");
     ok(g_media_linked, "a connected speaker is read as connected");
-    ok(!strcmp(g_media_peer, "C8:7B:23:11:04:9A"), "and its address kept");
+    ok(!strcmp(g_media_peer, "02:5A:4E:00:02:10"), "and its address kept");
     eq(g_media_state, MEDIA_PLAYING, "a track is read as playing");
     eq(g_media_vol, 65, "the volume comes off the row");
     eq(g_media_prog, 37, "and the position");
@@ -768,17 +768,17 @@ static void test_media_screens(void) {
     ok(!strcmp(g_media_cmd, "bt scan classic 10"), "the scan is a CLASSIC inquiry");
     spk->tick(33);
     eq(g_media_found_n, 2, "and its rows are parsed");
-    ok(!strcmp(g_media_found[0].mac, "C8:7B:23:11:04:9A"), "address first");
-    ok(!strcmp(g_media_found[0].name, "JBL Flip 5"), "then the name, spaces and all");
+    ok(!strcmp(g_media_found[0].mac, "02:5A:4E:00:02:10"), "address first");
+    ok(!strcmp(g_media_found[0].name, "Kitchen Speaker"), "then the name, spaces and all");
     ok(lit_pixels() > 12, "the found list draws");
 
     // Connecting to one remembers it — and only on success, or the next boot
     // offers a speaker that was never there.
     spk->on_event(EV_SELECT);               // the cursor is on the first result
-    ok(!strcmp(g_media_cmd, "btaudio connect C8:7B:23:11:04:9A"),
+    ok(!strcmp(g_media_cmd, "btaudio connect 02:5A:4E:00:02:10"),
        "connecting names the chosen address");
     spk->tick(33);
-    ok(!strcmp(nova::reg(NOVA_KEY_PREFIX "Speaker", ""), "C8:7B:23:11:04:9A"),
+    ok(!strcmp(nova::reg(NOVA_KEY_PREFIX "Speaker", ""), "02:5A:4E:00:02:10"),
        "a speaker that answered is remembered");
 
     g_run_spawned = 0;

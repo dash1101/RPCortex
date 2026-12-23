@@ -200,8 +200,8 @@ static void scan_disown(void) { g_gen++; g_ready = 0; }
 // padded to four, then either an RSSI right-aligned in four columns followed by
 // " dBm" and two spaces, or ten spaces where that would have been:
 //
-//     "  D9:33:36:32:1B:59  LE    -78 dBm  Govee_H6199_1B59"
-//     "  37:96:7B:89:C2:EB  LE    -80 dBm  "
+//     "  C2:5A:4E:00:01:10  LE    -78 dBm  Desk Lamp"
+//     "  3A:5A:4E:00:01:20  LE    -80 dBm  "
 //
 // Interleaved with those are the command's own tagged lines — "[:] Scanning for
 // 5 seconds...", "[:] 24 devices", and on a bad day "[!] ..." — which fw_shell_run
@@ -403,7 +403,7 @@ static bool merge_row(const char *p, uint32_t now) {
     }
     while (*after == ' ') after++;
 
-    // Everything left is the name, which may contain spaces ("Quest 3S") and may
+    // Everything left is the name, which may contain spaces ("Headphones") and may
     // already have been truncated with ".." by the firmware. It is passed through
     // as it came rather than tidied, and its trailing padding is cut: `bt` leaves
     // it on every row that has no name at all.
@@ -425,7 +425,7 @@ static bool merge_row(const char *p, uint32_t now) {
         // It is a heuristic and it UNDER-REPORTS. The authoritative answer is the
         // BLE address TYPE, which the shell does not print; failing that, a
         // random static address is marked by the top two bits of this octet
-        // rather than by this one. D9:33:36:32:1B:59 from a real scan is such an
+        // rather than by this one. C2:5A:4E:00:01:10 from a real scan is such an
         // address and this test calls it public. Under-reporting is the safe
         // direction and the reason it is kept as it stands: a device is never
         // wrongly said to be anonymous, it is only sometimes not noticed to be.

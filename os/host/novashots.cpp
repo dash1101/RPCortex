@@ -260,9 +260,9 @@ static void stress_data(void) {
     }
     g_scan_n = 3;
     shell_says("bt ", "[:] 3 devices\n"
-               "  D9:33:36:32:1B:59  LE    -78 dBm  Anna's Pixel Buds Pro Case (left)\n"
-               "  37:96:7B:89:C2:EB  LE    -80 dBm  Govee_H6199_1B59_with_a_long_tail\n"
-               "  53:0A:FB:D0:FF:87  LE    -92 dBm  Meta Quest 3S Controller (Right)\n");
+               "  C2:5A:4E:00:01:10  LE    -78 dBm  Someone Earbuds Pro Case (left)\n"
+               "  3A:5A:4E:00:01:20  LE    -80 dBm  Desk_Lamp_Office_1_with_a_long_tail\n"
+               "  C2:5A:4E:00:01:30  LE    -92 dBm  Wireless Game Controller (Right)\n");
     static const char *files[] = {
         "/nova/music/an-unreasonably-long-track-name-here.wav", "/nova/codes/subghz/garage-door-opener-left-bay-twice.sub",
         "/nova/scripts/nightly-backup-and-reboot-sequence.rps", "/nova/badusb/open-calculator-and-type-hello-world.txt",

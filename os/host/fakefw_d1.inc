@@ -210,7 +210,7 @@ static const char *fake_shell(const char *line) {
         return "  Total : 301 KB\n  Used  : 217 KB  (72%)\n  Free  : 83 KB\n"
                "  Largest block : 29 KB\n";
     if (!strncmp(line, "radio", 5))
-        return "  Radio  : on\n  Link   : connected\n  Network: dash_\n";
+        return "  Radio  : on\n  Link   : connected\n  Network: Nova\n";
     // Before the generic "bt " below, because a classic inquiry finds speakers
     // and an LE scan does not — the media player asks for one and would
     // otherwise be handed the other, which is the mistake the ordering here
@@ -218,13 +218,13 @@ static const char *fake_shell(const char *line) {
     if (!strncmp(line, "bt scan classic", 15))
         return "[:] Scanning for 10 seconds...\n"
                "[:] 2 devices\n"
-               "  C8:7B:23:11:04:9A  BR    -62 dBm  JBL Flip 5\n"
-               "  30:21:5B:9E:44:10  BR    -77 dBm  Soundcore 2\n";
+               "  02:5A:4E:00:02:10  BR    -62 dBm  Kitchen Speaker\n"
+               "  02:5A:4E:00:02:20  BR    -77 dBm  Shelf Speaker\n";
     if (!strncmp(line, "bt ", 3))
         return "[:] 3 devices\n"
-               "  D9:33:36:32:1B:59  LE    -78 dBm  Govee_H6199_1B59\n"
-               "  37:96:7B:89:C2:EB  LE    -80 dBm  \n"
-               "  53:0A:FB:D0:FF:87  LE    -92 dBm  Quest 3S\n";
+               "  C2:5A:4E:00:01:10  LE    -78 dBm  Desk Lamp\n"
+               "  3A:5A:4E:00:01:20  LE    -80 dBm  \n"
+               "  C2:5A:4E:00:01:30  LE    -92 dBm  Headphones\n";
 
     // btaudio, copied from the out_multi format strings in os/shell/btaudio.cpp
     // — the two-space indent and the column padding included, because the media
@@ -234,7 +234,7 @@ static const char *fake_shell(const char *line) {
         return g_bta_playing
             ? "[:] Bluetooth audio\n"
               "  Name       RPCortex\n"
-              "  Speaker    C8:7B:23:11:04:9A\n"
+              "  Speaker    02:5A:4E:00:02:10\n"
               "  Playing    /nova/music/Ambient/drift.wav\n"
               "  Position   37%  (44100 Hz, 2 channels)\n"
               "  Volume     65%\n"
@@ -246,8 +246,8 @@ static const char *fake_shell(const char *line) {
               "  Volume     80%\n"
               "  Underruns  0\n";
     if (!strncmp(line, "btaudio connect", 15))
-        return "[:] Connecting to C8:7B:23:11:04:9A...\n"
-               "[@] Connected to C8:7B:23:11:04:9A.\n";
+        return "[:] Connecting to 02:5A:4E:00:02:10...\n"
+               "[@] Connected to 02:5A:4E:00:02:10.\n";
     if (!strncmp(line, "btaudio play", 12))
         return "[@] Playing /nova/music/Ambient/drift.wav (44100 Hz, 2 channels).\n";
     if (!strncmp(line, "btaudio stop", 12))
