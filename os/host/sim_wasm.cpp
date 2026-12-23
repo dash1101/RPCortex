@@ -55,6 +55,7 @@
 #define fw_shell_run         fakefw_shell_run_unused
 #define fw_dir_count         fakefw_dir_count_unused
 #define fw_dir_entry         fakefw_dir_entry_unused
+#define fw_unique_id         fakefw_unique_id_unused
 #include "fakefw_d1.inc"
 #undef fw_millis
 #undef fw_micros
@@ -74,6 +75,7 @@
 #undef fw_shell_run
 #undef fw_dir_count
 #undef fw_dir_entry
+#undef fw_unique_id
 
 // --- time, and tasks that run when their time comes -----------------------------------
 
@@ -310,24 +312,98 @@ int fw_net_scan2(FwNetAp2 *out, unsigned max) {
 }
 
 // The shared fake answers the commands the screens read back, copied from a real
-// board. These are the few more the simulator's visitor can reach that the tests
-// never did. Anything still unknown comes back empty, which is what the real
-// shell does for a command that printed nothing.
+// board, and the tests hold it to that. A visitor should not be shown somebody's
+// own network, their neighbours' Bluetooth or an old version number, so the parts
+// of those answers that name something are swapped here for ones that are made up.
+static void sim_swap(char *out, uint32_t cap, const char *from, const char *to) {
+    const size_t nf = strlen(from), nt = strlen(to);
+    for (char *p = out; (p = strstr(p, from)) != nullptr; p += nt) {
+        if (strlen(out) - nf + nt + 1 > cap) return;
+        memmove(p + nt, p + nf, strlen(p + nf) + 1);
+        memcpy(p, to, nt);
+    }
+}
+
+// The package version, out of the stamp build_sim.sh took from the source:
+// "Phylax D1 1.9.0, RPCortex v2 build ...".
+#ifndef SIM_STAMP
+#define SIM_STAMP "Phylax D1 0.0.0, (unstamped build)"
+#endif
+static const char *sim_pkg_ver(void) {
+    static char v[16];
+    const char *s = SIM_STAMP + sizeof("Phylax D1 ") - 1;
+    unsigned n = 0;
+    while (s[n] && s[n] != ',' && n + 1 < sizeof(v)) { v[n] = s[n]; n++; }
+    v[n] = 0;
+    return v;
+}
+
+// The release the simulated board says it runs.
+#define SIM_OS_VER "2.0.1217"
+#define SIM_OS_TAG "v2.0.1217-rc2.1"
+
+static const char *g_sim_task = "";      // the worker running now, "" outside one
+
 int fw_shell_run(const char *line, char *out, uint32_t cap) {
     if (line && out && cap) {
-        if (!strcmp(line, "usbmode")) {
+        const char *cmd = !strncmp(line, "sudo ", 5) ? line + 5 : line;
+        if (!strcmp(cmd, "usbmode")) {
             snprintf(out, cap, "[:] USB\n  USB mode: console\n"
                                "    storage   off\n"
                                "    keyboard  off         present but idle\n");
             return 0;
         }
-        if (!strncmp(line, "badusb ", 7)) {
+        if (!strncmp(cmd, "badusb ", 7)) {
             snprintf(out, cap, "[@] Ran 3 lines.\n");
             return 0;
         }
+        if (!strncmp(cmd, "bt advertise ping", 17)) {
+            snprintf(out, cap, "[@] Advertising %s ping for 10s\n", strstr(cmd, "android") ? "Android" : "iOS");
+            return 0;
+        }
+        if (!strncmp(cmd, "bt advertise stop", 17)) {
+            snprintf(out, cap, "[@] Advertising stopped\n");
+            return 0;
+        }
+        if (!strcmp(cmd, "radio status") && !g_sim_net) {
+            snprintf(out, cap, "  Radio  : on\n  Link   : down\n  Network: Nova\n");
+            return 0;
+        }
+        if (!strcmp(cmd, "ver")) {
+            snprintf(out, cap, "RPCortex " SIM_OS_TAG "\n");
+            return 0;
+        }
     }
-    return fakefw_shell_run_unused(line, out, cap);
+    int rc = fakefw_shell_run_unused(line, out, cap);
+    if (!out || !cap) return rc;
+    // The Shell and Commands screens print whatever comes back, and an empty page
+    // would look like a fault. Everything else reads an empty answer as "done".
+    if (!out[0] && !strcmp(g_sim_task, "d1cmd")) {
+        snprintf(out, cap, "The simulator has no answer for this one. A real board does.\n");
+        return rc;
+    }
+    static const struct { const char *from, *to; } swaps[] = {
+        { "Network: dash_",      "Network: Nova" },
+        { "Govee_H6199_1B59",    "Desk Lamp" },
+        { "Quest 3S",            "Headphones" },
+        { "JBL Flip 5",          "Kitchen Speaker" },
+        { "Soundcore 2",         "Shelf Speaker" },
+        { "D9:33:36:32:1B:59",   "C2:5A:4E:00:01:10" },
+        { "37:96:7B:89:C2:EB",   "3A:5A:4E:00:01:20" },
+        { "53:0A:FB:D0:FF:87",   "C2:5A:4E:00:01:30" },
+        { "C8:7B:23:11:04:9A",   "02:5A:4E:00:02:10" },
+        { "30:21:5B:9E:44:10",   "02:5A:4E:00:02:20" },
+        { "v2.0-beta (build 315)", SIM_OS_TAG },
+        { "2.0.315",             SIM_OS_VER },
+        { "bench      1.0 ",     "rpcmark    1.2 " },
+        { "calc       1.0 ",     "calc       1.2 " },
+    };
+    for (const auto &w : swaps) sim_swap(out, cap, w.from, w.to);
+    sim_swap(out, cap, "1.1.0", sim_pkg_ver());
+    return rc;
 }
+
+int fw_unique_id(char *out, unsigned cap) { snprintf(out, cap, "5A4E000000000001"); return 1; }
 
 // A believable tree for the file browser. The shared fake lists only the few
 // directories a test cares about; this adds the ones a visitor will open first.
@@ -494,9 +570,11 @@ static void sim_arm_dht(void) {
 }
 
 static void sim_before_task(const char *name) {
+    g_sim_task = name;
     if (!strcmp(name, "novaclimate")) sim_arm_dht();
 }
 static void sim_after_task(const char *name) {
+    g_sim_task = "";
     if (!strcmp(name, "novaclimate")) dht_wave_clear();
 }
 
@@ -520,6 +598,9 @@ SIM_EXPORT(sim_init) int sim_init(uint32_t local_epoch_s) {
     g_clock_base_ms = g_sim_ms;
     g_fake_time_ok  = false;
     g_net_up        = 1;
+    // The two keys the kernel writes at boot, which the Versions screen reads.
+    fw_reg_set("Settings.Version", SIM_OS_TAG);
+    fw_reg_set("System.Codename", "Vela II");
     if (!nova::gui::begin()) return 0;
     g_up = true;
     g_last_frame_at = g_sim_ms;
@@ -562,11 +643,7 @@ SIM_EXPORT(sim_panel) uint32_t sim_panel(void) {
 
 // What this module was built from, for the page to show. build_sim.sh fills it in.
 SIM_EXPORT(sim_build) const char *sim_build(void) {
-#ifdef SIM_STAMP
     return SIM_STAMP;
-#else
-    return "Phylax D1 (unstamped build)";
-#endif
 }
 
 // Lets the page offer a "Wi-Fi off" toggle so the offline screens can be seen.
