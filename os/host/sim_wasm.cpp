@@ -575,6 +575,13 @@ static uint32_t g_next_frame;
 static uint32_t g_last_frame_at;
 static bool     g_up;
 
+// Is the icon ring (home, or a folder) on top? The class has no name to ask for, so its help text says.
+static bool sim_on_ring(void) {
+    const char *h[8] = {};
+    nova::ui::Screen *t = nova::gui::top();
+    return t && t->help(h, 8) > 0 && h[0] && !strcmp(h[0], "Turn to move, SELECT opens.");
+}
+
 #define SIM_EXPORT(name) __attribute__((export_name(#name)))
 
 extern "C" {
@@ -601,6 +608,10 @@ SIM_EXPORT(sim_init) int sim_init(uint32_t local_epoch_s) {
 // A gesture, as nova::Event: 1 turn right, 2 turn left, 3 select, 4 back, 5 home,
 // 6 select held, 7 home held.
 SIM_EXPORT(sim_key) void sim_key(int ev) {
+    // The icon ring turns under the hand on the real knob, so a turn right brings in the icon
+    // on the left. An arrow key or a button marked "right" has to go to the icon on the right.
+    if ((ev == nova::EV_ROT_CW || ev == nova::EV_ROT_CCW) && sim_on_ring())
+        ev = ev == nova::EV_ROT_CW ? nova::EV_ROT_CCW : nova::EV_ROT_CW;
     if (ev > 0 && ev <= 7) nova::input().inject((nova::Event)ev);
     g_next_frame = g_sim_ms;           // a press is not left waiting for the idle nap
 }
